@@ -119,48 +119,12 @@ export const auth = betterAuth({
     bearer(),
     emailOTP({
       sendVerificationOTP: async ({ email, otp, type }) => {
-        const { queueEmail } = await import('@/lib/email-queue')
-        // Fail-loud for user-facing flows (design D7): password reset
-        // requires a working email path. Signup verification and OTP
-        // sign-in are queued unconditionally — the user has already
-        // proven control via password/session, so the email is a nicety
-        // not a gate. Worker logs unsendable attempts to email_attempts.
-        if (type === 'forget-password') {
-          const { isEmailConfigured } = await import('@/lib/email-settings')
-          if (!(await isEmailConfigured())) {
-            throw new Error(
-              'email-not-configured: Password reset is currently unavailable. ' +
-                'Your administrator needs to configure email at Settings → Email.',
-            )
-          }
-        }
-        const subjects: Record<string, string> = {
-          'sign-in': 'Your Aegis Login Code',
-          'email-verification': 'Verify Your Email — Aegis',
-          'forget-password': 'Password Reset Code — Aegis',
-        }
-        await queueEmail({
-          to: email,
-          subject: subjects[type] || 'Your Aegis Code',
-          html: `
-            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 400px; margin: 0 auto; padding: 20px;">
-              <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); padding: 20px; border-radius: 8px 8px 0 0; text-align: center;">
-                <h1 style="color: white; margin: 0; font-size: 20px;">Aegis</h1>
-              </div>
-              <div style="background: #f9fafb; padding: 30px 20px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px; text-align: center;">
-                <p style="margin: 0 0 10px; color: #374151;">Your verification code is:</p>
-                <div style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #111827; padding: 15px; background: white; border-radius: 8px; border: 2px dashed #d1d5db; margin: 10px 0;">
-                  ${otp}
-                </div>
-                <p style="margin: 15px 0 0; color: #6b7280; font-size: 13px;">
-                  This code expires in 5 minutes. Do not share it with anyone.
-                </p>
-              </div>
-            </div>
-          `,
-          type: 'system',
-          priority: 'critical',
-        })
+        // Codes are sent at once and never queued (lib/email-queue.ts
+        // sendAuthCode): a queued code would sit in the job table and expire
+        // before a retry. A password-reset code that cannot be sent throws,
+        // so the person is told now (design D7).
+        const { sendAuthCode } = await import('@/lib/email-queue')
+        await sendAuthCode({ to: email, code: otp, type })
       },
       otpLength: 6,
       expiresIn: 300, // 5 minutes

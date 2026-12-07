@@ -152,3 +152,8 @@ jobs:
         # a human can reach today. Same proof: a trigger that raises on the
         # real audit INSERT, then check the contacts are still there.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/contact-purge-audit.integration.test.sql
+
+      - name: Email queue migration clears stored bodies
+        # Migration 101 must leave no rendered email body in email_queue or in
+        # the old pg-boss queue's job data, and must be safe to run again.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/email-queue-intents.integration.test.sql
