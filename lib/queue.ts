@@ -57,35 +57,7 @@ export async function stopQueue(): Promise<void> {
 }
 
 // Job type definitions
-export interface EmailJob {
-  to: string
-  subject: string
-  html: string
-  text?: string
-  // Metadata for tracking
-  type: 'ticket_notification' | 'ticket_reply' | 'password_reset' | 'welcome' | 'system'
-  relatedId?: string // ticket_id, user_id, etc.
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  /**
-   * Threading headers (email-ingest D28b/D29). When set, the worker passes
-   * Message-ID/In-Reply-To/References + extras through to nodemailer so the
-   * recipient's mail client threads correctly. Caller is responsible for
-   * persisting `messageId` to ticket_replies.outbound_message_id.
-   */
-  headers?: {
-    messageId?: string
-    inReplyTo?: string | null
-    references?: string | null
-    extra?: Record<string, string>
-  }
-  /**
-   * Source mailbox id (D31 shadow-mode check). When set, the worker checks
-   * `inbound_mailboxes.shadow_mode` and SUPPRESSES the send if true. Belt
-   * and suspenders for shadow-ITSM pilots — even if a persona slips through
-   * to autonomous mode, no outbound email reaches the customer's users.
-   */
-  sourceMailboxId?: string
-}
+// (Outgoing email has its own queue and job shape: lib/email-queue.ts.)
 
 export interface NotificationJob {
   userId: string
@@ -104,7 +76,6 @@ export interface EmbeddingJob {
 
 // Queue names
 export const QUEUES = {
-  EMAIL: 'email',
   NOTIFICATION: 'notification',
   WEBHOOK: 'webhook',
   AI_PROCESS: 'ai-process',

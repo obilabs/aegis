@@ -28,7 +28,7 @@
     "@modelcontextprotocol/sdk": "^1.31.0",
     "@obilabs/api-scopes": "^0.1.1",
     "@obilabs/documents": "^0.1.1",
-    "@obilabs/email": "^0.1.0",
+    "@obilabs/email": "^0.4.0",
     "@obilabs/licensing": "^0.1.2",
     "@scalar/nextjs-api-reference": "^0.9.19",
     "bcryptjs": "^2.4.3",

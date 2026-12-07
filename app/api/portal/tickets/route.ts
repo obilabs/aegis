@@ -400,11 +400,8 @@ export async function POST(request: NextRequest) {
     try {
       if (contact_email) {
         const { sendTicketNotification } = await import('@/lib/email-queue')
-        const ticketNumber = `${ticket.prefix || ''}${ticket.ticket_number}`
         await sendTicketNotification({
           to: contact_email,
-          ticketNumber,
-          ticketSubject: subject,
           action: 'created',
           ticketId: ticket.id,
         })

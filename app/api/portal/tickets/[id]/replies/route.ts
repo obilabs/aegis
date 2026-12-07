@@ -181,10 +181,8 @@ export async function POST(
 
           await sendTicketReplyNotification({
             to: ti.contact_email,
-            ticketNumber: `${ti.prefix || ''}${ti.ticket_number}`,
-            ticketSubject: ti.subject,
             ticketId,
-            replyPreview: content.trim().slice(0, 500),
+            replyId: reply.id,
             replierName,
             headers: outboundHeaders ? {
               messageId: outboundHeaders.messageId,

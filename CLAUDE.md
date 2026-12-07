@@ -270,7 +270,7 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | `lib/db.ts` | Pool + query helpers (`pool`, `query`, `queryOne`) |
 | `lib/features.ts` | Feature flag registry and evaluation |
 | `lib/ai-chat-security.ts` | AI access control by context level |
-| `lib/email-queue.ts` | Email queue (pg-boss); worker dispatches via `@obilabs/email` |
+| `lib/email-queue.ts` | Email queue: the shared `@obilabs/email` queue on pg-boss (queue `aegis-email`). Jobs hold intents; one handler per purpose builds the message at send time. Auth codes are sent at once, never queued. |
 | `lib/email-settings.ts` | Email provider config (encrypted), `sendViaConfiguredProvider`, audit |
 | `lib/support-prompt.ts` | AI support prompt templates |
 | `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + canonical `permissions: ApiScope[]` |

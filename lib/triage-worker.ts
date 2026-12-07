@@ -205,11 +205,8 @@ async function handleSlaCheck(): Promise<void> {
         if (ticket.assigned_email) {
           try {
             const { sendSLAWarningEmail } = await import('./email-queue')
-            const ticketNumber = `${ticket.prefix || ''}${ticket.ticket_number}`
             await sendSLAWarningEmail({
               to: ticket.assigned_email,
-              ticketNumber,
-              ticketSubject: ticket.subject,
               ticketId: ticket.id,
               slaType: 'resolution',
               timeRemaining: 'Breached',
