@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { signIn } from '@/lib/auth-client'
+import { Button } from '@/components/ui/Button'
 import {
   ShieldCheckIcon,
   TicketIcon,
@@ -12,6 +13,7 @@ import {
   ArrowRightIcon,
   EyeIcon,
   EyeSlashIcon,
+  FingerPrintIcon,
 } from '@heroicons/react/24/outline'
 
 export default function LoginPage() {
@@ -57,12 +59,33 @@ export default function LoginPage() {
         setLoading(false)
         return
       }
+      // Two-factor on: the auth client is already taking the person to the
+      // code page. Redirecting here as well would race it to the dashboard.
+      if ((result.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) return
 
       const params = new URLSearchParams(window.location.search)
       const callbackUrl = params.get('callbackUrl') || '/portal/dashboard'
       window.location.href = callbackUrl
     } catch (err) {
       setError('An error occurred. Please try again.')
+      setLoading(false)
+    }
+  }
+
+  const handlePasskeySignIn = async () => {
+    setError('')
+    setLoading(true)
+    try {
+      const result = await signIn.passkey()
+      if (result?.error) {
+        setError(result.error.message || 'That passkey did not sign you in.')
+        setLoading(false)
+        return
+      }
+      const params = new URLSearchParams(window.location.search)
+      window.location.href = params.get('callbackUrl') || '/portal/dashboard'
+    } catch {
+      setError('That passkey did not sign you in.')
       setLoading(false)
     }
   }
@@ -260,6 +283,25 @@ export default function LoginPage() {
               </button>
             </form>
 
+            <div className="relative my-6">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-700" />
+              </div>
+              <div className="relative flex justify-center text-sm">
+                <span className="px-2 bg-slate-800 text-slate-500">or</span>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full justify-center"
+              leftIcon={<FingerPrintIcon className="h-5 w-5" />}
+              onClick={handlePasskeySignIn}
+              disabled={loading}
+            >
+              Sign in with a passkey
+            </Button>
           </div>
 
           {/* Help Text */}

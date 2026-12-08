@@ -41,6 +41,9 @@ export default function LoginPage() {
         setError(result.error.message || 'Login failed')
         return
       }
+      // Two-factor on: the auth client is already taking the person to the
+      // code page.
+      if ((result.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) return
       router.push('/portal/dashboard')
       router.refresh()
     } catch {

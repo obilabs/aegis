@@ -1,6 +1,8 @@
 import { betterAuth } from 'better-auth'
 import { buildTrustedOrigins } from '@/lib/trusted-origins'
 import { twoFactor, admin, bearer, emailOTP } from 'better-auth/plugins'
+import { passkey } from '@better-auth/passkey'
+import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
 import { createAuthMiddleware, APIError } from 'better-auth/api'
 import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
@@ -110,6 +112,13 @@ export const auth = betterAuth({
         period: 30,
         digits: 6,
       },
+    }),
+    // Passkeys (fingerprint, face, device PIN or security key). Tables come
+    // from migration 114; the site name and origin from lib/passkey-config.ts.
+    passkey({
+      rpName: 'Aegis',
+      rpID: passkeyRpId(),
+      origin: passkeyOrigin(),
     }),
     admin({
       defaultRole: 'user',
@@ -320,6 +329,65 @@ export const auth = betterAuth({
               method: path === '/email-otp/verify-email' ? 'otp_email-verification' : 'otp_sign-in',
               actorIp: ip,
               success: true,
+              userAgent: ua,
+            })
+            break
+          }
+
+          // The code step of a sign-in carries Better Auth's two-factor cookie;
+          // confirming the first code while turning two-factor on does not.
+          case '/two-factor/verify-totp':
+          case '/two-factor/verify-backup-code': {
+            if (isErrorShape || !sessionUserId) break
+            const signingIn = /(^|;\s*)[\w.-]*two_factor=/.test(ctx.request?.headers?.get('cookie') ?? '')
+            const action = signingIn ? 'login' : 'two_factor_enabled'
+            if (!shouldEmitAuthEvent(action, sessionIdForDedup ?? sessionUserId)) break
+            logAuthEvent({
+              email: sessionEmail,
+              userId: sessionUserId,
+              action,
+              method: path === '/two-factor/verify-totp' ? 'totp' : 'backup_code',
+              actorIp: ip,
+              success: true,
+              userAgent: ua,
+            })
+            break
+          }
+
+          case '/two-factor/disable':
+          case '/passkey/verify-registration':
+          case '/passkey/delete-passkey': {
+            if (isErrorShape || !returned) break
+            const action =
+              path === '/two-factor/disable'
+                ? 'two_factor_disabled'
+                : path === '/passkey/verify-registration'
+                  ? 'passkey_added'
+                  : 'passkey_removed'
+            const actorId = oldSession?.user?.id
+            if (!shouldEmitAuthEvent(action, oldSession?.session?.id ?? actorId ?? null)) break
+            logAuthEvent({
+              email: oldSession?.user?.email,
+              userId: actorId,
+              action,
+              method: action.startsWith('passkey') ? 'passkey' : 'totp',
+              actorIp: ip,
+              success: true,
+              userAgent: ua,
+            })
+            break
+          }
+
+          case '/passkey/verify-authentication': {
+            const success = !!sessionUserId && !isErrorShape
+            if (!shouldEmitAuthEvent(success ? 'login' : 'login_failed', sessionIdForDedup)) break
+            logAuthEvent({
+              email: sessionEmail,
+              userId: sessionUserId,
+              action: success ? 'login' : 'login_failed',
+              method: 'passkey',
+              actorIp: ip,
+              success,
               userAgent: ua,
             })
             break

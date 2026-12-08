@@ -2,6 +2,7 @@
 
 import { createAuthClient } from 'better-auth/react'
 import { twoFactorClient, emailOTPClient } from 'better-auth/client/plugins'
+import { passkeyClient } from '@better-auth/passkey/client'
 
 // Use window.location.origin in the browser so requests always go back
 // to the page's origin (allows aliases without per-deploy config). SSR
@@ -19,6 +20,7 @@ export const authClient = createAuthClient({
       },
     }),
     emailOTPClient(),
+    passkeyClient(),
   ],
 })
 
@@ -29,6 +31,7 @@ export const {
   useSession,
   twoFactor,
   emailOtp,
+  passkey,
 } = authClient
 
 // Helper function for Google Workspace sign-in

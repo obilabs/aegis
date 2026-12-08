@@ -19,6 +19,10 @@ export type AuthLifecycleAction =
   | 'api_key_created'
   | 'api_key_revoked'
   | 'api_key_rotated'
+  | 'two_factor_enabled'
+  | 'two_factor_disabled'
+  | 'passkey_added'
+  | 'passkey_removed'
 
 const AUTH_ACTION_CATEGORY: Record<AuthLifecycleAction, ActionCategory> = {
   login: 'login',
@@ -31,6 +35,10 @@ const AUTH_ACTION_CATEGORY: Record<AuthLifecycleAction, ActionCategory> = {
   api_key_created: 'create',
   api_key_revoked: 'delete',
   api_key_rotated: 'update',
+  two_factor_enabled: 'settings',
+  two_factor_disabled: 'settings',
+  passkey_added: 'create',
+  passkey_removed: 'delete',
 }
 
 interface AuditOptions {

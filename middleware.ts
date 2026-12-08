@@ -32,6 +32,9 @@ const publicRoutes = [
   '/portal/register', // self-service signup (gated server-side by signup-status)
   '/portal/forgot-password',
   '/portal/reset-password',
+  // Second step of a two-factor sign-in: there is no session yet, only Better
+  // Auth's short-lived two-factor cookie, which the page's API calls check.
+  '/portal/two-factor',
   // Public KB articles can be accessed via /portal/kb/public/[slug]
   // But the main /portal/kb requires auth
 ]

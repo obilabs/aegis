@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useSession, authClient } from '@/lib/auth-client'
+import { TwoFactorSettings } from '@/components/account/TwoFactorSettings'
 
 /**
  * Personal account settings (distinct from org/admin config at /portal/settings).
@@ -96,15 +97,10 @@ export default function AccountPage() {
         </form>
       </section>
 
-      {/* Security + keys */}
+      <TwoFactorSettings />
+
+      {/* Personal keys */}
       <section className="grid sm:grid-cols-2 gap-4">
-        <Link
-          href="/portal/two-factor"
-          className="bg-slate-900 border border-slate-800 rounded-xl p-5 hover:border-brand-500/50 transition-colors"
-        >
-          <h3 className="text-sm font-medium text-white">Two-factor authentication</h3>
-          <p className="text-xs text-slate-400 mt-1">Add a second factor to protect your account.</p>
-        </Link>
         <Link
           href="/portal/account/api-keys"
           className="bg-slate-900 border border-slate-800 rounded-xl p-5 hover:border-brand-500/50 transition-colors"
