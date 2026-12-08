@@ -40,4 +40,11 @@ describe('kb visibility rule', () => {
     expect(sql).toContain('$8')
     expect(sql).not.toContain('$9')
   })
+
+  it('gives every parameter an explicit uuid type', () => {
+    const { sql } = kbVisibilityPredicate(anon)
+    const uses = sql.match(/\$\d+(::uuid)?/g) ?? []
+    expect(uses.length).toBeGreaterThan(0)
+    expect(uses.every((u) => u.endsWith('::uuid'))).toBe(true)
+  })
 })
