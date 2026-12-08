@@ -85,7 +85,7 @@ export default function ProvidersPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Provider Access</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Provider Access</h1>
           <p className="text-slate-400 mt-1">Manage external MSP and partner access to your data</p>
         </div>
         <button className="flex items-center gap-2 px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-lg font-medium transition-colors">
@@ -105,7 +105,7 @@ export default function ProvidersPage() {
             </svg>
           </div>
           <div className="flex-1">
-            <h3 className="text-lg font-semibold text-white">You Control Your Data</h3>
+            <h3 className="text-lg font-semibold text-slate-50">You Control Your Data</h3>
             <p className="text-sm text-slate-400 mt-1">
               External providers only access what you explicitly grant. All provider actions are logged in the 
               <Link href="/portal/activity" className="text-brand-400 hover:text-brand-300 mx-1">Activity Log</Link>
@@ -119,7 +119,7 @@ export default function ProvidersPage() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-slate-900 rounded-lg border border-slate-800 p-4">
           <p className="text-xs font-medium text-slate-500 uppercase">Total Providers</p>
-          <p className="text-2xl font-bold text-white mt-1">{providers.length}</p>
+          <p className="text-2xl font-bold text-slate-50 mt-1">{providers.length}</p>
         </div>
         <div className="bg-slate-900 rounded-lg border border-slate-800 p-4">
           <p className="text-xs font-medium text-slate-500 uppercase">Active Providers</p>
@@ -149,7 +149,7 @@ export default function ProvidersPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-3">
-                    <h3 className="text-lg font-semibold text-white">{provider.provider_name}</h3>
+                    <h3 className="text-lg font-semibold text-slate-50">{provider.provider_name}</h3>
                     <span className={`px-2 py-0.5 text-xs font-medium rounded border ${getStatusColor(provider.status)}`}>
                       {provider.status}
                     </span>
@@ -168,7 +168,7 @@ export default function ProvidersPage() {
               <div className="flex items-center gap-3">
                 <Link
                   href={`/portal/activity?provider=${provider.id}`}
-                  className="px-3 py-1.5 text-sm text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                  className="px-3 py-1.5 text-sm text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
                 >
                   View Activity
                 </Link>
@@ -179,7 +179,7 @@ export default function ProvidersPage() {
                 )}
                 <button
                   onClick={() => setSelectedProvider(selectedProvider?.id === provider.id ? null : provider)}
-                  className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                  className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
                 >
                   <svg className={`h-5 w-5 transition-transform ${selectedProvider?.id === provider.id ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />

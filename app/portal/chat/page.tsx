@@ -536,14 +536,14 @@ export default function AIChatPage() {
           <div className="flex items-center gap-1">
             <button
               onClick={startNewChat}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
               title="New Chat"
             >
               <PlusIcon className="h-4 w-4" />
             </button>
             <button
               onClick={() => setSidebarOpen(false)}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors lg:hidden"
+              className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors lg:hidden"
             >
               <XMarkIcon className="h-4 w-4" />
             </button>
@@ -604,14 +604,14 @@ export default function AIChatPage() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors lg:hidden"
+              className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors lg:hidden"
               title="Chat History"
             >
               <Bars3Icon className="h-5 w-5" />
             </button>
             <Link
               href="/portal/dashboard"
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors hidden lg:block"
+              className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors hidden lg:block"
             >
               <ArrowLeftIcon className="h-5 w-5" />
             </Link>
@@ -620,7 +620,7 @@ export default function AIChatPage() {
                 <SparklesIcon className="h-5 w-5 text-purple-400" />
               </div>
               <div>
-                <h1 className="text-lg font-semibold text-white">AI Assistant</h1>
+                <h1 className="text-lg font-semibold text-slate-50">AI Assistant</h1>
                 <p className="text-xs text-slate-500">Powered by your configured AI provider</p>
               </div>
             </div>
@@ -656,14 +656,14 @@ export default function AIChatPage() {
             )}
             <button
               onClick={startNewChat}
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+              className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
               title="New Chat"
             >
               <PlusIcon className="h-5 w-5" />
             </button>
             <Link
               href="/portal/settings/ai"
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+              className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
               title="AI Settings"
             >
               <Cog6ToothIcon className="h-5 w-5" />
@@ -685,7 +685,7 @@ export default function AIChatPage() {
               <div className="p-4 bg-purple-500/10 rounded-full mb-4">
                 <SparklesIcon className="h-12 w-12 text-purple-400" />
               </div>
-              <h2 className="text-xl font-semibold text-white mb-2">How can I help you?</h2>
+              <h2 className="text-xl font-semibold text-slate-50 mb-2">How can I help you?</h2>
               <p className="text-slate-400 max-w-md mb-6">
                 Ask me anything about IT support, troubleshooting, or documentation. I&apos;ll search the knowledge base to find the best answer.
               </p>
@@ -894,14 +894,14 @@ export default function AIChatPage() {
             <div className="flex items-center justify-between p-4 border-b border-slate-800">
               <div className="flex items-center gap-2">
                 <TicketIcon className="h-5 w-5 text-amber-400" />
-                <h2 className="text-lg font-semibold text-white">Create Support Ticket</h2>
+                <h2 className="text-lg font-semibold text-slate-50">Create Support Ticket</h2>
               </div>
               <button
                 onClick={() => {
                   setShowEscalationModal(false)
                   setEscalationPreview(null)
                 }}
-                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
               >
                 <XMarkIcon className="h-5 w-5" />
               </button>
@@ -982,7 +982,7 @@ export default function AIChatPage() {
                   setShowEscalationModal(false)
                   setEscalationPreview(null)
                 }}
-                className="px-4 py-2 text-sm text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                className="px-4 py-2 text-sm text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
               >
                 Cancel
               </button>

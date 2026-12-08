@@ -94,7 +94,7 @@ export default function KnowledgeBasePage() {
     <div className="space-y-8">
       {/* Header with Search */}
       <div className="text-center max-w-2xl mx-auto">
-        <h1 className="text-3xl font-bold text-white">Knowledge Base</h1>
+        <h1 className="text-3xl font-bold text-slate-50">Knowledge Base</h1>
         <p className="text-slate-400 mt-2">Find answers, guides, and documentation</p>
 
         {canManage && (
@@ -141,7 +141,7 @@ export default function KnowledgeBasePage() {
                     href={`/portal/kb/${article.category_slug || 'general'}/${article.slug}`}
                     className="block p-4 hover:bg-slate-800/50 transition-colors"
                   >
-                    <p className="text-sm font-medium text-white">{article.title}</p>
+                    <p className="text-sm font-medium text-slate-50">{article.title}</p>
                     <p className="text-xs text-slate-500 mt-1">{article.category_name}</p>
                     {article.summary && (
                       <p className="text-xs text-slate-400 mt-1 line-clamp-2">{article.summary}</p>
@@ -162,7 +162,7 @@ export default function KnowledgeBasePage() {
       {/* Categories */}
       {categories.length > 0 && (
         <div>
-          <h2 className="text-lg font-semibold text-white mb-4">Browse by Category</h2>
+          <h2 className="text-lg font-semibold text-slate-50 mb-4">Browse by Category</h2>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             {categories.map((category) => (
               <Link
@@ -171,7 +171,7 @@ export default function KnowledgeBasePage() {
                 className="bg-slate-900 rounded-xl border border-slate-800 p-5 text-center hover:border-brand-500/50 transition-colors group"
               >
                 <span className="text-3xl block mb-3">{category.icon || '📄'}</span>
-                <h3 className="text-sm font-medium text-white group-hover:text-brand-400 transition-colors">{category.name}</h3>
+                <h3 className="text-sm font-medium text-slate-50 group-hover:text-brand-400 transition-colors">{category.name}</h3>
                 <p className="text-xs text-slate-500 mt-1">{category.article_count} article{category.article_count !== 1 ? 's' : ''}</p>
               </Link>
             ))}
@@ -182,7 +182,7 @@ export default function KnowledgeBasePage() {
       {/* Featured Articles */}
       {featuredArticles.length > 0 && (
         <div>
-          <h2 className="text-lg font-semibold text-white mb-4">Featured Articles</h2>
+          <h2 className="text-lg font-semibold text-slate-50 mb-4">Featured Articles</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {featuredArticles.map((article) => (
               <Link
@@ -196,7 +196,7 @@ export default function KnowledgeBasePage() {
                   )}
                   <span className="text-xs text-slate-500">{article.category_name}</span>
                 </div>
-                <h3 className="text-sm font-medium text-white group-hover:text-brand-400 transition-colors">{article.title}</h3>
+                <h3 className="text-sm font-medium text-slate-50 group-hover:text-brand-400 transition-colors">{article.title}</h3>
                 {article.summary && (
                   <p className="text-xs text-slate-400 mt-2 line-clamp-2">{article.summary}</p>
                 )}
@@ -215,7 +215,7 @@ export default function KnowledgeBasePage() {
       {/* Recent Articles */}
       {recentArticles.length > 0 && (
         <div>
-          <h2 className="text-lg font-semibold text-white mb-4">Recently Updated</h2>
+          <h2 className="text-lg font-semibold text-slate-50 mb-4">Recently Updated</h2>
           <div className="bg-slate-900 rounded-xl border border-slate-800 divide-y divide-slate-800">
             {recentArticles.map((article) => (
               <Link
@@ -225,7 +225,7 @@ export default function KnowledgeBasePage() {
               >
                 <div className="flex-1 min-w-0">
                   <span className="text-xs text-slate-500">{article.category_name}</span>
-                  <h3 className="text-sm font-medium text-white mt-1">{article.title}</h3>
+                  <h3 className="text-sm font-medium text-slate-50 mt-1">{article.title}</h3>
                   {article.summary && (
                     <p className="text-xs text-slate-500 mt-1 truncate">{article.summary}</p>
                   )}
@@ -255,13 +255,13 @@ export default function KnowledgeBasePage() {
       <div className="bg-gradient-to-r from-brand-500/10 to-cyan-500/10 rounded-xl border border-brand-500/20 p-6">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-lg font-semibold text-white">Can&apos;t find what you&apos;re looking for?</h3>
+            <h3 className="text-lg font-semibold text-slate-50">Can&apos;t find what you&apos;re looking for?</h3>
             <p className="text-sm text-slate-400 mt-1">Ask our AI assistant or submit a support ticket</p>
           </div>
           <div className="flex items-center gap-3">
             <Link
               href="/portal/chat"
-              className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors border border-slate-700"
+              className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-50 rounded-lg font-medium transition-colors border border-slate-700"
             >
               Ask AI
             </Link>

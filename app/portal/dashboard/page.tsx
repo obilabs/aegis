@@ -663,7 +663,7 @@ export default function DashboardPage() {
               )}
               <button
                 onClick={() => setActivityPanelOpen(!activityPanelOpen)}
-                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+                className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-700 rounded-lg transition-colors"
                 title={activityPanelOpen ? 'Collapse' : 'Expand'}
               >
                 {activityPanelOpen ? (

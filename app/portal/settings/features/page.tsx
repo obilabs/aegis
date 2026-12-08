@@ -198,7 +198,7 @@ export default function FeaturesSettingsPage() {
   return (
     <div className="p-6 max-w-4xl">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Features</h1>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-50">Features</h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
           Enable or disable features for your organization. Beta features may have bugs and will become stable in future versions.
         </p>
@@ -261,7 +261,7 @@ export default function FeaturesSettingsPage() {
                     <ChevronRight className="w-5 h-5 text-gray-400" />
                   )}
                   <div className="text-left">
-                    <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                    <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-50">
                       {categoryInfo.name}
                     </h2>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
@@ -298,7 +298,7 @@ export default function FeaturesSettingsPage() {
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
-                              <h3 className="font-medium text-gray-900 dark:text-white">
+                              <h3 className="font-medium text-gray-900 dark:text-slate-50">
                                 {feature.feature_name}
                               </h3>
                               {feature.badge_text && (
@@ -387,7 +387,7 @@ export default function FeaturesSettingsPage() {
                   )}
                 </div>
                 <div className="mt-3 text-center sm:ml-4 sm:mt-0 sm:text-left">
-                  <h3 className="text-lg font-semibold leading-6 text-gray-900 dark:text-white">
+                  <h3 className="text-lg font-semibold leading-6 text-gray-900 dark:text-slate-50">
                     {confirmDialog.action === 'enable' ? 'Enable' : 'Disable'} {confirmDialog.feature.feature_name}?
                   </h3>
                   <div className="mt-2">
@@ -435,7 +435,7 @@ export default function FeaturesSettingsPage() {
                     }
                   }}
                   disabled={actionLoading === confirmDialog.feature.feature_key}
-                  className={`inline-flex w-full justify-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm sm:w-auto disabled:opacity-50 ${
+                  className={`inline-flex w-full justify-center rounded-md px-3 py-2 text-sm font-semibold text-slate-50 shadow-sm sm:w-auto disabled:opacity-50 ${
                     confirmDialog.action === 'enable'
                       ? confirmDialog.feature.status === 'alpha'
                         ? 'bg-red-600 hover:bg-red-500'
@@ -467,7 +467,7 @@ export default function FeaturesSettingsPage() {
                 <button
                   type="button"
                   onClick={() => setConfirmDialog(null)}
-                  className="mt-3 inline-flex w-full justify-center rounded-md bg-white dark:bg-gray-700 px-3 py-2 text-sm font-semibold text-gray-900 dark:text-white shadow-sm ring-1 ring-inset ring-gray-300 dark:ring-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600 sm:mt-0 sm:w-auto"
+                  className="mt-3 inline-flex w-full justify-center rounded-md bg-white dark:bg-gray-700 px-3 py-2 text-sm font-semibold text-gray-900 dark:text-slate-50 shadow-sm ring-1 ring-inset ring-gray-300 dark:ring-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600 sm:mt-0 sm:w-auto"
                 >
                   Cancel
                 </button>

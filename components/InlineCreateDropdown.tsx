@@ -146,11 +146,11 @@ export function InlineCreateDropdown({
           disabled
             ? 'bg-slate-800/50 border-slate-700 text-slate-500 cursor-not-allowed'
             : open
-              ? 'bg-slate-800 border-brand-500 text-white'
-              : 'bg-slate-800 border-slate-700 text-white hover:border-slate-600'
+              ? 'bg-slate-800 border-brand-500 text-slate-50'
+              : 'bg-slate-800 border-slate-700 text-slate-50 hover:border-slate-600'
         }`}
       >
-        <span className={selectedItem ? 'text-white' : 'text-slate-500'}>
+        <span className={selectedItem ? 'text-slate-50' : 'text-slate-500'}>
           {selectedItem?.name || placeholder}
         </span>
         <ChevronIcon
@@ -171,7 +171,7 @@ export function InlineCreateDropdown({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search..."
-                className="w-full px-2.5 py-1.5 text-sm bg-slate-900 border border-slate-700 rounded text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+                className="w-full px-2.5 py-1.5 text-sm bg-slate-900 border border-slate-700 rounded text-slate-50 placeholder-slate-500 focus:outline-none focus:border-brand-500"
               />
             </div>
           )}
@@ -267,7 +267,7 @@ export function InlineCreateDropdown({
                           setCreateData((prev) => ({ ...prev, [field.key]: e.target.value }))
                         }
                         placeholder={field.placeholder || field.label}
-                        className="w-full px-2.5 py-1.5 text-sm bg-slate-900 border border-slate-700 rounded text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+                        className="w-full px-2.5 py-1.5 text-sm bg-slate-900 border border-slate-700 rounded text-slate-50 placeholder-slate-500 focus:outline-none focus:border-brand-500"
                         autoFocus={field === createFields[0]}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') handleCreate()
@@ -296,7 +296,7 @@ export function InlineCreateDropdown({
                         setCreateData({})
                         setCreateError('')
                       }}
-                      className="px-2.5 py-1.5 text-sm text-slate-400 hover:text-white rounded transition-colors"
+                      className="px-2.5 py-1.5 text-sm text-slate-400 hover:text-slate-50 rounded transition-colors"
                     >
                       Cancel
                     </button>

@@ -87,7 +87,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
           Knowledge Base
         </Link>
         <span>/</span>
-        <span className="text-white">{category?.name || slug}</span>
+        <span className="text-slate-50">{category?.name || slug}</span>
       </nav>
 
       {/* Category Header */}
@@ -96,7 +96,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
           <span className="text-4xl">{category.icon}</span>
         )}
         <div>
-          <h1 className="text-2xl font-bold text-white">{category?.name || slug}</h1>
+          <h1 className="text-2xl font-bold text-slate-50">{category?.name || slug}</h1>
           {category?.description && (
             <p className="text-slate-400 mt-1">{category.description}</p>
           )}
@@ -113,7 +113,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
             onClick={() => setShowAll(!showAll)}
             className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${
               showAll
-                ? 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+                ? 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-50'
                 : 'bg-brand-500/10 border-brand-500/30 text-brand-400'
             }`}
           >
@@ -161,7 +161,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-medium text-white group-hover:text-brand-400 transition-colors">
+                  <h3 className="text-sm font-medium text-slate-50 group-hover:text-brand-400 transition-colors">
                     {article.title}
                   </h3>
                   {article.requires_acknowledgment && (
@@ -208,13 +208,13 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
       <div className="bg-gradient-to-r from-brand-500/10 to-cyan-500/10 rounded-xl border border-brand-500/20 p-5">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-white">Can&apos;t find what you&apos;re looking for?</h3>
+            <h3 className="text-sm font-semibold text-slate-50">Can&apos;t find what you&apos;re looking for?</h3>
             <p className="text-xs text-slate-400 mt-1">Ask our AI assistant or submit a support ticket</p>
           </div>
           <div className="flex items-center gap-3">
             <Link
               href="/portal/chat"
-              className="px-4 py-2 text-sm bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors border border-slate-700"
+              className="px-4 py-2 text-sm bg-slate-800 hover:bg-slate-700 text-slate-50 rounded-lg font-medium transition-colors border border-slate-700"
             >
               Ask AI
             </Link>

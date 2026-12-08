@@ -265,7 +265,7 @@ function Toast({ message, onClose }: { message: string; onClose: () => void }) {
 
   return (
     <div className="fixed top-4 right-4 z-[100] animate-in slide-in-from-top-2">
-      <div className="flex items-center gap-3 px-4 py-3 bg-brand-600/90 backdrop-blur-sm text-white rounded-lg shadow-xl border border-brand-500/50">
+      <div className="flex items-center gap-3 px-4 py-3 bg-brand-600/90 backdrop-blur-sm text-slate-50 rounded-lg shadow-xl border border-brand-500/50">
         <svg className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
         </svg>
@@ -381,7 +381,7 @@ function GroupFormModal({
           <h2 className="text-lg font-semibold text-slate-100">
             {isEdit ? 'Edit Group' : 'Create Group'}
           </h2>
-          <button onClick={onCancel} className="p-1 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors">
+          <button onClick={onCancel} className="p-1 text-slate-400 hover:text-slate-50 hover:bg-slate-700 rounded-lg transition-colors">
             <XMarkIcon className="h-5 w-5" />
           </button>
         </div>
@@ -680,7 +680,7 @@ function GroupDetailPanel({
         </div>
         <button
           onClick={onClose}
-          className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+          className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-700 rounded-lg transition-colors"
         >
           <ChevronUpIcon className="h-4 w-4" />
         </button>

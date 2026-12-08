@@ -93,11 +93,11 @@ export default function LoginPage() {
               <ShieldCheckIcon className="h-10 w-10 text-brand-400" />
             </div>
             <div>
-              <h1 className="text-3xl font-bold text-white">Aegis</h1>
+              <h1 className="text-3xl font-bold text-slate-50">Aegis</h1>
               <p className="text-brand-400 text-sm">IT Service Management</p>
             </div>
           </div>
-          <h2 className="text-4xl font-bold text-white leading-tight mb-4">
+          <h2 className="text-4xl font-bold text-slate-50 leading-tight mb-4">
             Your IT Support Portal
           </h2>
           <p className="text-slate-400 text-lg">
@@ -112,7 +112,7 @@ export default function LoginPage() {
               <TicketIcon className="h-6 w-6 text-blue-400" />
             </div>
             <div>
-              <h3 className="font-semibold text-white">Submit & Track Tickets</h3>
+              <h3 className="font-semibold text-slate-50">Submit & Track Tickets</h3>
               <p className="text-slate-400 text-sm">Report issues and request services with real-time status updates</p>
             </div>
           </div>
@@ -121,7 +121,7 @@ export default function LoginPage() {
               <ComputerDesktopIcon className="h-6 w-6 text-purple-400" />
             </div>
             <div>
-              <h3 className="font-semibold text-white">Request Equipment</h3>
+              <h3 className="font-semibold text-slate-50">Request Equipment</h3>
               <p className="text-slate-400 text-sm">Browse available hardware and submit requests for new equipment</p>
             </div>
           </div>
@@ -130,7 +130,7 @@ export default function LoginPage() {
               <BookOpenIcon className="h-6 w-6 text-brand-400" />
             </div>
             <div>
-              <h3 className="font-semibold text-white">Knowledge Base</h3>
+              <h3 className="font-semibold text-slate-50">Knowledge Base</h3>
               <p className="text-slate-400 text-sm">Find answers to common questions and how-to guides</p>
             </div>
           </div>
@@ -160,14 +160,14 @@ export default function LoginPage() {
               <ShieldCheckIcon className="h-8 w-8 text-brand-400" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-white">Aegis</h1>
+              <h1 className="text-2xl font-bold text-slate-50">Aegis</h1>
               <p className="text-brand-400 text-xs">IT Service Management</p>
             </div>
           </div>
 
           <div className="bg-slate-800 rounded-2xl p-8 border border-slate-700 shadow-xl">
             <div className="text-center mb-8">
-              <h2 className="text-2xl font-bold text-white">Welcome back</h2>
+              <h2 className="text-2xl font-bold text-slate-50">Welcome back</h2>
               <p className="text-slate-400 mt-2">Sign in to access your IT portal</p>
             </div>
 
@@ -190,7 +190,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
+                  className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
                   placeholder="you@company.com"
                 />
               </div>
@@ -208,7 +208,7 @@ export default function LoginPage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all pr-12"
+                    className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all pr-12"
                     placeholder="••••••••"
                   />
                   <button

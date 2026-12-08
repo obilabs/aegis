@@ -72,7 +72,7 @@ function MultiSelect({
               <button key={option.id} type="button" onClick={() => toggleOption(option.id)} className="w-full px-3 py-2 text-left text-sm hover:bg-slate-700/50 flex items-center gap-2 transition-colors">
                 <div className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${selected.includes(option.id) ? 'bg-brand-500 border-brand-500' : 'border-slate-600'}`}>
                   {selected.includes(option.id) && (
-                    <svg className="h-3 w-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor">
+                    <svg className="h-3 w-3 text-slate-50" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
                     </svg>
                   )}

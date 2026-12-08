@@ -7,14 +7,14 @@ export default function TermsPage() {
       <header className="bg-white border-b border-gray-200">
         <nav className="max-w-4xl mx-auto px-4 py-4">
           <Link href="/" className="flex items-center gap-2">
-            <Sun className="h-8 w-8 text-primary-600" />
+            <Sun className="h-8 w-8 text-brand-600" />
             <span className="text-xl font-bold text-gray-900">Aegis</span>
           </Link>
         </nav>
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-12">
-        <Link href="/" className="inline-flex items-center gap-2 text-primary-600 hover:text-primary-700 mb-8">
+        <Link href="/" className="inline-flex items-center gap-2 text-brand-600 hover:text-brand-700 mb-8">
           <ArrowLeft className="h-4 w-4" />
           Back to Home
         </Link>
@@ -62,7 +62,7 @@ export default function TermsPage() {
           <h2 className="text-2xl font-semibold text-gray-900 mt-8 mb-4">6. Contact</h2>
           <p className="text-gray-600 mb-4">
             For questions about these terms, please open an issue on our{' '}
-            <a href="https://github.com/obilabs/Aegis" className="text-primary-600 hover:underline">
+            <a href="https://github.com/obilabs/Aegis" className="text-brand-600 hover:underline">
               GitHub repository
             </a>.
           </p>

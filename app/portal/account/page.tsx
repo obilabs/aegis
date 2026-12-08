@@ -102,14 +102,14 @@ export default function AccountPage() {
           href="/portal/two-factor"
           className="bg-slate-900 border border-slate-800 rounded-xl p-5 hover:border-brand-500/50 transition-colors"
         >
-          <h3 className="text-sm font-medium text-white">Two-factor authentication</h3>
+          <h3 className="text-sm font-medium text-slate-50">Two-factor authentication</h3>
           <p className="text-xs text-slate-400 mt-1">Add a second factor to protect your account.</p>
         </Link>
         <Link
           href="/portal/account/api-keys"
           className="bg-slate-900 border border-slate-800 rounded-xl p-5 hover:border-brand-500/50 transition-colors"
         >
-          <h3 className="text-sm font-medium text-white">API keys</h3>
+          <h3 className="text-sm font-medium text-slate-50">API keys</h3>
           <p className="text-xs text-slate-400 mt-1">Personal keys for integrations and API access.</p>
         </Link>
       </section>

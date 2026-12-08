@@ -114,7 +114,7 @@ export default function DataRetentionPage() {
         <div className="flex items-center gap-3">
           <ArchiveBoxIcon className="h-8 w-8 text-brand-400" />
           <div>
-            <h1 className="text-2xl font-bold text-white">Data Retention</h1>
+            <h1 className="text-2xl font-bold text-slate-50">Data Retention</h1>
             <p className="text-slate-400 text-sm mt-1">
               Configure how long soft-deleted records are retained before permanent purge.
               Default: Manual Only (no auto-purge).
@@ -148,7 +148,7 @@ export default function DataRetentionPage() {
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-white font-medium">{info.label}</h3>
+                  <h3 className="text-slate-50 font-medium">{info.label}</h3>
                   <p className="text-slate-400 text-sm mt-0.5">{info.description}</p>
                 </div>
 
@@ -183,7 +183,7 @@ export default function DataRetentionPage() {
                       min="365"
                       value={editingDays[policy.entity_type] || '365'}
                       onChange={e => setEditingDays(prev => ({ ...prev, [policy.entity_type]: e.target.value }))}
-                      className="w-24 bg-slate-700 border border-slate-600 rounded px-3 py-1.5 text-white text-sm focus:outline-none focus:border-brand-500"
+                      className="w-24 bg-slate-700 border border-slate-600 rounded px-3 py-1.5 text-slate-50 text-sm focus:outline-none focus:border-brand-500"
                     />
                     <span className="text-sm text-slate-400">days</span>
                     <button

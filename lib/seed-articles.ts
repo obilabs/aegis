@@ -10,7 +10,7 @@ const CATEGORY_NAME = 'Aegis Admin Guide'
 // Bumped to 12 (2026-10-19) for `contact-permanent-deletion`, added with
 // migration 100 — the article an admin answering an erasure request needs, and
 // the one their auditor will ask for.
-const CONTENT_VERSION = 12
+const CONTENT_VERSION = 13
 
 interface SystemArticle {
   slug: string
@@ -1545,6 +1545,36 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Automatic purges</h3>
 <p>If you have set a retention policy to <em>auto purge</em>, the same rules apply on a schedule, with the same audit entry written in the same transaction. The actor is recorded as the system rather than a person, because no human asked for that particular deletion &mdash; the policy did.</p>`,
     contentPlain: `What permanent deletion of a contact actually removes. Deleting a contact happens in two stages. A soft delete marks the person deleted and hides them from active lists; everything is still there and it can be undone. A permanent delete (a purge) destroys the contact record and cannot be undone. Only a soft-deleted contact can be purged, and only an admin can do it. The three things a purge can do with a linked record: Removed with the person - rows that mean nothing without them: group and team memberships, tags, credential links, file attachments, email preferences, service ownerships, KB permissions. A membership of nobody is not history, it is residue, and residue is what an erasure request asks you to remove. Kept, with the person removed from it - records of things that happened and outlive whoever was involved: tickets and their history, assets and assignments, projects, AI chat transcripts, access requests, asset requests, offboarding requests. The record stays and its link to the person is cleared. Refused - a contact under legal hold cannot be purged at all, by an admin or by the retention schedule. That is the deliberate switch for "this person's records must be kept": litigation hold, regulatory retention, open investigation. Nothing else refuses a purge. "Kept, with the person removed" is not a blank field: on access requests, asset requests and offboarding requests the record also carries the date its link was erased, so a blank requester is never ambiguous - either it was always blank, or it says when that person was erased from it. What survives is the decision, not the person: what was requested, who approved it, when it was fulfilled, and for an offboarding the termination dates and the equipment retrieved. Destroying the approval chain for a laptop because the person who asked has left would remove the asset's provenance, which nobody asked you to erase. Where the record of the deletion lives: every purge appends a contact_purged entry to the audit log inside the same transaction as the deletion, so the two cannot disagree - if the entry cannot be written the deletion does not happen and you get an error saying nothing was deleted. The entry names the admin who asked, their IP, the contact, and counts of what went with them: linked rows destroyed, and records kept with the person removed. The audit log is append-only and hash-chained. The audit entry necessarily retains the purged contact's name and email, because a deletion record that cannot say who was deleted is not a deletion record; it is governed by your audit retention policy, not by the purge. If a purge fails nothing is partially deleted: the whole operation is one transaction, so a bulk purge of fifty contacts removes and records all fifty or none. Automatic purges: a retention policy set to auto purge applies the same rules on a schedule with the same audit entry in the same transaction, with the actor recorded as the system rather than a person, because no human asked for that deletion - the policy did.`,
+  },
+  {
+    slug: 'choosing-a-theme',
+    title: 'Light, dark and your organisation\'s theme',
+    // 'authenticated': every signed-in person chooses light or dark, not only staff.
+    visibility: 'authenticated',
+    summary:
+      'Choose light, dark or match your device for yourself. Administrators choose the colour everyone sees.',
+    content: `<h2>Light, dark and your organisation's theme</h2>
+<p>Two things decide how Aegis looks: your <strong>appearance</strong>, which you choose for yourself, and the <strong>theme</strong>, which your organisation chooses for everyone.</p>
+
+<h3>Choosing light or dark</h3>
+<p>Open the menu under your initial in the top right corner. Under <strong>Appearance</strong>, pick:</p>
+<ul>
+<li><strong>Light</strong>: light surfaces, dark text.</li>
+<li><strong>Dark</strong>: dark surfaces, light text. This is the Aegis default.</li>
+<li><strong>Match my device</strong>: follows your computer or phone, and switches when it does (for example, at sunset if your device changes then).</li>
+</ul>
+<p>The page changes at once. Your choice is saved on your account, so it follows you to any computer you sign in on, and it changes nothing for anyone else.</p>
+
+<h3>The organisation's theme</h3>
+<p>The theme is the accent colour of buttons, links and highlights. An administrator chooses it under <strong>Settings &rarr; Themes</strong>, and everyone sees the same one, in light or dark as each person prefers. Two themes are built in: <strong>Aegis</strong> (green, the default) and <strong>Helios</strong> (purple, the colour of ObiLabs' Google Workspace admin product).</p>
+<p>An administrator can also add the organisation's own themes: a name and one colour. Aegis works out the lighter and darker shades and refuses a colour that would make button text or links hard to read in either light or dark, so every person can still choose either. The theme the organisation uses cannot be removed until another one is chosen. Every change is recorded in the activity log.</p>
+
+<h3>Making another ObiLabs product look the same</h3>
+<p>Every ObiLabs product offers the same built-in themes and the same light and dark choice. To carry one of your own themes over, use <strong>Copy code</strong> on the Themes page and paste the code into the Themes page of the other product (<strong>Add from a code</strong>). The code carries only the name and the colour. Nothing is sent between the products.</p>
+
+<h3>Something is hard to read</h3>
+<p>The light appearance is new. If a page has text that is hard to read in light or dark, switch to the other to carry on, and tell your administrator which page it was so it can be reported.</p>`,
+    contentPlain: `Light, dark and your organisation's theme. Two things decide how Aegis looks: your appearance, which you choose for yourself, and the theme, which your organisation chooses for everyone. Open the menu under your initial in the top right corner; under Appearance pick Light, Dark (the Aegis default) or Match my device, which follows your computer or phone and switches when it does. Your choice is saved on your account, follows you to any computer, and changes nothing for anyone else. The theme is the accent colour of buttons, links and highlights; an administrator chooses it under Settings, Themes, and everyone sees the same one in light or dark as they prefer. Built in: Aegis (green, the default) and Helios (purple). An administrator can add the organisation's own themes, a name and one colour; colours that make button text or links hard to read in light or dark are refused. The organisation's theme cannot be removed until another one is chosen. Every change is in the activity log. Every ObiLabs product offers the same built-in themes and the same light and dark choice; to carry your own theme to another product, use Copy code and paste it into that product's Themes page (Add from a code); only the name and colour are carried and nothing is sent between products. If something is hard to read, switch between light and dark and tell your administrator which page it was.`,
   },
 ]
 

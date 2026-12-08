@@ -30,6 +30,7 @@
     "@obilabs/documents": "^0.1.1",
     "@obilabs/email": "^0.1.0",
     "@obilabs/licensing": "^0.1.2",
+    "@obilabs/ui-foundation": "^0.1.0",
     "@scalar/nextjs-api-reference": "^0.9.19",
     "bcryptjs": "^2.4.3",
     "better-auth": "~1.6.22",

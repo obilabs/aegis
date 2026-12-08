@@ -48,7 +48,7 @@ const ACTION_STATE_COLORS: Record<string, string> = {
 function MetricCard({
   label,
   value,
-  color = 'text-white',
+  color = 'text-slate-50',
   subtitle,
 }: {
   label: string
@@ -114,7 +114,7 @@ export default function TriageDashboardPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Triage Dashboard</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Triage Dashboard</h1>
           <p className="text-slate-400 mt-1 text-sm">Queue health and scoring overview</p>
         </div>
         <Link
@@ -134,7 +134,7 @@ export default function TriageDashboardPage() {
         <MetricCard
           label="Unassigned"
           value={stats.unassignedCount}
-          color={stats.unassignedCount > 0 ? 'text-amber-400' : 'text-white'}
+          color={stats.unassignedCount > 0 ? 'text-amber-400' : 'text-slate-50'}
         />
         <MetricCard
           label="SLA Breaches"
@@ -161,7 +161,7 @@ export default function TriageDashboardPage() {
           color={
             (stats.actionStateCounts.escalation_needed || 0) > 0
               ? 'text-orange-400'
-              : 'text-white'
+              : 'text-slate-50'
           }
         />
         <MetricCard
@@ -208,7 +208,7 @@ export default function TriageDashboardPage() {
         <div className="flex gap-4">
           {Object.entries(stats.statusCounts).map(([status, count]) => (
             <div key={status} className="text-center">
-              <div className="text-lg font-bold text-white">{count}</div>
+              <div className="text-lg font-bold text-slate-50">{count}</div>
               <div className="text-xs text-slate-500 capitalize">{status}</div>
             </div>
           ))}

@@ -1,41 +1,15 @@
+/* Shared ObiLabs themes: light and dark base, accent per product (D-092).
+   Colour variables are generated in @obilabs/ui-foundation; do not define
+   brand or neutral colours here. */
+@import '@obilabs/ui-foundation/themes.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* ==========================================================================
-   Theme: Emerald Dark
-
-   Brand colors are defined as CSS variables so the entire color scheme
-   can be changed by swapping this block. Components use Tailwind's
-   `brand-*` utilities (mapped in tailwind.config.ts) instead of
-   hardcoded color names like `emerald-*`.
-   ========================================================================== */
-
-:root {
-  --foreground: #111827;
-  --background: #ffffff;
-
-  /* Brand palette — "Emerald Dark" */
-  --brand-50:  #ecfdf5;
-  --brand-100: #d1fae5;
-  --brand-200: #a7f3d0;
-  --brand-300: #6ee7b7;
-  --brand-400: #34d399;
-  --brand-500: #10b981;
-  --brand-600: #059669;
-  --brand-700: #047857;
-  --brand-800: #065f46;
-  --brand-900: #064e3b;
-  --brand-950: #022c22;
-
-  /* Semantic aliases */
-  --primary: var(--brand-500);
-  --primary-hover: var(--brand-600);
-}
-
 body {
-  color: var(--foreground);
-  background: var(--background);
+  color: var(--ob-text);
+  background: var(--ob-surface-page);
   font-family: 'Inter', system-ui, sans-serif;
 }
 
@@ -46,6 +20,29 @@ html {
 
 /* Focus styles */
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--ob-accent);
   outline-offset: 2px;
+}
+
+/* Typeset articles are written for the dark theme (`prose-invert`). In the
+   light theme, give the inverted colours readable values from the neutral
+   scale instead of white on white. */
+:root[data-mode='light'] .prose-invert {
+  --tw-prose-invert-body: rgb(var(--ob-n-tx-200));
+  --tw-prose-invert-headings: rgb(var(--ob-n-tx-50));
+  --tw-prose-invert-lead: rgb(var(--ob-n-tx-300));
+  --tw-prose-invert-links: rgb(var(--ob-accent-tx-400));
+  --tw-prose-invert-bold: rgb(var(--ob-n-tx-50));
+  --tw-prose-invert-counters: rgb(var(--ob-n-tx-400));
+  --tw-prose-invert-bullets: rgb(var(--ob-n-tx-500));
+  --tw-prose-invert-hr: rgb(var(--ob-n-bd-800));
+  --tw-prose-invert-quotes: rgb(var(--ob-n-tx-100));
+  --tw-prose-invert-quote-borders: rgb(var(--ob-n-bd-700));
+  --tw-prose-invert-captions: rgb(var(--ob-n-tx-400));
+  --tw-prose-invert-kbd: rgb(var(--ob-n-tx-50));
+  --tw-prose-invert-code: rgb(var(--ob-n-tx-50));
+  --tw-prose-invert-pre-code: rgb(var(--ob-n-tx-200));
+  --tw-prose-invert-pre-bg: rgb(var(--ob-n-bg-800));
+  --tw-prose-invert-th-borders: rgb(var(--ob-n-bd-700));
+  --tw-prose-invert-td-borders: rgb(var(--ob-n-bd-800));
 }

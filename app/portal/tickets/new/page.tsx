@@ -379,13 +379,13 @@ function NewTicketForm() {
       <div className="flex items-center gap-4">
         <Link
           href={meta.backHref}
-          className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+          className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
         >
           <ArrowLeftIcon className="h-5 w-5" />
         </Link>
         <div className="flex-1">
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-white">{meta.title}</h1>
+            <h1 className="text-2xl font-bold text-slate-50">{meta.title}</h1>
             {visibleTypes.length > 1 && (
               <div className="relative">
                 <button
@@ -951,7 +951,7 @@ function NewTicketForm() {
         <div className="flex items-center justify-end gap-4">
           <Link
             href="/portal/tickets"
-            className="px-6 py-2.5 text-sm font-medium text-slate-400 hover:text-white transition-colors"
+            className="px-6 py-2.5 text-sm font-medium text-slate-400 hover:text-slate-50 transition-colors"
           >
             Cancel
           </Link>

@@ -13,7 +13,7 @@ export function Header() {
         <div className="flex justify-between items-center h-16">
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2">
-            <Shield className="h-8 w-8 text-primary-600" />
+            <Shield className="h-8 w-8 text-brand-600" />
             <span className="text-xl font-bold text-gray-900">Aegis</span>
           </Link>
 
@@ -47,7 +47,7 @@ export function Header() {
           <div className="hidden md:flex items-center gap-4">
             <Link
               href="/portal/login"
-              className="bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition font-medium"
+              className="bg-brand-600 text-white px-4 py-2 rounded-lg hover:bg-brand-700 transition font-medium"
             >
               Login
             </Link>
@@ -80,7 +80,7 @@ export function Header() {
               </a>
               <Link
                 href="/portal/login"
-                className="bg-primary-600 text-white px-4 py-2 rounded-lg text-center font-medium"
+                className="bg-brand-600 text-white px-4 py-2 rounded-lg text-center font-medium"
               >
                 Login
               </Link>

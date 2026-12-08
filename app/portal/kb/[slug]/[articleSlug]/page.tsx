@@ -199,13 +199,13 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
             {article.category_name || slug}
           </Link>
           <span>/</span>
-          <span className="text-white truncate">{article.title}</span>
+          <span className="text-slate-50 truncate">{article.title}</span>
         </nav>
 
         {/* Article Header */}
         <div>
           <div className="flex items-start justify-between gap-4">
-            <h1 className="text-2xl font-bold text-white">{article.title}</h1>
+            <h1 className="text-2xl font-bold text-slate-50">{article.title}</h1>
             {article.can_edit && (
               <div className="flex-shrink-0 flex items-center gap-2">
                 <Link
@@ -260,7 +260,7 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
 
         {/* Article Content */}
         <SafeHtml
-          className="prose prose-invert prose-sm max-w-none prose-headings:text-white prose-p:text-slate-300 prose-a:text-brand-400 prose-strong:text-white prose-code:text-brand-300 prose-code:bg-slate-800 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-pre:bg-slate-800 prose-pre:border prose-pre:border-slate-700"
+          className="prose prose-invert prose-sm max-w-none prose-headings:text-slate-50 prose-p:text-slate-300 prose-a:text-brand-400 prose-strong:text-slate-50 prose-code:text-brand-300 prose-code:bg-slate-800 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-pre:bg-slate-800 prose-pre:border prose-pre:border-slate-700"
           html={article.content}
         />
 
@@ -405,13 +405,13 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
         <div className="bg-gradient-to-r from-brand-500/10 to-cyan-500/10 rounded-xl border border-brand-500/20 p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-semibold text-white">Still need help?</h3>
+              <h3 className="text-sm font-semibold text-slate-50">Still need help?</h3>
               <p className="text-xs text-slate-400 mt-1">Ask our AI assistant or create a support ticket</p>
             </div>
             <div className="flex items-center gap-3">
               <Link
                 href="/portal/chat"
-                className="px-4 py-2 text-sm bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors border border-slate-700"
+                className="px-4 py-2 text-sm bg-slate-800 hover:bg-slate-700 text-slate-50 rounded-lg font-medium transition-colors border border-slate-700"
               >
                 Ask AI
               </Link>
@@ -434,21 +434,21 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-slate-500">Views</span>
-              <span className="text-white">{(article.view_count || 0).toLocaleString()}</span>
+              <span className="text-slate-50">{(article.view_count || 0).toLocaleString()}</span>
             </div>
             {article.helpful_ratio !== null && (
               <div className="flex justify-between">
                 <span className="text-slate-500">Helpful</span>
-                <span className="text-white">{article.helpful_ratio}%</span>
+                <span className="text-slate-50">{article.helpful_ratio}%</span>
               </div>
             )}
             <div className="flex justify-between">
               <span className="text-slate-500">Published</span>
-              <span className="text-white">{formatDate(article.published_at || article.updated_at)}</span>
+              <span className="text-slate-50">{formatDate(article.published_at || article.updated_at)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Updated</span>
-              <span className="text-white">{formatDate(article.updated_at)}</span>
+              <span className="text-slate-50">{formatDate(article.updated_at)}</span>
             </div>
           </div>
         </div>

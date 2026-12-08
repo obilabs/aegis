@@ -388,7 +388,7 @@ export default function CategoriesPage() {
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-700">
                 <button
                   onClick={() => setShowNewForm(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white transition-colors"
+                  className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-slate-50 transition-colors"
                 >
                   Cancel
                 </button>
@@ -451,7 +451,7 @@ export default function CategoriesPage() {
                   </button>
                   <button
                     onClick={() => setEditing(null)}
-                    className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors"
+                    className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-700 rounded-lg transition-colors"
                   >
                     <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
@@ -563,7 +563,7 @@ export default function CategoriesPage() {
                 )}
                 <button
                   onClick={() => setEditing(null)}
-                  className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white transition-colors"
+                  className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-slate-50 transition-colors"
                 >
                   Cancel
                 </button>

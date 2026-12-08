@@ -51,7 +51,7 @@ export default function DslEditor({ value, onChange, passingScore, onPassingScor
           <button
             type="button"
             onClick={handleInsertSample}
-            className="px-2 py-1 text-xs bg-slate-800 text-slate-400 rounded hover:text-white transition-colors border border-slate-700"
+            className="px-2 py-1 text-xs bg-slate-800 text-slate-400 rounded hover:text-slate-50 transition-colors border border-slate-700"
           >
             Insert Sample
           </button>

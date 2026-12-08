@@ -30,7 +30,7 @@ export function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-5 gap-8">
           {/* Brand */}
           <div className="col-span-2 md:col-span-1">
-            <Link href="/" className="flex items-center gap-2 text-white mb-4">
+            <Link href="/" className="flex items-center gap-2 text-slate-50 mb-4">
               <Shield className="h-8 w-8" />
               <span className="text-xl font-bold">Aegis</span>
             </Link>
@@ -42,7 +42,7 @@ export function Footer() {
                 href="https://github.com/obilabs/aegis"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-white transition"
+                className="hover:text-slate-50 transition"
               >
                 <Github className="h-5 w-5" />
               </a>
@@ -52,7 +52,7 @@ export function Footer() {
           {/* Links */}
           {Object.entries(footerLinks).map(([category, links]) => (
             <div key={category}>
-              <h3 className="text-white font-semibold mb-4">{category}</h3>
+              <h3 className="text-slate-50 font-semibold mb-4">{category}</h3>
               <ul className="space-y-2">
                 {links.map((link) => (
                   <li key={link.name}>
@@ -61,14 +61,14 @@ export function Footer() {
                         href={link.href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-sm hover:text-white transition"
+                        className="text-sm hover:text-slate-50 transition"
                       >
                         {link.name}
                       </a>
                     ) : (
                       <Link
                         href={link.href}
-                        className="text-sm hover:text-white transition"
+                        className="text-sm hover:text-slate-50 transition"
                       >
                         {link.name}
                       </Link>

@@ -46,7 +46,7 @@ export default function ForgotPasswordPage() {
             <ShieldCheckIcon className="h-8 w-8 text-brand-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-white">Aegis</h1>
+            <h1 className="text-2xl font-bold text-slate-50">Aegis</h1>
             <p className="text-brand-400 text-xs">IT Service Management</p>
           </div>
         </div>
@@ -56,7 +56,7 @@ export default function ForgotPasswordPage() {
             <div className="mx-auto w-12 h-12 bg-brand-500/10 rounded-full flex items-center justify-center mb-4">
               <EnvelopeIcon className="h-6 w-6 text-brand-400" />
             </div>
-            <h2 className="text-2xl font-bold text-white">Reset your password</h2>
+            <h2 className="text-2xl font-bold text-slate-50">Reset your password</h2>
             <p className="text-slate-400 mt-2">
               Enter your email and we&apos;ll send you a verification code
             </p>
@@ -81,7 +81,7 @@ export default function ForgotPasswordPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
+                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
                 placeholder="you@company.com"
               />
             </div>

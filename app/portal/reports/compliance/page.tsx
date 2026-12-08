@@ -85,7 +85,7 @@ export default function ComplianceReportPage() {
         </div>
         <a
           href="/api/portal/reports/compliance/export"
-          className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-slate-200 rounded-lg border border-slate-700 hover:border-slate-600 hover:text-white transition-colors text-sm"
+          className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-slate-200 rounded-lg border border-slate-700 hover:border-slate-600 hover:text-slate-50 transition-colors text-sm"
         >
           <ArrowDownTrayIcon className="h-4 w-4" />
           Export CSV

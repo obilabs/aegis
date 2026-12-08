@@ -181,7 +181,7 @@ export default function GlobalSearch() {
                       onClick={() => navigateTo(group, item)}
                       className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
                         idx === selectedIndex
-                          ? 'bg-brand-500/20 text-white'
+                          ? 'bg-brand-500/20 text-slate-50'
                           : 'text-slate-300 hover:bg-slate-700/50'
                       }`}
                     >

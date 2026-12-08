@@ -81,14 +81,14 @@ export default function NewAssetPage() {
         <Link
           href="/portal/assets"
           aria-label="Back to assets"
-          className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+          className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
         >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
           </svg>
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-white">New Asset</h1>
+          <h1 className="text-2xl font-bold text-slate-50">New Asset</h1>
           <p className="text-slate-400 mt-1">Add hardware or software to the inventory</p>
         </div>
       </div>

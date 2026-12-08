@@ -170,7 +170,7 @@ export default function CompanyDetailPage() {
           <div className="flex items-start gap-4">
             <Link
               href="/portal/companies"
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors mt-1"
+              className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors mt-1"
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
@@ -185,7 +185,7 @@ export default function CompanyDetailPage() {
 
             <div>
               <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-2xl font-bold text-white">{company.name}</h1>
+                <h1 className="text-2xl font-bold text-slate-50">{company.name}</h1>
                 <span className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getTypeColor(company.type)}`}>
                   {company.type}
                 </span>
@@ -247,7 +247,7 @@ export default function CompanyDetailPage() {
               </button>
             ) : (
               <>
-                <button onClick={() => setEditing(false)} className="px-4 py-2 text-sm text-slate-400 hover:text-white transition-colors">Cancel</button>
+                <button onClick={() => setEditing(false)} className="px-4 py-2 text-sm text-slate-400 hover:text-slate-50 transition-colors">Cancel</button>
                 <button
                   onClick={handleSave}
                   disabled={saving}

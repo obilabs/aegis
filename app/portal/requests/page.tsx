@@ -163,7 +163,7 @@ export default function ServiceRequestsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Service Requests</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Service Requests</h1>
           <p className="text-slate-400 mt-1">Track service requests, approvals, and fulfillment</p>
         </div>
         <Link
@@ -258,7 +258,7 @@ export default function ServiceRequestsPage() {
                       <div className={`mt-1.5 h-2 w-2 rounded-full flex-shrink-0 ${priorityColors[request.priority] || 'text-slate-400'}`}
                            style={{ backgroundColor: 'currentColor' }} />
                       <div className="min-w-0">
-                        <Link href={request.link} className="text-sm font-medium text-white hover:text-brand-400 truncate block">
+                        <Link href={request.link} className="text-sm font-medium text-slate-50 hover:text-brand-400 truncate block">
                           {request.title}
                         </Link>
                         <p className="text-xs text-slate-500 mt-0.5">{request.number}</p>
@@ -299,7 +299,7 @@ export default function ServiceRequestsPage() {
                   <td className="px-4 py-4 text-right">
                     <Link
                       href={request.link}
-                      className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-colors inline-flex"
+                      className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-700 rounded-lg transition-colors inline-flex"
                     >
                       <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />

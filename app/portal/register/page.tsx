@@ -53,7 +53,7 @@ export default function RegisterPage() {
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <h1 className="text-2xl font-bold text-white">Create your account</h1>
+        <h1 className="text-2xl font-bold text-slate-50">Create your account</h1>
         <p className="mt-2 text-sm text-slate-400">Register to access the portal</p>
       </div>
 
