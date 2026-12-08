@@ -143,7 +143,7 @@ const settingsSections: SettingsSection[] = [
       },
       {
         name: 'Themes',
-        description: "Light and dark themes, and your organisation's own",
+        description: "The colour everyone sees, and your organisation's own themes",
         href: '/portal/settings/themes',
         icon: <PaintBrushIcon className="h-6 w-6" />,
       },

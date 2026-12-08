@@ -1548,34 +1548,33 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
   },
   {
     slug: 'choosing-a-theme',
-    title: 'Choosing a light or dark theme',
-    // 'authenticated': every signed-in person can pick a theme, not only staff.
+    title: 'Light, dark and your organisation\'s theme',
+    // 'authenticated': every signed-in person chooses light or dark, not only staff.
     visibility: 'authenticated',
     summary:
-      'Four built-in themes, plus any your organisation adds. Your choice applies to you, in this browser, and nobody else.',
-    content: `<h2>Choosing a light or dark theme</h2>
-<p>Open the menu under your initial in the top right corner. The <strong>Theme</strong> section lists four themes; pick one and the page changes at once.</p>
+      'Choose light, dark or match your device for yourself. Administrators choose the colour everyone sees.',
+    content: `<h2>Light, dark and your organisation's theme</h2>
+<p>Two things decide how Aegis looks: your <strong>appearance</strong>, which you choose for yourself, and the <strong>theme</strong>, which your organisation chooses for everyone.</p>
+
+<h3>Choosing light or dark</h3>
+<p>Open the menu under your initial in the top right corner. Under <strong>Appearance</strong>, pick:</p>
 <ul>
-<li><strong>Aegis Dark</strong> is the default: dark surfaces with the green Aegis accent.</li>
-<li><strong>Aegis Light</strong> is the same layout on light surfaces.</li>
-<li><strong>Helios Light</strong> and <strong>Helios Dark</strong> use the purple accent of Helios, ObiLabs' Google Workspace admin product.</li>
+<li><strong>Light</strong>: light surfaces, dark text.</li>
+<li><strong>Dark</strong>: dark surfaces, light text. This is the Aegis default.</li>
+<li><strong>Match my device</strong>: follows your computer or phone, and switches when it does (for example, at sunset if your device changes then).</li>
 </ul>
+<p>The page changes at once. Your choice is saved on your account, so it follows you to any computer you sign in on, and it changes nothing for anyone else.</p>
 
-<h3>Why the same themes appear in more than one product</h3>
-<p>Every ObiLabs product is built on the same light and dark base, and each product has its own accent colour. Offering every product's themes everywhere means a team that runs both Helios and Aegis can make them look the same, and someone who prefers a light screen gets one in every product.</p>
-
-<h3>Your organisation's own themes</h3>
-<p>An administrator can add themes under <strong>Settings &rarr; Themes</strong>: a name, a light or dark base and one accent colour. Aegis works out the lighter and darker shades and refuses a colour that would make button text or links hard to read. Custom themes appear in everyone's theme list after the built-in ones. Built-in themes cannot be changed or removed.</p>
+<h3>The organisation's theme</h3>
+<p>The theme is the accent colour of buttons, links and highlights. An administrator chooses it under <strong>Settings &rarr; Themes</strong>, and everyone sees the same one, in light or dark as each person prefers. Two themes are built in: <strong>Aegis</strong> (green, the default) and <strong>Helios</strong> (purple, the colour of ObiLabs' Google Workspace admin product).</p>
+<p>An administrator can also add the organisation's own themes: a name and one colour. Aegis works out the lighter and darker shades and refuses a colour that would make button text or links hard to read in either light or dark, so every person can still choose either. The theme the organisation uses cannot be removed until another one is chosen. Every change is recorded in the activity log.</p>
 
 <h3>Making another ObiLabs product look the same</h3>
-<p>Each theme on the Themes page has a <strong>Copy code</strong> button. Paste that code into the Themes page of another ObiLabs product (Add from a code) and the same theme appears there. The code carries only the name, the base and the colour. Nothing is sent between the products.</p>
-
-<h3>Who the choice applies to</h3>
-<p>The theme is saved in your browser, not on your account. It does not change what anyone else sees, and you can pick a different theme on another computer. Clearing your browser's site data brings back the default.</p>
+<p>Every ObiLabs product offers the same built-in themes and the same light and dark choice. To carry one of your own themes over, use <strong>Copy code</strong> on the Themes page and paste the code into the Themes page of the other product (<strong>Add from a code</strong>). The code carries only the name and the colour. Nothing is sent between the products.</p>
 
 <h3>Something is hard to read</h3>
-<p>The light themes are new. If a page has text that is hard to read or a colour that looks wrong in one theme, switch to another theme to carry on and tell your administrator which page it was, so it can be reported.</p>`,
-    contentPlain: `Choosing a light or dark theme. Open the menu under your initial in the top right corner; the Theme section lists four themes. Aegis Dark is the default; Aegis Light is the same layout on light surfaces; Helios Light and Helios Dark use the purple accent of Helios. Every ObiLabs product shares the same light and dark base and has its own accent colour, so a team running both Helios and Aegis can make them look the same. The theme is saved in your browser, not on your account, and does not change what anyone else sees. Clearing your browser's site data brings back the default. An administrator can add the organisation's own themes under Settings, Themes: a name, a light or dark base and one accent colour; colours that make button text or links hard to read are refused; built-in themes cannot be changed. Each theme has a Copy code button; pasting the code into another ObiLabs product's Themes page (Add from a code) adds the same theme there, and nothing is sent between products. If something is hard to read in one theme, switch theme and tell your administrator which page it was.`,
+<p>The light appearance is new. If a page has text that is hard to read in light or dark, switch to the other to carry on, and tell your administrator which page it was so it can be reported.</p>`,
+    contentPlain: `Light, dark and your organisation's theme. Two things decide how Aegis looks: your appearance, which you choose for yourself, and the theme, which your organisation chooses for everyone. Open the menu under your initial in the top right corner; under Appearance pick Light, Dark (the Aegis default) or Match my device, which follows your computer or phone and switches when it does. Your choice is saved on your account, follows you to any computer, and changes nothing for anyone else. The theme is the accent colour of buttons, links and highlights; an administrator chooses it under Settings, Themes, and everyone sees the same one in light or dark as they prefer. Built in: Aegis (green, the default) and Helios (purple). An administrator can add the organisation's own themes, a name and one colour; colours that make button text or links hard to read in light or dark are refused. The organisation's theme cannot be removed until another one is chosen. Every change is in the activity log. Every ObiLabs product offers the same built-in themes and the same light and dark choice; to carry your own theme to another product, use Copy code and paste it into that product's Themes page (Add from a code); only the name and colour are carried and nothing is sent between products. If something is hard to read, switch between light and dark and tell your administrator which page it was.`,
   },
 ]
 

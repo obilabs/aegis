@@ -1,8 +1,10 @@
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import Script from 'next/script'
-import { PRODUCT_DEFAULT_THEME, themeAttributes, themeBootScript } from '@obilabs/ui-foundation'
+import { PRODUCT_DEFAULTS, themeAttributes, themeBootScript } from '@obilabs/ui-foundation'
 import './globals.css'
+
+const AEGIS = PRODUCT_DEFAULTS.aegis
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -33,12 +35,14 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    // The server renders the Aegis default; the boot script swaps in the
-    // theme this browser saved before first paint, hence the hydration note.
-    <html lang="en" {...themeAttributes(PRODUCT_DEFAULT_THEME.aegis)} suppressHydrationWarning>
+    // The server renders the Aegis defaults; the boot script swaps in the
+    // organisation's theme and the person's mode, as last seen in this
+    // browser, before first paint, hence the hydration note. ThemeSync then
+    // loads both from the server.
+    <html lang="en" {...themeAttributes(AEGIS.theme, AEGIS.mode)} suppressHydrationWarning>
       <head>
         <Script id="obilabs-theme" strategy="beforeInteractive">
-          {themeBootScript({ defaultTheme: PRODUCT_DEFAULT_THEME.aegis })}
+          {themeBootScript({ defaultTheme: AEGIS.theme, defaultMode: AEGIS.mode })}
         </Script>
       </head>
       <body className={`${inter.className} bg-slate-950 text-slate-100 antialiased`}>{children}</body>

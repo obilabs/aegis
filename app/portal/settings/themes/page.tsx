@@ -2,11 +2,10 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeftIcon, PlusIcon, PencilIcon, TrashIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
+import { ArrowLeftIcon, PlusIcon, PencilIcon, TrashIcon, ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24/outline'
 import {
   EMPTY_DRAFT,
   THEMES,
-  applyTheme,
   draftProblems,
   encodeThemeCode,
   type CustomTheme,
@@ -16,12 +15,15 @@ import {
 import { ThemeCodeField, ThemeEditorFields, ThemeSwatch } from '@obilabs/ui-foundation/react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
+import { Badge } from '@/components/ui/Badge'
+import { applyOrganizationTheme } from '@/components/ThemePicker'
 
 /** The shared builder's draft, plus which stored theme it edits (null = new). */
 type Draft = ThemeDraft & { id: string | null }
 
 export default function ThemesSettingsPage() {
   const [themes, setThemes] = useState<CustomTheme[]>([])
+  const [orgTheme, setOrgTheme] = useState<string | null>(null)
   const [canManage, setCanManage] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -39,8 +41,10 @@ export default function ThemesSettingsPage() {
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Failed to load themes')
       const data = await res.json()
       setThemes(data.themes)
+      setOrgTheme(data.organization_theme)
       setCanManage(data.can_manage)
       setLoadError(null)
+      applyOrganizationTheme(data.organization_theme, data.themes)
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : 'Failed to load themes')
     } finally {
@@ -55,38 +59,35 @@ export default function ThemesSettingsPage() {
   // The same rules the server applies on save, checked as the admin types.
   const problems = useMemo(() => (draft ? draftProblems(draft) : []), [draft])
 
-  const save = async () => {
-    if (!draft || problems.length) return
+  const send = async (url: string, method: string, body?: unknown, fallback = 'Could not save the change') => {
     setSaving(true)
     setSaveError(null)
-    const body = { name: draft.name, mode: draft.mode, accent: draft.accent }
-    const res = await fetch(draft.id ? `/api/portal/themes/${draft.id}` : '/api/portal/themes', {
-      method: draft.id ? 'PATCH' : 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    const res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }).catch(() => null)
     setSaving(false)
-    if (!res.ok) {
-      setSaveError((await res.json().catch(() => null))?.error || 'Could not save the theme')
-      return
+    if (!res?.ok) {
+      setSaveError((await res?.json().catch(() => null))?.error || fallback)
+      return false
     }
+    return true
+  }
+
+  const save = async () => {
+    if (!draft || problems.length) return
+    const body = { name: draft.name, accent: draft.accent }
+    const ok = draft.id
+      ? await send(`/api/portal/themes/${draft.id}`, 'PATCH', body, 'Could not save the theme')
+      : await send('/api/portal/themes', 'POST', body, 'Could not save the theme')
+    if (!ok) return
     setDraft(null)
     load()
   }
 
   const importCode = async () => {
-    setSaving(true)
-    setSaveError(null)
-    const res = await fetch('/api/portal/themes', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code }),
-    })
-    setSaving(false)
-    if (!res.ok) {
-      setSaveError((await res.json().catch(() => null))?.error || 'Could not add that theme')
-      return
-    }
+    if (!(await send('/api/portal/themes', 'POST', { code }, 'Could not add that theme'))) return
     setImportOpen(false)
     setCode('')
     load()
@@ -94,15 +95,13 @@ export default function ThemesSettingsPage() {
 
   const remove = async () => {
     if (!removing) return
-    setSaving(true)
-    const res = await fetch(`/api/portal/themes/${removing.id}`, { method: 'DELETE' })
-    setSaving(false)
-    if (!res.ok) {
-      setSaveError((await res.json().catch(() => null))?.error || 'Could not remove the theme')
-      return
-    }
+    if (!(await send(`/api/portal/themes/${removing.id}`, 'DELETE', undefined, 'Could not remove the theme'))) return
     setRemoving(null)
     load()
+  }
+
+  const useForOrganisation = async (key: string) => {
+    if (await send('/api/portal/themes/organization', 'PUT', { theme: key })) load()
   }
 
   const copy = async (key: string, choice: ThemeChoice) => {
@@ -115,41 +114,51 @@ export default function ThemesSettingsPage() {
     }
   }
 
-  const row = (key: string, name: string, choice: ThemeChoice, custom: CustomTheme | null) => (
-    <li key={key} className="flex flex-wrap items-center gap-3 px-4 py-3">
-      <ThemeSwatch choice={choice} size={20} />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-slate-100">{name}</p>
-        <p className="text-xs text-slate-400">
-          {custom ? `${custom.mode === 'light' ? 'Light' : 'Dark'} base · ${custom.accent}` : 'Built in · same in every ObiLabs product'}
-        </p>
-      </div>
-      <Button variant="ghost" size="sm" onClick={() => applyTheme(choice)}>
-        Use
-      </Button>
-      <Button variant="secondary" size="sm" leftIcon={<ClipboardDocumentIcon className="h-4 w-4" />} onClick={() => copy(key, choice)}>
-        {copied === key ? 'Copied' : 'Copy code'}
-      </Button>
-      {custom && canManage && (
-        <>
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={<PencilIcon className="h-4 w-4" />}
-            onClick={() => {
-              setSaveError(null)
-              setDraft({ id: custom.id, name: custom.name, mode: custom.mode, accent: custom.accent })
-            }}
-          >
-            Edit
+  const row = (key: string, name: string, choice: ThemeChoice, custom: CustomTheme | null) => {
+    const inUse = orgTheme === key
+    return (
+      <li key={key} className="flex flex-wrap items-center gap-3 px-4 py-3">
+        <ThemeSwatch choice={choice} size={20} />
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 text-sm font-medium text-slate-100">
+            {name}
+            {inUse && <Badge tone="brand">Organisation theme</Badge>}
+          </p>
+          <p className="text-xs text-slate-400">
+            {custom ? custom.accent : 'Built in · same in every ObiLabs product'}
+          </p>
+        </div>
+        {canManage && !inUse && (
+          <Button variant="ghost" size="sm" leftIcon={<CheckIcon className="h-4 w-4" />} onClick={() => useForOrganisation(key)}>
+            Use for the organisation
           </Button>
-          <Button variant="danger" size="sm" leftIcon={<TrashIcon className="h-4 w-4" />} onClick={() => setRemoving(custom)}>
-            Remove
-          </Button>
-        </>
-      )}
-    </li>
-  )
+        )}
+        <Button variant="secondary" size="sm" leftIcon={<ClipboardDocumentIcon className="h-4 w-4" />} onClick={() => copy(key, choice)}>
+          {copied === key ? 'Copied' : 'Copy code'}
+        </Button>
+        {custom && canManage && (
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<PencilIcon className="h-4 w-4" />}
+              onClick={() => {
+                setSaveError(null)
+                setDraft({ id: custom.id, name: custom.name, accent: custom.accent })
+              }}
+            >
+              Edit
+            </Button>
+            {!inUse && (
+              <Button variant="danger" size="sm" leftIcon={<TrashIcon className="h-4 w-4" />} onClick={() => setRemoving(custom)}>
+                Remove
+              </Button>
+            )}
+          </>
+        )}
+      </li>
+    )
+  }
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
@@ -159,9 +168,9 @@ export default function ThemesSettingsPage() {
         </Link>
         <h1 className="mt-2 text-2xl font-bold text-slate-50">Themes</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Every ObiLabs product offers the same built-in themes. Your organisation can add its own: a light or dark
-          base with one accent colour. Each person picks a theme for themselves from the menu under their initial.
-          To make another ObiLabs product look the same, copy a theme&apos;s code here and add it there.
+          The organisation&apos;s theme sets the colour everyone sees. Each person chooses light or dark for themselves,
+          from the menu under their initial. Every ObiLabs product offers the same built-in themes; to make another
+          ObiLabs product match, copy a theme&apos;s code here and add it there.
         </p>
       </div>
 
@@ -242,8 +251,8 @@ export default function ThemesSettingsPage() {
         </Modal.Header>
         <Modal.Body>
           <p className="text-sm text-slate-400">
-            Paste a code copied from the Themes page of another ObiLabs product. It carries the theme&apos;s name, base
-            and colour, nothing else.
+            Paste a code copied from the Themes page of another ObiLabs product. It carries the theme&apos;s name and
+            colour, nothing else.
           </p>
           <div className="mt-3">
             <ThemeCodeField value={code} onChange={setCode} />
@@ -266,8 +275,8 @@ export default function ThemesSettingsPage() {
         </Modal.Header>
         <Modal.Body>
           <p className="text-sm text-slate-300">
-            People using this theme go back to Aegis Dark the next time they open the portal. You can add it again from
-            its code later.
+            It is taken off this list. Nobody sees it, because it is not the organisation&apos;s theme. You can add it
+            again from its code later.
           </p>
         </Modal.Body>
         <Modal.Footer>

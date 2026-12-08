@@ -9,7 +9,7 @@ import GlobalSearch from '@/components/GlobalSearch'
 import { FeatureProvider, useFeatures } from '@/lib/hooks/useFeatures'
 import { FEATURES } from '@/lib/features'
 import { VendorFooter } from '@/components/VendorFooter'
-import { ThemePicker } from '@/components/ThemePicker'
+import { ThemePicker, ThemeSync } from '@/components/ThemePicker'
 
 interface NavItem {
   name: string
@@ -847,6 +847,7 @@ function PortalShell({
       </div>
 
       <VendorFooter />
+      <ThemeSync />
 
       {/* Click outside to close dropdown */}
       {showDropdown && (

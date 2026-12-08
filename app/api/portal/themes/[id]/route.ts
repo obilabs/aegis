@@ -1,9 +1,9 @@
 /**
  * One custom theme. Admins (settings capability) only.
  *
- * PATCH  — change its name, base or colour; the result is checked again.
- * DELETE — remove it. People who picked it fall back to the default theme
- *          the next time they open the portal.
+ * PATCH  — change its name or colour; the result is checked again.
+ * DELETE — remove it. The theme the organisation uses cannot be removed;
+ *          choose another one first.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -17,7 +17,6 @@ import { getTheme, isDuplicateName } from '@/lib/ui-themes'
 const PatchBody = z
   .object({
     name: z.string().max(200).optional(),
-    mode: z.string().max(10).optional(),
     accent: z.string().max(20).optional(),
   })
   .strict()
@@ -43,12 +42,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (!existing) return NextResponse.json({ error: 'Theme not found' }, { status: 404 })
 
   const parsed = PatchBody.safeParse(await request.json().catch(() => null))
-  if (!parsed.success) return NextResponse.json({ error: 'Send a name, a base or a colour' }, { status: 400 })
+  if (!parsed.success) return NextResponse.json({ error: 'Send a name or a colour' }, { status: 400 })
 
   const checked = validateCustomTheme({
     id: existing.id,
     name: parsed.data.name ?? existing.name,
-    mode: parsed.data.mode ?? existing.mode,
     accent: parsed.data.accent ?? existing.accent,
   })
   if (!checked.ok) return NextResponse.json({ error: checked.problems.join(' '), problems: checked.problems }, { status: 400 })
@@ -56,9 +54,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
   try {
     await pool.query(
-      `UPDATE ui_themes SET name = $3, mode = $4, accent = $5, updated_at = now()
+      `UPDATE ui_themes SET name = $3, accent = $4, updated_at = now()
         WHERE organization_id = $1 AND theme_key = $2 AND deleted_at IS NULL`,
-      [ctx.orgId, theme.id, theme.name, theme.mode, theme.accent],
+      [ctx.orgId, theme.id, theme.name, theme.accent],
     )
   } catch (error) {
     if (isDuplicateName(error)) {
@@ -71,8 +69,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   logAudit({
     orgId: ctx.orgId, userId: ctx.userId, action: 'theme_updated', actionCategory: 'settings',
     entityType: 'ui_themes', entityName: theme.name,
-    oldValues: { name: existing.name, mode: existing.mode, accent: existing.accent },
-    newValues: { name: theme.name, mode: theme.mode, accent: theme.accent },
+    oldValues: { name: existing.name, accent: existing.accent },
+    newValues: { name: theme.name, accent: theme.accent },
     actorIp: getClientIp(request.headers),
   })
   return NextResponse.json({ theme })
@@ -86,6 +84,16 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
   const existing = await getTheme(ctx.orgId, id)
   if (!existing) return NextResponse.json({ error: 'Theme not found' }, { status: 404 })
+  const inUse = await pool.query(
+    `SELECT 1 FROM ui_theme_settings WHERE organization_id = $1 AND theme_key = $2`,
+    [ctx.orgId, id],
+  )
+  if (inUse.rows.length) {
+    return NextResponse.json(
+      { error: 'This is the theme your organisation uses. Choose another one for the organisation first.' },
+      { status: 409 },
+    )
+  }
 
   await pool.query(
     `UPDATE ui_themes SET deleted_at = now() WHERE organization_id = $1 AND theme_key = $2 AND deleted_at IS NULL`,
@@ -94,7 +102,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   logAudit({
     orgId: ctx.orgId, userId: ctx.userId, action: 'theme_deleted', actionCategory: 'settings',
     entityType: 'ui_themes', entityName: existing.name,
-    oldValues: { id: existing.id, name: existing.name, mode: existing.mode, accent: existing.accent },
+    oldValues: { id: existing.id, name: existing.name, accent: existing.accent },
     actorIp: getClientIp(request.headers),
   })
   return NextResponse.json({ deleted: true })

@@ -1,10 +1,11 @@
 /**
- * Custom themes.
+ * Themes.
  *
- * GET  — every signed-in person: the organisation's custom themes, for the
- *        theme picker. Built-in themes come from @obilabs/ui-foundation.
- * POST — admins (settings capability): add a theme, from fields or from a
- *        theme code copied out of another ObiLabs product.
+ * GET  — every signed-in person: the organisation's own themes, the theme the
+ *        organisation uses, and the person's light / dark / system choice.
+ *        Built-in themes come from @obilabs/ui-foundation.
+ * POST — admins (settings capability): add a theme, from a name and colour or
+ *        from a theme code copied out of another ObiLabs product.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -13,14 +14,13 @@ import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { getClientIp, logAudit } from '@/lib/audit'
-import { isDuplicateName, listThemes, newThemeKey } from '@/lib/ui-themes'
+import { getModePreference, getOrganizationTheme, isDuplicateName, listThemes, newThemeKey } from '@/lib/ui-themes'
 
 const CreateBody = z.union([
   z.object({ code: z.string().max(400) }).strict(),
   z
     .object({
       name: z.string().max(200),
-      mode: z.string().max(10),
       accent: z.string().max(20),
     })
     .strict(),
@@ -30,8 +30,11 @@ export async function GET(request: NextRequest) {
   const ctx = await getAuthContext(request)
   if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
+    const themes = await listThemes(ctx.orgId)
     return NextResponse.json({
-      themes: await listThemes(ctx.orgId),
+      themes,
+      organization_theme: await getOrganizationTheme(ctx.orgId, themes),
+      mode: await getModePreference(ctx.orgId, ctx.userId),
       can_manage: await hasCapabilityOrAdmin(ctx.userId, 'settings'),
     })
   } catch (error) {
@@ -49,7 +52,7 @@ export async function POST(request: NextRequest) {
 
   const parsed = CreateBody.safeParse(await request.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Send a name, a base and a colour, or a theme code' }, { status: 400 })
+    return NextResponse.json({ error: 'Send a name and a colour, or a theme code' }, { status: 400 })
   }
 
   const key = newThemeKey()
@@ -59,7 +62,7 @@ export async function POST(request: NextRequest) {
     if (!decoded.ok) return NextResponse.json({ error: decoded.problems.join(' '), problems: decoded.problems }, { status: 400 })
     if (typeof decoded.choice === 'string') {
       return NextResponse.json(
-        { error: 'That code is for a built-in theme, which Aegis already has. Pick it from the theme list.' },
+        { error: 'That code is for a built-in theme, which Aegis already has. Choose it from the list instead.' },
         { status: 400 },
       )
     }
@@ -72,9 +75,9 @@ export async function POST(request: NextRequest) {
 
   try {
     await pool.query(
-      `INSERT INTO ui_themes (organization_id, theme_key, name, mode, accent, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [ctx.orgId, theme.id, theme.name, theme.mode, theme.accent, ctx.userId],
+      `INSERT INTO ui_themes (organization_id, theme_key, name, accent, created_by)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [ctx.orgId, theme.id, theme.name, theme.accent, ctx.userId],
     )
   } catch (error) {
     if (isDuplicateName(error)) {
@@ -87,7 +90,7 @@ export async function POST(request: NextRequest) {
   logAudit({
     orgId: ctx.orgId, userId: ctx.userId, action: 'theme_created', actionCategory: 'settings',
     entityType: 'ui_themes', entityName: theme.name,
-    newValues: { id: theme.id, name: theme.name, mode: theme.mode, accent: theme.accent },
+    newValues: { id: theme.id, name: theme.name, accent: theme.accent },
     actorIp: getClientIp(request.headers),
   })
   return NextResponse.json({ theme }, { status: 201 })
