@@ -142,6 +142,12 @@ const settingsSections: SettingsSection[] = [
         icon: <CubeIcon className="h-6 w-6" />,
       },
       {
+        name: 'Themes',
+        description: "Light and dark themes, and your organisation's own",
+        href: '/portal/settings/themes',
+        icon: <PaintBrushIcon className="h-6 w-6" />,
+      },
+      {
         name: 'Telemetry',
         description: 'Anonymous usage data, transparency log',
         href: '/portal/settings/telemetry',

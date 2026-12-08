@@ -136,7 +136,7 @@ export default function ContactsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Contacts</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Contacts</h1>
           <p className="text-slate-400 mt-1">Employees, customers, vendors, and partners</p>
         </div>
         <div className="flex items-center gap-3">
@@ -247,13 +247,13 @@ export default function ContactsPage() {
           >
             <div className="flex items-start gap-4">
               <div className="h-12 w-12 rounded-full bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center flex-shrink-0">
-                <span className="text-lg font-semibold text-white">
+                <span className="text-lg font-semibold text-slate-50">
                   {contact.first_name[0]}{contact.last_name[0]}
                 </span>
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-medium text-white truncate">
+                  <h3 className="text-sm font-medium text-slate-50 truncate">
                     {contact.first_name} {contact.last_name}
                   </h3>
                   {contact.is_vip && (

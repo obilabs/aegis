@@ -109,11 +109,11 @@ export default function LoginPage() {
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <Link href="/" className="flex justify-center items-center gap-2">
           <div className="h-10 w-10 rounded-lg bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center">
-            <svg className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+            <svg className="h-6 w-6 text-slate-50" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z" />
             </svg>
           </div>
-          <span className="text-3xl font-bold text-white">Aegis</span>
+          <span className="text-3xl font-bold text-slate-50">Aegis</span>
         </Link>
         <h2 className="mt-6 text-center text-2xl font-bold text-slate-100">
           Portal Login
@@ -132,7 +132,7 @@ export default function LoginPage() {
               onClick={() => { setTab('password'); setError(''); setCodeSent(false); setOtp('') }}
               className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
                 tab === 'password'
-                  ? 'bg-slate-700 text-white shadow-sm'
+                  ? 'bg-slate-700 text-slate-50 shadow-sm'
                   : 'text-slate-400 hover:text-slate-300'
               }`}
             >
@@ -143,7 +143,7 @@ export default function LoginPage() {
               onClick={() => { setTab('code'); setError('') }}
               className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
                 tab === 'code'
-                  ? 'bg-slate-700 text-white shadow-sm'
+                  ? 'bg-slate-700 text-slate-50 shadow-sm'
                   : 'text-slate-400 hover:text-slate-300'
               }`}
             >
@@ -239,7 +239,7 @@ export default function LoginPage() {
             <form className="space-y-5" onSubmit={handleVerifyCode}>
               <div className="text-center mb-2">
                 <p className="text-sm text-slate-300">
-                  Code sent to <span className="font-medium text-white">{email}</span>
+                  Code sent to <span className="font-medium text-slate-50">{email}</span>
                 </p>
               </div>
 

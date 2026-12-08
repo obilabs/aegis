@@ -53,14 +53,14 @@ export default function NewRequestPage() {
       <div className="flex items-center gap-4">
         <Link
           href="/portal/requests"
-          className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+          className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
         >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
           </svg>
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-white">Request a Service</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Request a Service</h1>
           <p className="text-slate-400 mt-1">I need access, hardware, software, or other IT services</p>
         </div>
       </div>
@@ -177,7 +177,7 @@ export default function NewRequestPage() {
         <div className="flex items-center justify-end gap-4">
           <Link
             href="/portal/requests"
-            className="px-6 py-2.5 text-sm font-medium text-slate-400 hover:text-white transition-colors"
+            className="px-6 py-2.5 text-sm font-medium text-slate-400 hover:text-slate-50 transition-colors"
           >
             Cancel
           </Link>

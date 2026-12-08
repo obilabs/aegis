@@ -112,7 +112,7 @@ export default function TicketsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Tickets</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Tickets</h1>
           <p className="text-slate-400 mt-1">Manage support requests and incidents</p>
         </div>
         <Link
@@ -245,7 +245,7 @@ export default function TicketsPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-mono text-slate-500">#{ticket.ticket_number}</span>
                       </div>
-                      <p className="text-sm font-medium text-white mt-1 hover:text-brand-400 transition-colors">
+                      <p className="text-sm font-medium text-slate-50 mt-1 hover:text-brand-400 transition-colors">
                         {ticket.subject}
                       </p>
                       {ticket.contact_name && ticket.contact_name.trim() && (

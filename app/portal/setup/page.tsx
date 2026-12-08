@@ -116,9 +116,9 @@ export default function SetupPage() {
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <Link href="/" className="flex justify-center items-center gap-2">
           <div className="h-10 w-10 rounded-lg bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center">
-            <Shield className="h-6 w-6 text-white" />
+            <Shield className="h-6 w-6 text-slate-50" />
           </div>
-          <span className="text-3xl font-bold text-white">Aegis</span>
+          <span className="text-3xl font-bold text-slate-50">Aegis</span>
         </Link>
         <h2 className="mt-6 text-center text-2xl font-bold text-slate-100">
           Welcome to Aegis

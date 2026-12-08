@@ -947,7 +947,7 @@ export default function OperationsBoardPage() {
             </div>
             <button
               onClick={() => !submitting && setShowOnboardModal(false)}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
             >
               <XMarkIcon className="h-5 w-5" />
             </button>

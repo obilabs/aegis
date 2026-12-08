@@ -246,7 +246,7 @@ export default function ContactDetailPage() {
           <div className="flex items-start gap-4">
             <Link
               href="/portal/contacts"
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors mt-1"
+              className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors mt-1"
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
@@ -254,14 +254,14 @@ export default function ContactDetailPage() {
             </Link>
 
             <div className="h-16 w-16 rounded-full bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center flex-shrink-0">
-              <span className="text-xl font-bold text-white">
+              <span className="text-xl font-bold text-slate-50">
                 {contact.first_name[0]}{contact.last_name[0]}
               </span>
             </div>
 
             <div>
               <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-2xl font-bold text-white">
+                <h1 className="text-2xl font-bold text-slate-50">
                   {contact.first_name} {contact.last_name}
                 </h1>
                 <span className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getContactTypeColor(contact.contact_type)}`}>
@@ -352,7 +352,7 @@ export default function ContactDetailPage() {
               </>
             ) : (
               <>
-                <button onClick={() => setEditing(false)} className="px-4 py-2 text-sm text-slate-400 hover:text-white transition-colors">Cancel</button>
+                <button onClick={() => setEditing(false)} className="px-4 py-2 text-sm text-slate-400 hover:text-slate-50 transition-colors">Cancel</button>
                 <button
                   onClick={handleSave}
                   disabled={saving}

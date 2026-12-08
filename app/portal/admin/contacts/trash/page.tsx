@@ -183,7 +183,7 @@ export default function ContactsTrashPage() {
           <div className="flex items-center gap-3">
             <TrashIcon className="h-7 w-7 text-red-400" />
             <div>
-              <h1 className="text-xl font-bold text-white">Deleted Contacts</h1>
+              <h1 className="text-xl font-bold text-slate-50">Deleted Contacts</h1>
               <p className="text-slate-400 text-sm">{total} deleted contact{total !== 1 ? 's' : ''}</p>
             </div>
           </div>
@@ -210,7 +210,7 @@ export default function ContactsTrashPage() {
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1) }}
             placeholder="Search deleted contacts..."
-            className="w-full pl-9 pr-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
+            className="w-full pl-9 pr-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-brand-500"
           />
         </div>
         {selected.size > 0 && (
@@ -276,7 +276,7 @@ export default function ContactsTrashPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <span className="text-white font-medium">
+                      <span className="text-slate-50 font-medium">
                         {contact.first_name} {contact.last_name}
                       </span>
                       {contact.legal_hold && (

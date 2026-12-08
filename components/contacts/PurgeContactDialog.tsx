@@ -69,7 +69,7 @@ export default function PurgeContactDialog({
                     <ExclamationTriangleIcon className="h-5 w-5 text-red-400" />
                   </div>
                   <div>
-                    <Dialog.Title className="text-lg font-semibold text-white">
+                    <Dialog.Title className="text-lg font-semibold text-slate-50">
                       Permanently Delete {isBulk ? contactName : `${contactName}?`}
                     </Dialog.Title>
                     <p className="text-sm text-red-400 mt-1">
@@ -82,12 +82,12 @@ export default function PurgeContactDialog({
                   <p className="text-sm text-slate-300">
                     {isBulk ? (
                       <>
-                        You are about to permanently delete <span className="font-semibold text-white">{contactName}</span>.
+                        You are about to permanently delete <span className="font-semibold text-slate-50">{contactName}</span>.
                         This will remove all associated data that is not linked to other records.
                       </>
                     ) : (
                       <>
-                        This will permanently delete <span className="font-semibold text-white">{contactName}</span> and
+                        This will permanently delete <span className="font-semibold text-slate-50">{contactName}</span> and
                         remove all associated data that is not linked to other records.
                       </>
                     )}
@@ -106,7 +106,7 @@ export default function PurgeContactDialog({
                     type="text"
                     value={confirmation}
                     onChange={e => setConfirmation(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-red-500"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-red-500"
                     placeholder={expectedText}
                     autoComplete="off"
                   />

@@ -12,7 +12,7 @@ export default function PrivacyPage() {
       {/* Header */}
       <header className="border-b border-gray-200">
         <div className="max-w-4xl mx-auto px-4 py-6">
-          <Link href="/" className="text-2xl font-bold text-primary-600">
+          <Link href="/" className="text-2xl font-bold text-brand-600">
             Aegis
           </Link>
         </div>
@@ -28,26 +28,26 @@ export default function PrivacyPage() {
         </div>
 
         {/* TL;DR */}
-        <section className="bg-primary-50 rounded-xl p-6 mb-12">
-          <h2 className="text-lg font-semibold text-primary-900 mb-4 flex items-center gap-2">
+        <section className="bg-brand-50 rounded-xl p-6 mb-12">
+          <h2 className="text-lg font-semibold text-brand-900 mb-4 flex items-center gap-2">
             <Shield className="h-5 w-5" />
             TL;DR - The Short Version
           </h2>
-          <ul className="space-y-2 text-primary-800">
+          <ul className="space-y-2 text-brand-800">
             <li className="flex items-start gap-2">
-              <span className="text-primary-600 font-bold">1.</span>
+              <span className="text-brand-600 font-bold">1.</span>
               <span><strong>Self-hosted:</strong> only an anonymous liveness ping by default (a random ID + version — one click to turn it off). Everything else is opt-in.</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-primary-600 font-bold">2.</span>
+              <span className="text-brand-600 font-bold">2.</span>
               <span><strong>Hosted:</strong> We collect health metrics and anonymous usage stats.</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-primary-600 font-bold">3.</span>
+              <span className="text-brand-600 font-bold">3.</span>
               <span><strong>Never:</strong> We never collect your organization name, user data, or any PII.</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-primary-600 font-bold">4.</span>
+              <span className="text-brand-600 font-bold">4.</span>
               <span><strong>Purpose:</strong> Usage data helps us build features you actually need.</span>
             </li>
           </ul>
@@ -56,7 +56,7 @@ export default function PrivacyPage() {
         {/* What We Collect */}
         <section className="mb-12">
           <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-            <Eye className="h-6 w-6 text-primary-600" />
+            <Eye className="h-6 w-6 text-brand-600" />
             What We Collect
           </h2>
 
@@ -101,7 +101,7 @@ export default function PrivacyPage() {
         {/* What We Don't Collect */}
         <section className="mb-12">
           <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-            <EyeOff className="h-6 w-6 text-primary-600" />
+            <EyeOff className="h-6 w-6 text-brand-600" />
             What We Never Collect
           </h2>
 
@@ -131,7 +131,7 @@ export default function PrivacyPage() {
         {/* How This Helps You */}
         <section className="mb-12">
           <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-            <Lightbulb className="h-6 w-6 text-primary-600" />
+            <Lightbulb className="h-6 w-6 text-brand-600" />
             How This Data Helps You
           </h2>
 
@@ -142,7 +142,7 @@ export default function PrivacyPage() {
           <div className="grid md:grid-cols-2 gap-6">
             <div className="border border-gray-200 rounded-lg p-6">
               <div className="flex items-center gap-3 mb-3">
-                <BarChart3 className="h-5 w-5 text-primary-600" />
+                <BarChart3 className="h-5 w-5 text-brand-600" />
                 <h3 className="font-semibold text-gray-900">API Relay Usage</h3>
               </div>
               <p className="text-gray-600 text-sm mb-3">
@@ -156,7 +156,7 @@ export default function PrivacyPage() {
 
             <div className="border border-gray-200 rounded-lg p-6">
               <div className="flex items-center gap-3 mb-3">
-                <BarChart3 className="h-5 w-5 text-primary-600" />
+                <BarChart3 className="h-5 w-5 text-brand-600" />
                 <h3 className="font-semibold text-gray-900">Command Usage</h3>
               </div>
               <p className="text-gray-600 text-sm mb-3">
@@ -170,7 +170,7 @@ export default function PrivacyPage() {
 
             <div className="border border-gray-200 rounded-lg p-6">
               <div className="flex items-center gap-3 mb-3">
-                <BarChart3 className="h-5 w-5 text-primary-600" />
+                <BarChart3 className="h-5 w-5 text-brand-600" />
                 <h3 className="font-semibold text-gray-900">Module Adoption</h3>
               </div>
               <p className="text-gray-600 text-sm mb-3">
@@ -184,7 +184,7 @@ export default function PrivacyPage() {
 
             <div className="border border-gray-200 rounded-lg p-6">
               <div className="flex items-center gap-3 mb-3">
-                <BarChart3 className="h-5 w-5 text-primary-600" />
+                <BarChart3 className="h-5 w-5 text-brand-600" />
                 <h3 className="font-semibold text-gray-900">Feature Discovery</h3>
               </div>
               <p className="text-gray-600 text-sm mb-3">
@@ -201,7 +201,7 @@ export default function PrivacyPage() {
         {/* Your Controls */}
         <section className="mb-12">
           <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-            <Lock className="h-6 w-6 text-primary-600" />
+            <Lock className="h-6 w-6 text-brand-600" />
             Your Controls
           </h2>
 
@@ -240,7 +240,7 @@ export default function PrivacyPage() {
         {/* Data Retention */}
         <section className="mb-12">
           <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-            <Database className="h-6 w-6 text-primary-600" />
+            <Database className="h-6 w-6 text-brand-600" />
             Data Retention
           </h2>
 
@@ -282,7 +282,7 @@ export default function PrivacyPage() {
         {/* Your Rights */}
         <section className="mb-12">
           <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-3">
-            <Trash2 className="h-6 w-6 text-primary-600" />
+            <Trash2 className="h-6 w-6 text-brand-600" />
             Your Rights
           </h2>
 
@@ -293,7 +293,7 @@ export default function PrivacyPage() {
                 Request a copy of all data we have about your instance.
               </p>
               <a href="mailto:privacy@obilabs.dev?subject=Data Export Request"
-                className="text-primary-600 hover:underline text-sm">
+                className="text-brand-600 hover:underline text-sm">
                 privacy@obilabs.dev
               </a>
             </div>
@@ -304,7 +304,7 @@ export default function PrivacyPage() {
                 Request deletion of all telemetry data for your instance.
               </p>
               <a href="mailto:privacy@obilabs.dev?subject=Data Deletion Request"
-                className="text-primary-600 hover:underline text-sm">
+                className="text-brand-600 hover:underline text-sm">
                 privacy@obilabs.dev
               </a>
             </div>
@@ -332,12 +332,12 @@ export default function PrivacyPage() {
           <h2 className="text-xl font-bold text-gray-900 mb-4">Questions?</h2>
           <p className="text-gray-600">
             Email us at{' '}
-            <a href="mailto:privacy@obilabs.dev" className="text-primary-600 hover:underline">
+            <a href="mailto:privacy@obilabs.dev" className="text-brand-600 hover:underline">
               privacy@obilabs.dev
             </a>
             {' '}or open a discussion on{' '}
             <a href="https://github.com/obilabs/Aegis/discussions"
-              className="text-primary-600 hover:underline">
+              className="text-brand-600 hover:underline">
               GitHub
             </a>.
           </p>

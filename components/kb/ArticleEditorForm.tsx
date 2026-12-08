@@ -278,13 +278,13 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <Link href={backHref} className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors">
+          <Link href={backHref} className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors">
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
             </svg>
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-white">{heading}</h1>
+            <h1 className="text-2xl font-bold text-slate-50">{heading}</h1>
             <p className="text-slate-400 mt-1">{subheading}</p>
           </div>
         </div>
@@ -402,7 +402,7 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
                 className={`px-4 py-2 text-sm rounded-lg border transition-colors ${
                   articleType === t
                     ? 'bg-brand-500/10 border-brand-500/50 text-brand-400'
-                    : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+                    : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-50'
                 }`}
               >
                 {t === 'standard' ? 'Standard Article' : t === 'policy' ? 'Policy' : 'Training'}

@@ -105,7 +105,7 @@ function MultiSelect({
                   }`}
                 >
                   {selected.includes(option.id) && (
-                    <svg className="h-3 w-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor">
+                    <svg className="h-3 w-3 text-slate-50" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
                     </svg>
                   )}

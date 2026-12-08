@@ -9,6 +9,7 @@ import GlobalSearch from '@/components/GlobalSearch'
 import { FeatureProvider, useFeatures } from '@/lib/hooks/useFeatures'
 import { FEATURES } from '@/lib/features'
 import { VendorFooter } from '@/components/VendorFooter'
+import { ThemePicker } from '@/components/ThemePicker'
 
 interface NavItem {
   name: string
@@ -486,7 +487,7 @@ function PortalShell({
               {/* Mobile menu button */}
               <button
                 onClick={() => setShowMobileMenu(!showMobileMenu)}
-                className="lg:hidden p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg"
+                className="lg:hidden p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg"
               >
                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
@@ -495,11 +496,11 @@ function PortalShell({
               
               <Link href="/portal/dashboard" className="flex items-center gap-2">
                 <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center">
-                  <svg className="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                  <svg className="h-5 w-5 text-slate-50" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z" />
                   </svg>
                 </div>
-                <span className="text-lg font-semibold text-white tracking-tight hidden sm:block">Aegis</span>
+                <span className="text-lg font-semibold text-slate-50 tracking-tight hidden sm:block">Aegis</span>
               </Link>
               
               {/* Quick Actions */}
@@ -518,7 +519,7 @@ function PortalShell({
               <div className="relative" ref={notesPanelRef}>
                 <button
                   onClick={() => { setShowNotesPanel(!showNotesPanel); setShowTasksPanel(false) }}
-                  className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors relative"
+                  className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors relative"
                   title="Quick Notes"
                 >
                   <StickyNoteIcon className="h-5 w-5" />
@@ -587,7 +588,7 @@ function PortalShell({
               <div className="relative" ref={tasksPanelRef}>
                 <button
                   onClick={() => { setShowTasksPanel(!showTasksPanel); setShowNotesPanel(false); fetchMyTasks() }}
-                  className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors relative"
+                  className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors relative"
                   title="My Tasks"
                 >
                   <ChecklistIcon className="h-5 w-5" />
@@ -655,15 +656,16 @@ function PortalShell({
                   className="flex items-center gap-2 focus:outline-none"
                 >
                   <div className="h-8 w-8 rounded-full bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center">
-                    <span className="text-sm font-medium text-white">{userInitial}</span>
+                    <span className="text-sm font-medium text-slate-50">{userInitial}</span>
                   </div>
                 </button>
                 {showDropdown && (
                   <div className="absolute right-0 mt-2 w-56 bg-slate-800 rounded-lg shadow-xl border border-slate-700 py-1 z-50">
                     <div className="px-4 py-3 border-b border-slate-700">
-                      <p className="text-sm font-medium text-white truncate">{user?.email}</p>
+                      <p className="text-sm font-medium text-slate-50 truncate">{user?.email}</p>
                       <p className="text-xs text-slate-400 mt-0.5">{user?.name || 'Administrator'}</p>
                     </div>
+                    <ThemePicker onNavigate={() => setShowDropdown(false)} />
                     <Link
                       href="/portal/account/api-keys"
                       className="block px-4 py-2 text-sm text-slate-300 hover:bg-slate-700"
@@ -700,7 +702,7 @@ function PortalShell({
           <div className="p-2 flex justify-end border-b border-slate-800">
             <button
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg transition-colors"
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
               {sidebarCollapsed ? (
@@ -865,15 +867,15 @@ function PortalShell({
             <div className="p-4 border-b border-slate-800 flex items-center justify-between">
               <Link href="/portal/dashboard" className="flex items-center gap-2" onClick={() => setShowMobileMenu(false)}>
                 <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center">
-                  <svg className="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                  <svg className="h-5 w-5 text-slate-50" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z" />
                   </svg>
                 </div>
-                <span className="text-lg font-semibold text-white tracking-tight">Aegis</span>
+                <span className="text-lg font-semibold text-slate-50 tracking-tight">Aegis</span>
               </Link>
               <button
                 onClick={() => setShowMobileMenu(false)}
-                className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg"
+                className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg"
               >
                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />

@@ -1053,7 +1053,7 @@ export default function AISettingsPage() {
               <KeyIcon className="h-5 w-5 text-blue-400" />
             </div>
             <div className="flex-1">
-              <p className="font-medium text-slate-200 group-hover:text-white transition-colors">API Keys</p>
+              <p className="font-medium text-slate-200 group-hover:text-slate-50 transition-colors">API Keys</p>
               <p className="text-sm text-slate-500">
                 Manage API keys for external integrations, browser extensions, and automation scripts that use AI chat.
               </p>
@@ -1068,7 +1068,7 @@ export default function AISettingsPage() {
               <LightBulbIcon className="h-5 w-5 text-amber-400" />
             </div>
             <div className="flex-1">
-              <p className="font-medium text-slate-200 group-hover:text-white transition-colors">KB Gap Detection</p>
+              <p className="font-medium text-slate-200 group-hover:text-slate-50 transition-colors">KB Gap Detection</p>
               <p className="text-sm text-slate-500">
                 Review topics users ask about that aren&apos;t covered by knowledge base articles. Auto-drafts articles when thresholds are met.
               </p>

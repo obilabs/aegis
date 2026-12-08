@@ -104,7 +104,7 @@ export default function DeleteContactDialog({
                     <ExclamationTriangleIcon className="h-5 w-5 text-red-400" />
                   </div>
                   <div>
-                    <Dialog.Title className="text-lg font-semibold text-white">
+                    <Dialog.Title className="text-lg font-semibold text-slate-50">
                       Delete {contactName}?
                     </Dialog.Title>
                     <p className="text-sm text-slate-400 mt-1">
@@ -130,7 +130,7 @@ export default function DeleteContactDialog({
                         {impactItems.map(item => (
                           <div key={item.label} className="flex justify-between text-sm">
                             <span className="text-slate-400">{item.label}</span>
-                            <span className="text-white font-medium">{item.count}</span>
+                            <span className="text-slate-50 font-medium">{item.count}</span>
                           </div>
                         ))}
                       </div>
@@ -151,7 +151,7 @@ export default function DeleteContactDialog({
                     value={reason}
                     onChange={e => setReason(e.target.value)}
                     rows={2}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 resize-none"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-50 placeholder-slate-500 focus:outline-none focus:border-brand-500 resize-none"
                     placeholder="e.g., Employee terminated, duplicate record..."
                   />
                 </div>

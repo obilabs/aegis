@@ -131,7 +131,7 @@ export default function ActivityLogPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Activity Log</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Activity Log</h1>
           <p className="text-slate-400 mt-1">Audit trail of all system activity</p>
         </div>
         <button className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-medium transition-colors">
@@ -146,7 +146,7 @@ export default function ActivityLogPage() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-slate-900 rounded-lg border border-slate-800 p-4">
           <p className="text-xs font-medium text-slate-500 uppercase">Total Events</p>
-          <p className="text-2xl font-bold text-white mt-1">{entries.length}</p>
+          <p className="text-2xl font-bold text-slate-50 mt-1">{entries.length}</p>
           <p className="text-xs text-slate-500 mt-1">Last 7 days</p>
         </div>
         <div className="bg-slate-900 rounded-lg border border-slate-800 p-4">
@@ -271,7 +271,7 @@ export default function ActivityLogPage() {
                 {/* Content */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-medium text-white">{entry.actor_name}</span>
+                    <span className="text-sm font-medium text-slate-50">{entry.actor_name}</span>
                     <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded ${getActorTypeColor(entry.actor_type)}`}>
                       {entry.actor_type === 'provider_user' ? 'MSP' : entry.actor_type}
                     </span>

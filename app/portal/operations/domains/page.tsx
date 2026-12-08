@@ -78,7 +78,7 @@ export default function DomainsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <Link href="/portal/operations" className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg">
+        <Link href="/portal/operations" className="p-2 text-slate-400 hover:text-slate-50 hover:bg-slate-800 rounded-lg">
           <ArrowLeftIcon className="h-5 w-5" />
         </Link>
         <div className="flex-1">

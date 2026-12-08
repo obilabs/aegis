@@ -1757,7 +1757,7 @@ export default function TicketDetailPage() {
                   <>
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-slate-500 uppercase tracking-wider">Score</span>
-                      <span className="text-lg font-bold text-white">{queueScore.baseScore.toFixed(1)}</span>
+                      <span className="text-lg font-bold text-slate-50">{queueScore.baseScore.toFixed(1)}</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-slate-500 uppercase tracking-wider">Action State</span>

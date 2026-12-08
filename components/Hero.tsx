@@ -7,10 +7,10 @@ export function Hero() {
     <section className="pt-32 pb-20 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto text-center">
         {/* Badge */}
-        <div className="inline-flex items-center gap-2 bg-primary-50 text-primary-700 px-4 py-1.5 rounded-full text-sm font-medium mb-8">
+        <div className="inline-flex items-center gap-2 bg-brand-50 text-brand-700 px-4 py-1.5 rounded-full text-sm font-medium mb-8">
           <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-600"></span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-brand-600"></span>
           </span>
           Open Source & Self-Hostable
         </div>
@@ -19,7 +19,7 @@ export function Hero() {
         <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-gray-900 mb-6 leading-tight">
           IT Service Management
           <br />
-          <span className="text-primary-600">Without Vendor Lock-in</span>
+          <span className="text-brand-600">Without Vendor Lock-in</span>
         </h1>
 
         {/* Subheadline */}
@@ -34,7 +34,7 @@ export function Hero() {
             href="https://github.com/obilabs/aegis"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 bg-primary-600 text-white px-8 py-4 rounded-lg hover:bg-primary-700 transition font-medium text-lg"
+            className="inline-flex items-center gap-2 bg-brand-600 text-white px-8 py-4 rounded-lg hover:bg-brand-700 transition font-medium text-lg"
           >
             <Github className="h-5 w-5" />
             Get Started Free

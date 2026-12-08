@@ -99,7 +99,7 @@ export default function ResetPasswordPage() {
           <div className="mx-auto w-16 h-16 bg-brand-500/10 rounded-full flex items-center justify-center mb-6">
             <CheckCircleIcon className="h-8 w-8 text-brand-400" />
           </div>
-          <h2 className="text-2xl font-bold text-white mb-2">Password reset successful</h2>
+          <h2 className="text-2xl font-bold text-slate-50 mb-2">Password reset successful</h2>
           <p className="text-slate-400 mb-6">
             Your password has been updated. Redirecting to sign in...
           </p>
@@ -123,7 +123,7 @@ export default function ResetPasswordPage() {
             <ShieldCheckIcon className="h-8 w-8 text-brand-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-white">Aegis</h1>
+            <h1 className="text-2xl font-bold text-slate-50">Aegis</h1>
             <p className="text-brand-400 text-xs">IT Service Management</p>
           </div>
         </div>
@@ -133,7 +133,7 @@ export default function ResetPasswordPage() {
             <div className="mx-auto w-12 h-12 bg-brand-500/10 rounded-full flex items-center justify-center mb-4">
               <LockClosedIcon className="h-6 w-6 text-brand-400" />
             </div>
-            <h2 className="text-2xl font-bold text-white">Enter reset code</h2>
+            <h2 className="text-2xl font-bold text-slate-50">Enter reset code</h2>
             <p className="text-slate-400 mt-2">
               Check your email for a 6-digit verification code
             </p>
@@ -157,7 +157,7 @@ export default function ResetPasswordPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
+                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
                 placeholder="you@company.com"
               />
             </div>
@@ -176,7 +176,7 @@ export default function ResetPasswordPage() {
                 maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all text-center text-2xl tracking-[0.5em] font-mono"
+                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all text-center text-2xl tracking-[0.5em] font-mono"
                 placeholder="000000"
               />
               <div className="mt-2 text-right">
@@ -204,7 +204,7 @@ export default function ResetPasswordPage() {
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all pr-12"
+                  className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all pr-12"
                   placeholder="Minimum 8 characters"
                 />
                 <button
@@ -233,7 +233,7 @@ export default function ResetPasswordPage() {
                 minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
+                className="w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-lg text-slate-50 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all"
                 placeholder="Re-enter your new password"
               />
             </div>

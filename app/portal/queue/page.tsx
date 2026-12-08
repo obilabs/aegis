@@ -335,7 +335,7 @@ export default function QueuePage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Queue</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Queue</h1>
           <p className="text-slate-400 mt-1 text-sm">
             {totalCount} open ticket{totalCount !== 1 ? 's' : ''} across your workspace
           </p>

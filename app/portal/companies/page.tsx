@@ -86,7 +86,7 @@ export default function CompaniesPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Companies</h1>
+          <h1 className="text-2xl font-bold text-slate-50">Companies</h1>
           <p className="text-slate-400 mt-1">Manage clients, vendors, and partners</p>
         </div>
         <Link
@@ -196,7 +196,7 @@ export default function CompaniesPage() {
                           </span>
                         </div>
                         <div>
-                          <p className="text-sm font-medium text-white hover:text-brand-400 transition-colors">{company.name}</p>
+                          <p className="text-sm font-medium text-slate-50 hover:text-brand-400 transition-colors">{company.name}</p>
                           {company.industry && (
                             <p className="text-xs text-slate-500">{company.industry}</p>
                           )}

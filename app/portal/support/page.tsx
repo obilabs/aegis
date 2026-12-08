@@ -410,7 +410,7 @@ export default function SupportPage() {
                   </div>
                   {msg.role === 'user' && (
                     <div className="flex-shrink-0 w-8 h-8 bg-brand-600 rounded-full flex items-center justify-center">
-                      <UserIcon className="h-5 w-5 text-white" />
+                      <UserIcon className="h-5 w-5 text-slate-50" />
                     </div>
                   )}
                 </div>
