@@ -3,9 +3,10 @@
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
+import { CategoryPath, SubcategoryTiles } from '@/components/kb/CategoryBrowse'
+import type { CategoryCard, CategoryCrumb } from '@/lib/kb-category-browse'
 import {
   BookOpenIcon,
-  ChevronRightIcon,
   ArrowLeftIcon,
   ClockIcon,
   HandThumbUpIcon,
@@ -30,6 +31,8 @@ export default function PublicCategoryPage() {
 
   const [articles, setArticles] = useState<KBArticle[]>([])
   const [categoryName, setCategoryName] = useState('')
+  const [path, setPath] = useState<CategoryCrumb[]>([])
+  const [subcategories, setSubcategories] = useState<CategoryCard[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -38,23 +41,14 @@ export default function PublicCategoryPage() {
 
   const fetchCategoryArticles = async () => {
     try {
-      // Fetch category name from public KB index
-      const kbRes = await fetch('/api/kb/public')
-      if (kbRes.ok) {
-        const kbData = await kbRes.json()
-        const cat = (kbData.categories || []).find((c: { slug: string }) => c.slug === slug)
-        if (cat) setCategoryName(cat.name)
-      }
-
-      // Fetch articles in this category (no search query, just category filter)
-      const res = await fetch(`/api/kb/public/search?category=${encodeURIComponent(slug)}&limit=50`)
+      // Articles filed here, plus the category's name, path and sub-categories.
+      const res = await fetch(`/api/kb/public/search?category=${encodeURIComponent(slug)}`)
       if (res.ok) {
         const data = await res.json()
         setArticles(data.articles || [])
-        // Fallback: get category name from first article if not set
-        if (!categoryName && data.articles?.length > 0) {
-          setCategoryName(data.articles[0].category_name)
-        }
+        setPath(data.path || [])
+        setSubcategories(data.subcategories || [])
+        setCategoryName(data.category?.name || data.articles?.[0]?.category_name || '')
       }
     } catch (error) {
       console.error('Failed to fetch category:', error)
@@ -92,13 +86,12 @@ export default function PublicCategoryPage() {
       {/* Breadcrumb */}
       <div className="bg-slate-900/50 border-b border-slate-800">
         <div className="max-w-6xl mx-auto px-4 py-3">
-          <nav className="flex items-center gap-2 text-sm text-slate-400">
-            <Link href="/kb" className="hover:text-brand-400">
-              Knowledge Base
-            </Link>
-            <ChevronRightIcon className="h-4 w-4" />
-            <span className="text-slate-300">{categoryName || slug}</span>
-          </nav>
+          <CategoryPath
+            homeHref="/kb"
+            categoryHref={(s) => `/kb/category/${s}`}
+            path={path}
+            current={categoryName || slug}
+          />
         </div>
       </div>
 
@@ -115,7 +108,13 @@ export default function PublicCategoryPage() {
           </Link>
         </div>
 
-        {articles.length === 0 ? (
+        {subcategories.length > 0 && (
+          <div className="mb-6">
+            <SubcategoryTiles cards={subcategories} categoryHref={(s) => `/kb/category/${s}`} />
+          </div>
+        )}
+
+        {articles.length === 0 && subcategories.length > 0 ? null : articles.length === 0 ? (
           <div className="text-center py-16">
             <MagnifyingGlassIcon className="h-12 w-12 text-slate-600 mx-auto mb-4" />
             <h2 className="text-lg font-medium text-slate-300 mb-2">No Articles Found</h2>

@@ -196,7 +196,7 @@ export default function PublicKnowledgeBasePage() {
                   </h3>
                   <p className="text-sm text-slate-400 mt-1">{category.description}</p>
                   <div className="text-xs text-slate-500 mt-2">
-                    {category.article_count} articles
+                    {category.article_count} article{Number(category.article_count) !== 1 ? 's' : ''}
                   </div>
                 </div>
                 <ChevronRightIcon className="h-5 w-5 text-slate-600 group-hover:text-brand-400 transition-colors" />

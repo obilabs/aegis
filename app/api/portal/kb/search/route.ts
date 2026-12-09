@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { ancestorCrumbs, childCards } from '@/lib/kb-category-browse'
+import { portalCategoryTree } from '@/lib/kb-category-browse-db'
+
+/** Enough for any one category; search results keep their own smaller limit. */
+const CATEGORY_PAGE_LIMIT = 500
 
 /**
  * Helper to get the contact_id linked to a user, if any.
@@ -40,10 +45,17 @@ export async function GET(request: NextRequest) {
       const category = catResult.rows[0] || null
       const categoryId = category?.id || null
 
-      // Use the function which handles all visibility logic including private
+      // Use the function which handles all visibility logic including private.
+      // A category page lists every article filed directly in it.
       const result = await pool.query(`
         SELECT * FROM search_kb_articles_for_user($1, NULL, $2, $3, $4, $5)
-      `, [orgId, userId, contactId, categoryId, limit])
+      `, [orgId, userId, contactId, categoryId, CATEGORY_PAGE_LIMIT])
+
+      // Where the category sits, and its sub-categories that hold something
+      // this viewer can open.
+      const tree = categoryId ? await portalCategoryTree(orgId, userId, contactId) : []
+      const path = categoryId ? ancestorCrumbs(tree, categoryId) : []
+      const subcategories = categoryId ? childCards(tree, categoryId) : []
 
       // Get org industry for policy filtering
       const orgResult = await pool.query(
@@ -54,6 +66,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         articles: result.rows,
         category,
+        path,
+        subcategories,
         total: result.rows.length,
         org_industry: orgResult.rows[0]?.industry || null,
         // Drives the "New article here" button (same rule as the KB home page).

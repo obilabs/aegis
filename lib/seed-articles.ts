@@ -62,7 +62,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // manager in Settings > Knowledge Base.
 // Bumped to 14 (2026-12-09): the guide is split into six sub-categories
 // (D-098), and the categories article describes nesting.
-const CONTENT_VERSION = 14
+const CONTENT_VERSION = 15
 
 interface SystemArticle {
   slug: string
@@ -1608,6 +1608,10 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Up to three levels</h3>
 <p>A category can hold sub-categories, and those can hold one more level: for example <em>IT &rsaquo; Laptops &rsaquo; Windows</em>. Three levels is the limit. Deeper trees make articles harder to find, and tags (on each article) are the better tool for labels that cut across categories, such as a product name or a team.</p>
 
+<h3>How readers browse</h3>
+<p>The knowledge base home shows only the top-level categories. Opening one shows its sub-categories first, then the articles filed directly in it, with the path above (for example <em>Knowledge Base / IT / Laptops</em>) so a reader can step back up a level.</p>
+<p>Each reader sees counts of the articles <strong>they</strong> can open, added up through every level below, so <em>IT</em> counts the articles in <em>Laptops</em> and <em>Windows</em> too. A category with nothing that reader can open, at any level below it, is not shown to them. The public knowledge base works the same way with public articles only.</p>
+
 <h3>What a category controls, and what it does not</h3>
 <p>A category is a heading and a place in the tree. It does <strong>not</strong> decide who can read an article. Each article has its own visibility (public, signed-in people, staff only, or chosen audiences), so a staff-only runbook stays staff-only whichever category it is in.</p>
 
@@ -1636,7 +1640,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 </ul>
 
 <p>Every create, move, change and delete is recorded in the audit log with who made it, including each article and sub-category that moved.</p>`,
-    contentPlain: `Managing Knowledge Base Categories. Categories group articles in the knowledge base; manage them in Settings > Knowledge Base with the Settings permission. Categories nest up to three levels; tags label articles across categories. A category does not decide who can read an article: each article has its own visibility. New category creates one at the top level; Sub-category creates one inside a row. Edit renames or moves it with Place under; its sub-categories move with it. Names are unique among siblings. The address never changes on rename or move. The arrows reorder among siblings. New article here opens the editor filed in that category; the editor shows where the article is saved and who can read it; drafts may have no category, publishing needs one. Deleting asks what happens to sub-categories (move up a level or under another category, never deleted) and articles (move or delete, typing the name to confirm). Built-in categories cannot be deleted. Every change is in the audit log.`,
+    contentPlain: `Managing Knowledge Base Categories. Categories group articles in the knowledge base; manage them in Settings > Knowledge Base with the Settings permission. Categories nest up to three levels; tags label articles across categories. Readers see the top-level categories on the knowledge base home; a category page shows its sub-categories, then its own articles, with the path above. Counts are of the articles that reader can open, added up through every level below, and a category with nothing that reader can open is hidden from them; the public knowledge base does the same with public articles. A category does not decide who can read an article: each article has its own visibility. New category creates one at the top level; Sub-category creates one inside a row. Edit renames or moves it with Place under; its sub-categories move with it. Names are unique among siblings. The address never changes on rename or move. The arrows reorder among siblings. New article here opens the editor filed in that category; the editor shows where the article is saved and who can read it; drafts may have no category, publishing needs one. Deleting asks what happens to sub-categories (move up a level or under another category, never deleted) and articles (move or delete, typing the name to confirm). Built-in categories cannot be deleted. Every change is in the audit log.`,
   },
 ]
 

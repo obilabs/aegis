@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
-import { kbVisibilityPredicate, resolveKbViewer } from '@/lib/kb-visibility'
+import { topLevelCards } from '@/lib/kb-category-browse'
+import { portalCategoryTree } from '@/lib/kb-category-browse-db'
 
 /**
  * Helper to get the contact_id linked to a user, if any.
@@ -25,31 +26,9 @@ export async function GET(request: NextRequest) {
   const contactId = await getUserContactId(userId)
 
   try {
-    // Get categories with article counts. The count uses the one shared
-    // visibility rule (lib/kb-visibility.ts), so a category shows only the
-    // articles this viewer can open.
-    const viewer = await resolveKbViewer(userId, contactId)
-    const visibility = kbVisibilityPredicate(viewer, { alias: 'a', startIndex: 2 })
-    const countFilter = `
-          a.status = 'published'
-          AND (a.expires_at IS NULL OR a.expires_at > NOW())
-          AND a.is_deleted = false
-          AND ${visibility.sql}`
-    const categoriesResult = await pool.query(`
-      SELECT
-        c.id,
-        c.name,
-        c.slug,
-        c.description,
-        c.icon,
-        COUNT(a.id) FILTER (WHERE ${countFilter}) as article_count
-      FROM kb_categories c
-      LEFT JOIN kb_articles a ON a.category_id = c.id AND a.organization_id = $1
-      WHERE c.organization_id = $1
-      GROUP BY c.id, c.name, c.slug, c.description, c.icon, c.display_order
-      HAVING COUNT(a.id) FILTER (WHERE ${countFilter}) > 0
-      ORDER BY c.display_order ASC
-    `, [orgId, ...visibility.params])
+    // Top-level categories only. Each count is the articles this viewer can
+    // open (lib/kb-visibility.ts) in the category and everything below it.
+    const categories = topLevelCards(await portalCategoryTree(orgId, userId, contactId))
 
     // Get featured/popular articles (using search function for visibility)
     const featuredResult = await pool.query(`
@@ -68,7 +47,7 @@ export async function GET(request: NextRequest) {
     `, [orgId, userId, contactId])
 
     return NextResponse.json({
-      categories: categoriesResult.rows,
+      categories,
       featuredArticles,
       recentArticles: recentResult.rows,
       // Whether this user may author/manage articles (settings capability or

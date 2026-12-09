@@ -13,16 +13,22 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
   const w = watchPage(page, '04 kb author')
 
   // Publishing needs a category, and the built-in ones are staff-only, so the
-  // admin makes a public one first, as they would on a new install.
+  // admin makes a public one first, as they would on a new install, with a
+  // sub-category the article is filed in.
   const categoryName = `Laptops ${uniq()}`
+  const subcategoryName = `Windows ${uniq()}`
   await page.goto('/portal/settings/knowledge-base')
   await expectPortalRendered(page)
-  await page.getByRole('button', { name: 'New category' }).click()
-  await page.locator('#cat-name').fill(categoryName)
-  const created = page.waitForResponse((r) => /\/api\/portal\/kb\/categories/.test(r.url()) && r.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
-  const createdRes = await created
-  expect(createdRes.status(), await createdRes.text()).toBeLessThan(300)
+  for (const [name, parent] of [[categoryName, null], [subcategoryName, categoryName]] as const) {
+    await page.getByRole('button', { name: 'New category' }).click()
+    await page.locator('#cat-name').fill(name)
+    if (parent) await page.locator('#cat-parent').selectOption({ label: parent })
+    const created = page.waitForResponse((r) => /\/api\/portal\/kb\/categories/.test(r.url()) && r.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    const createdRes = await created
+    expect(createdRes.status(), await createdRes.text()).toBeLessThan(300)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
 
   const title = `Resetting a frozen laptop ${uniq()}`
   await page.goto('/portal/kb/new')
@@ -30,7 +36,7 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
   await page.locator('#title').fill(title)
   await page.locator('#summary').fill('Steps to recover a laptop that will not respond.')
   await page.locator('#content').fill('## Steps\n\n1. Hold the power button for 15 seconds.\n2. Unplug the charger.\n3. Start it again.')
-  await page.locator('#category').selectOption({ label: categoryName })
+  await page.locator('#category').selectOption({ label: `${categoryName} › ${subcategoryName}` })
   await page.locator('#visibility').selectOption('public')
   const saved = page.waitForResponse((r) => /\/api\/portal\/kb\/articles/.test(r.url()) && ['POST', 'PUT', 'PATCH'].includes(r.request().method()))
   await page.getByRole('button', { name: 'Publish' }).click()
@@ -54,7 +60,21 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
   const pw = watchPage(pub, '04 kb public')
   await pub.goto('/kb')
   await expect(pub.getByRole('link', { name: new RegExp(title) }).first()).toBeVisible()
-  await pub.goto(`/kb/${slug}`)
+
+  // Browsing down: the home shows the top-level category only, counting the
+  // article in its sub-category; its page shows the sub-category; that page
+  // lists the article under the full path.
+  const tiles = pub.locator('a[href^="/kb/category/"]')
+  await expect(tiles.filter({ hasText: subcategoryName })).toHaveCount(0)
+  const tile = tiles.filter({ hasText: categoryName })
+  await expect(tile).toContainText('1 article')
+  await tile.click()
+  await expect(pub.getByRole('heading', { name: categoryName, level: 1 })).toBeVisible()
+  await pub.getByTestId('kb-subcategories').getByRole('link', { name: new RegExp(subcategoryName) }).click()
+  await expect(pub.getByRole('heading', { name: subcategoryName, level: 1 })).toBeVisible()
+  await expect(pub.getByRole('navigation', { name: 'Category path' }).getByRole('link', { name: categoryName })).toBeVisible()
+  await pub.getByRole('link', { name: new RegExp(title) }).click()
+  await pub.waitForURL(`**/kb/${slug}`)
   await expect(pub.getByRole('heading', { name: title })).toBeVisible()
   await expect(pub.getByText('Hold the power button for 15 seconds.')).toBeVisible()
 
