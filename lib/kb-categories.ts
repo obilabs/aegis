@@ -162,3 +162,14 @@ export function treeErrorMessage(err: unknown): string | null {
   if (e?.code !== '23514' || !e.message?.startsWith('kb_categories:')) return null
   return e.message.replace(/^kb_categories:\s*/, '').replace(/^./, (c) => c.toUpperCase()) + '.'
 }
+
+/**
+ * A published article must be filed in a category (D-098). Drafts are private
+ * and may be saved without one, so a writer can file it at the end.
+ */
+export function publishNeedsCategory(status: string | null | undefined, categoryId: string | null | undefined): boolean {
+  return status === 'published' && !categoryId
+}
+
+export const PUBLISH_NEEDS_CATEGORY_MESSAGE =
+  'Choose a category before publishing. A draft can be saved without one.'

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { hasCapabilityOrAdmin } from '@/lib/permissions'
 
 /**
  * Helper to get the contact_id linked to a user, if any.
@@ -55,6 +56,8 @@ export async function GET(request: NextRequest) {
         category,
         total: result.rows.length,
         org_industry: orgResult.rows[0]?.industry || null,
+        // Drives the "New article here" button (same rule as the KB home page).
+        can_manage: await hasCapabilityOrAdmin(userId, 'settings'),
       })
     }
 
