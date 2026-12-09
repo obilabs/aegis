@@ -409,7 +409,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <p>The Knowledge Base (KB) is where your organization's procedures, guides, and solutions live. Good KB content improves self-service resolution rates, powers the AI assistant, and reduces repetitive ticket volume.</p>
 
 <h3>Categories</h3>
-<p>Organize articles into categories. Go to <strong>KB &rarr; Categories</strong> to create them. Categories can be nested (parent/child). Each category can have visibility restrictions.</p>
+<p>Organize articles into categories. Create, rename, reorder and delete them in <strong>Settings &rarr; Knowledge Base</strong> (see <a href="/portal/kb/aegis-admin-guide/aegis-kb-categories">Managing Knowledge Base Categories</a>). A category groups articles; who can read an article is set on the article itself.</p>
 
 <h3>Writing Articles</h3>
 <p>Go to <strong>KB &rarr; New Article</strong>. Each article has:</p>
@@ -453,7 +453,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-ai-setup">AI Assistant Setup</a></li>
 <li><a href="/portal/kb/aegis-getting-help">Getting Help &amp; Support</a></li>
 </ul>`,
-    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, can be nested, each can have visibility restrictions. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (specific roles/departments/companies). Publishing Workflow: Draft then Review then Published. System Articles: pre-installed admin guides marked with a lock icon, cannot be deleted but can be unpublished. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
+    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, managed in Settings > Knowledge Base; who can read an article is set on the article. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (specific roles/departments/companies). Publishing Workflow: Draft then Review then Published. System Articles: pre-installed admin guides marked with a lock icon, cannot be deleted but can be unpublished. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
   },
   {
     slug: 'aegis-onboarding',
