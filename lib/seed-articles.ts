@@ -2,6 +2,54 @@ import { pool } from '@/lib/db'
 
 const CATEGORY_SLUG = 'aegis-admin-guide'
 const CATEGORY_NAME = 'Aegis Admin Guide'
+
+/**
+ * The guide's sub-categories (D-098). Each built-in article is filed in one.
+ * They are built-in (is_system), so they cannot be deleted, and their
+ * addresses never change. An article an admin has moved out of the guide's
+ * top category is never moved back by a re-seed.
+ */
+export const GUIDE_SECTIONS: { slug: string; name: string; description: string; articles: string[] }[] = [
+  {
+    slug: 'aegis-guide-getting-started',
+    name: 'Getting started',
+    description: 'First steps after installing Aegis.',
+    articles: ['aegis-welcome', 'aegis-first-30-minutes', 'aegis-setup-order', 'aegis-getting-help'],
+  },
+  {
+    slug: 'aegis-guide-people-access',
+    name: 'People and access',
+    description: 'Contacts, users, companies, roles and sign-in.',
+    articles: [
+      'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions',
+      'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
+    ],
+  },
+  {
+    slug: 'aegis-guide-tickets-msps',
+    name: 'Tickets and MSPs',
+    description: 'Ticket types, who sees which tickets, and working with an MSP.',
+    articles: ['aegis-ticket-types', 'aegis-ticket-visibility', 'aegis-msp-pairing-visibility', 'msp-write-access-to-your-tickets'],
+  },
+  {
+    slug: 'aegis-guide-kb-ai',
+    name: 'Knowledge base and AI',
+    description: 'Writing and organising articles, importing documents, and the AI assistant.',
+    articles: ['aegis-kb-management', 'aegis-kb-categories', 'aegis-doc-import', 'aegis-ai-search', 'aegis-ai-setup', 'aegis-ai-provider-setup'],
+  },
+  {
+    slug: 'aegis-guide-policies-compliance',
+    name: 'Policies and compliance',
+    description: 'Policies, acknowledgments and compliance frameworks.',
+    articles: ['aegis-policy-management', 'aegis-acknowledgment-tracking', 'aegis-soc2-guide', 'aegis-framework-tags'],
+  },
+  {
+    slug: 'aegis-guide-install-operations',
+    name: 'Install and operations',
+    description: 'Deploying, email, network, telemetry and feature flags.',
+    articles: ['aegis-deploy-secrets', 'aegis-smtp-setup', 'aegis-egress-ip-whitelist', 'aegis-telemetry-privacy', 'aegis-feature-flags'],
+  },
+]
 // Bump when article content (not just the article set) changes. Rows
 // with an older content_version get updated on next seedSystemArticles
 // call. Rows with matching content_version are left alone.
@@ -12,7 +60,9 @@ const CATEGORY_NAME = 'Aegis Admin Guide'
 // the one their auditor will ask for.
 // Bumped to 13 (2026-12-09) for `aegis-kb-categories`, added with the category
 // manager in Settings > Knowledge Base.
-const CONTENT_VERSION = 13
+// Bumped to 14 (2026-12-09): the guide is split into six sub-categories
+// (D-098), and the categories article describes nesting.
+const CONTENT_VERSION = 14
 
 interface SystemArticle {
   slug: string
@@ -409,7 +459,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <p>The Knowledge Base (KB) is where your organization's procedures, guides, and solutions live. Good KB content improves self-service resolution rates, powers the AI assistant, and reduces repetitive ticket volume.</p>
 
 <h3>Categories</h3>
-<p>Organize articles into categories. Create, rename, reorder and delete them in <strong>Settings &rarr; Knowledge Base</strong> (see <a href="/portal/kb/aegis-admin-guide/aegis-kb-categories">Managing Knowledge Base Categories</a>). A category groups articles; who can read an article is set on the article itself.</p>
+<p>Organize articles into categories. Create, rename, reorder and delete them in <strong>Settings &rarr; Knowledge Base</strong> (see <a href="/portal/kb/aegis-guide-kb-ai/aegis-kb-categories">Managing Knowledge Base Categories</a>). A category groups articles; who can read an article is set on the article itself.</p>
 
 <h3>Writing Articles</h3>
 <p>Go to <strong>KB &rarr; New Article</strong>. Each article has:</p>
@@ -1551,60 +1601,91 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
   {
     slug: 'aegis-kb-categories',
     title: 'Managing Knowledge Base Categories',
-    summary: 'Create, rename, order and remove the categories knowledge base articles are filed under.',
+    summary: 'Create, nest, order and remove the categories knowledge base articles are filed under.',
     content: `<h2>Managing Knowledge Base Categories</h2>
-<p>Categories are how articles are grouped on the knowledge base home page. Manage them in <strong>Settings &gt; Knowledge Base</strong>. You need the Settings permission, the same one that lets you edit any article.</p>
+<p>Categories are how articles are grouped in the knowledge base. Manage them in <strong>Settings &gt; Knowledge Base</strong>. You need the Settings permission, the same one that lets you edit any article.</p>
+
+<h3>Up to three levels</h3>
+<p>A category can hold sub-categories, and those can hold one more level: for example <em>IT &rsaquo; Laptops &rsaquo; Windows</em>. Three levels is the limit. Deeper trees make articles harder to find, and tags (on each article) are the better tool for labels that cut across categories, such as a product name or a team.</p>
 
 <h3>What a category controls, and what it does not</h3>
-<p>A category is a heading and a place on the page. It does <strong>not</strong> decide who can read an article. Each article has its own visibility (public, signed-in people, staff only, or chosen audiences), so a staff-only runbook stays staff-only whichever category it is in. This keeps one rule for access instead of two that can disagree.</p>
+<p>A category is a heading and a place in the tree. It does <strong>not</strong> decide who can read an article. Each article has its own visibility (public, signed-in people, staff only, or chosen audiences), so a staff-only runbook stays staff-only whichever category it is in.</p>
 
-<h3>Creating and editing</h3>
+<h3>Creating, moving and ordering</h3>
 <ul>
-<li><strong>New category</strong> asks for a name, an optional description and an optional emoji. Names must be unique.</li>
-<li>The category's address (for example <code>/portal/kb/onboarding</code>) is made from the name when it is created and <strong>never changes</strong>, even if you rename it. Links people have saved keep working.</li>
-<li>Use the arrows to change the order categories appear in.</li>
+<li><strong>New category</strong> creates one at the top level; <strong>Sub-category</strong> on a row creates one inside it, already placed there.</li>
+<li><strong>Edit</strong> lets you rename it or choose <strong>Place under</strong> to move it. Its sub-categories move with it, so only places that keep the tree within three levels are offered.</li>
+<li>Names must be unique among the categories that share a parent.</li>
+<li>The category's address (for example <code>/portal/kb/onboarding</code>) is made from the name when it is created and <strong>never changes</strong>, even if you rename or move it. Links people have saved keep working.</li>
+<li>The arrows change the order among categories that share a parent.</li>
+</ul>
+
+<h3>Writing articles</h3>
+<ul>
+<li><strong>New article here</strong> on a category page opens the editor already filed in that category.</li>
+<li>The editor shows where the article will be saved and who will be able to read it.</li>
+<li>A draft can be saved without a category. Publishing needs one, so nothing published is left unfiled.</li>
 </ul>
 
 <h3>Deleting</h3>
+<p>Deleting a category asks what should happen to everything in it. Nothing is chosen for you.</p>
 <ul>
-<li>Deleting a category that has articles asks what should happen to them: <strong>move</strong> them all to another category, or <strong>delete</strong> them too (you type the category name to confirm). Aegis never decides for you, so articles do not quietly disappear or land somewhere unexpected. Each moved or deleted article is recorded in the audit log.</li>
-<li>Built-in categories, such as <strong>Aegis Admin Guide</strong> and <strong>Policies &amp; Procedures</strong>, hold what Aegis installs and cannot be deleted.</li>
+<li><strong>Sub-categories</strong> move up one level, or under another category you pick. They are never deleted with their parent.</li>
+<li><strong>Articles</strong> move to another category you pick, or are deleted too (you type the category name to confirm).</li>
+<li>Built-in categories, such as <strong>Aegis Admin Guide</strong>, its sections and <strong>Policies &amp; Procedures</strong>, hold what Aegis installs and cannot be deleted.</li>
 </ul>
 
-<p>Every create, change and delete is recorded in the audit log with who made it.</p>`,
-    contentPlain: `Managing Knowledge Base Categories. Categories group articles on the knowledge base home page. Manage them in Settings > Knowledge Base; you need the Settings permission. A category does not decide who can read an article: each article has its own visibility. New category asks for a name, description and emoji; names are unique. The address is made from the name when created and never changes on rename. Use the arrows to reorder. Deleting a category with articles asks whether to move them to another category or delete them too. Built-in categories cannot be deleted. Every change is recorded in the audit log.`,
+<p>Every create, move, change and delete is recorded in the audit log with who made it, including each article and sub-category that moved.</p>`,
+    contentPlain: `Managing Knowledge Base Categories. Categories group articles in the knowledge base; manage them in Settings > Knowledge Base with the Settings permission. Categories nest up to three levels; tags label articles across categories. A category does not decide who can read an article: each article has its own visibility. New category creates one at the top level; Sub-category creates one inside a row. Edit renames or moves it with Place under; its sub-categories move with it. Names are unique among siblings. The address never changes on rename or move. The arrows reorder among siblings. New article here opens the editor filed in that category; the editor shows where the article is saved and who can read it; drafts may have no category, publishing needs one. Deleting asks what happens to sub-categories (move up a level or under another category, never deleted) and articles (move or delete, typing the name to confirm). Built-in categories cannot be deleted. Every change is in the audit log.`,
   },
 ]
 
+/** Slugs of the built-in articles, for tests. */
+export const SYSTEM_ARTICLE_SLUGS: readonly string[] = SYSTEM_ARTICLES.map((a) => a.slug)
+
+/** The section an article belongs in, or null to leave it in the guide's top category. */
+export function guideSectionFor(articleSlug: string): string | null {
+  return GUIDE_SECTIONS.find((g) => g.articles.includes(articleSlug))?.slug ?? null
+}
+
+type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> }
+
+/** Creates the guide category and its sections if missing; returns their ids. */
+async function ensureGuideCategories(client: Db, orgId: string): Promise<{ topId: string; sectionIds: Map<string, string> }> {
+  await client.query(
+    `INSERT INTO kb_categories (organization_id, name, slug, description, is_internal, is_system, icon)
+     VALUES ($1, $2, $3, $4, true, true, '📖')
+     ON CONFLICT (organization_id, slug) DO NOTHING`,
+    [orgId, CATEGORY_NAME, CATEGORY_SLUG, 'Pre-installed admin documentation for setting up and managing Aegis.']
+  )
+  const top = await client.query('SELECT id FROM kb_categories WHERE organization_id = $1 AND slug = $2', [orgId, CATEGORY_SLUG])
+  const topId: string = top.rows[0].id
+
+  const sectionIds = new Map<string, string>()
+  for (const [i, g] of GUIDE_SECTIONS.entries()) {
+    // Created under the guide. An existing section is left where an admin put it.
+    await client.query(
+      `INSERT INTO kb_categories (organization_id, name, slug, description, is_internal, is_system, parent_id, sort_order)
+       VALUES ($1, $2, $3, $4, true, true, $5, $6)
+       ON CONFLICT (organization_id, slug) DO NOTHING`,
+      [orgId, g.name, g.slug, g.description, topId, i + 1]
+    )
+    const row = await client.query('SELECT id FROM kb_categories WHERE organization_id = $1 AND slug = $2', [orgId, g.slug])
+    sectionIds.set(g.slug, row.rows[0].id)
+  }
+  return { topId, sectionIds }
+}
+
 /**
- * Seeds system articles for a new organization.
- * Idempotent: uses ON CONFLICT (organization_id, slug) DO NOTHING.
+ * Seeds (or updates) the built-in articles and the guide's categories.
+ * Idempotent: categories and articles are matched by (organization_id, slug).
  */
 export async function seedSystemArticles(orgId: string): Promise<void> {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
 
-    // Create the system category if it does not exist
-    const categoryResult = await client.query(
-      `INSERT INTO kb_categories (organization_id, name, slug, description, is_internal, is_system, icon)
-       VALUES ($1, $2, $3, $4, true, true, '📖')
-       ON CONFLICT (organization_id, slug) DO NOTHING
-       RETURNING id`,
-      [orgId, CATEGORY_NAME, CATEGORY_SLUG, 'Pre-installed admin documentation for setting up and managing Aegis.']
-    )
-
-    // Get category ID (either just inserted or existing)
-    let categoryId: string
-    if (categoryResult.rows.length > 0) {
-      categoryId = categoryResult.rows[0].id
-    } else {
-      const existing = await client.query(
-        'SELECT id FROM kb_categories WHERE organization_id = $1 AND slug = $2',
-        [orgId, CATEGORY_SLUG]
-      )
-      categoryId = existing.rows[0].id
-    }
+    const { topId, sectionIds } = await ensureGuideCategories(client, orgId)
 
     // Insert all system articles. ON CONFLICT DO UPDATE lets us update
     // article content when CONTENT_VERSION bumps — critical for fixing
@@ -1612,7 +1693,13 @@ export async function seedSystemArticles(orgId: string): Promise<void> {
     // "Portal → Users" → "Settings → Users" fix from 2026-07-05).
     // Non-system articles (is_system=false, user-authored) are never
     // touched — the WHERE clause prevents overwrite of custom content.
+    //
+    // Filing: a new article goes into its section. An existing one is moved
+    // into its section only while it still sits in the guide's top category
+    // (or nowhere) — never out of a place an admin chose.
     for (const article of SYSTEM_ARTICLES) {
+      const section = guideSectionFor(article.slug)
+      const categoryId = (section && sectionIds.get(section)) || topId
       await client.query(
         `INSERT INTO kb_articles (
           organization_id, title, slug, summary, content, content_plain,
@@ -1625,19 +1712,23 @@ export async function seedSystemArticles(orgId: string): Promise<void> {
           content = EXCLUDED.content,
           content_plain = EXCLUDED.content_plain,
           content_version = EXCLUDED.content_version,
+          category_id = CASE
+            WHEN kb_articles.category_id IS NULL OR kb_articles.category_id = $10 THEN EXCLUDED.category_id
+            ELSE kb_articles.category_id
+          END,
           updated_at = NOW()
         WHERE kb_articles.is_system = true
           AND kb_articles.content_version < EXCLUDED.content_version`,
-        [orgId, article.title, article.slug, article.summary, article.content, article.contentPlain, categoryId, article.visibility || 'internal', CONTENT_VERSION]
+        [orgId, article.title, article.slug, article.summary, article.content, article.contentPlain, categoryId, article.visibility || 'internal', CONTENT_VERSION, topId]
       )
     }
 
-    // Update category article count
+    // Update the article count of the guide and its sections
     await client.query(
-      `UPDATE kb_categories SET article_count = (
-        SELECT COUNT(*) FROM kb_articles WHERE category_id = $1 AND status = 'published'
-      ) WHERE id = $1`,
-      [categoryId]
+      `UPDATE kb_categories c SET article_count = (
+        SELECT COUNT(*) FROM kb_articles a WHERE a.category_id = c.id AND a.status = 'published' AND a.is_deleted = false
+      ) WHERE c.id = ANY($1::uuid[])`,
+      [[topId, ...sectionIds.values()]]
     )
 
     await client.query('COMMIT')
@@ -1650,49 +1741,10 @@ export async function seedSystemArticles(orgId: string): Promise<void> {
 }
 
 /**
- * Upgrades system articles to a new content version.
- * Only updates articles where content_version < CONTENT_VERSION.
- * Call this from future migrations when article content changes.
+ * Upgrades system articles to a new content version. Kept for callers that
+ * expect it; it now runs the same seed, so filing follows the same rule.
  */
 export async function upgradeSystemArticles(orgId: string): Promise<number> {
-  const client = await pool.connect()
-  let updated = 0
-  try {
-    await client.query('BEGIN')
-
-    const categoryResult = await client.query(
-      'SELECT id FROM kb_categories WHERE organization_id = $1 AND slug = $2',
-      [orgId, CATEGORY_SLUG]
-    )
-    if (categoryResult.rows.length === 0) {
-      // Category does not exist yet — run full seed instead
-      await client.query('ROLLBACK')
-      client.release()
-      await seedSystemArticles(orgId)
-      return SYSTEM_ARTICLES.length
-    }
-
-    const categoryId = categoryResult.rows[0].id
-
-    for (const article of SYSTEM_ARTICLES) {
-      const result = await client.query(
-        `UPDATE kb_articles
-         SET title = $3, summary = $4, content = $5, content_plain = $6,
-             category_id = $7, content_version = $8, updated_at = NOW()
-         WHERE organization_id = $1 AND slug = $2
-           AND is_system = true AND content_version < $8
-         RETURNING id`,
-        [orgId, article.slug, article.title, article.summary, article.content, article.contentPlain, categoryId, CONTENT_VERSION]
-      )
-      if (result.rows.length > 0) updated++
-    }
-
-    await client.query('COMMIT')
-  } catch (error) {
-    await client.query('ROLLBACK')
-    throw error
-  } finally {
-    client.release()
-  }
-  return updated
+  await seedSystemArticles(orgId)
+  return SYSTEM_ARTICLES.length
 }

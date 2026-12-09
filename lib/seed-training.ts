@@ -433,8 +433,8 @@ D. Using unique passwords for each account *[CORRECT]*`,
 export async function seedTrainingArticles(orgId: string): Promise<void> {
   // Create Training category
   const catResult = await pool.query(
-    `INSERT INTO kb_categories (organization_id, name, slug, description, icon, display_order)
-     VALUES ($1, 'Training', 'training', 'Training courses and assessments', '🎓', 50)
+    `INSERT INTO kb_categories (organization_id, name, slug, description, icon, display_order, sort_order)
+     VALUES ($1, 'Training', 'training', 'Training courses and assessments', '🎓', 50, 50)
      ON CONFLICT (organization_id, slug) DO NOTHING
      RETURNING id`,
     [orgId]

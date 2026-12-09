@@ -358,7 +358,7 @@ export default function KnowledgeBaseSettingsPage() {
       <p className="text-sm text-slate-500">
         Deleting a category asks what happens to its articles (move or delete) and to its sub-categories (move up a
         level or under another category). Built-in categories hold what Aegis installs and cannot be deleted. See{' '}
-        <Link href="/portal/kb/aegis-admin-guide/aegis-kb-categories" className="underline hover:text-slate-300">
+        <Link href="/portal/kb/aegis-guide-kb-ai/aegis-kb-categories" className="underline hover:text-slate-300">
           Managing knowledge base categories
         </Link>
         .

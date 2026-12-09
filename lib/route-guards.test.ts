@@ -82,7 +82,6 @@ const ALLOWED: Record<string, Reason> = {
   'portal/kb/[slug]/acknowledgment-status GET': "caller's own acknowledgment",
   'portal/kb/[slug]/complete-training POST': 'caller records their own training completion',
   'portal/kb/[slug]/training-status GET': "caller's own training status",
-  'portal/kb/search GET': 'KB search; visibility resolved per caller in search_kb_articles_for_user',
   'portal/me/api-keys GET': "caller's own personal API keys",
   'portal/me/api-keys POST': 'issues a personal key capped to the caller (userMaxScopes)',
   'portal/me/api-keys/[id] DELETE': "revokes the caller's own key (owner in WHERE)",
