@@ -39,6 +39,25 @@ export async function register() {
       console.error('[instrumentation] Setup token check failed:', err)
     }
 
+    // Built-in guide articles: bring an existing install up to this release
+    // (new articles added, unedited ones updated, edited ones left alone).
+    // Templates are not touched here; an admin adds those from Settings.
+    // See lib/kb-builtin.ts.
+    try {
+      const { upgradeBuiltInGuideAtStartup } = await import('./lib/kb-builtin-db')
+      const r = await upgradeBuiltInGuideAtStartup()
+      if (r) {
+        const b = r.before.guide
+        const a = r.after.guide
+        console.log(
+          `[kb-builtin] Guide: ${a.current} of ${a.total} current, ${a.edited} edited here ` +
+          `(was ${b.missing} missing, ${b.outdated} older)`,
+        )
+      }
+    } catch (err) {
+      console.error('[kb-builtin] Startup load of guide articles failed:', err)
+    }
+
     try {
       const { registerTelemetryJob, registerEmbeddingWorker, registerSweepJobs } = await import('./lib/queue')
       const { registerTriageWorker } = await import('./lib/triage-worker')

@@ -425,6 +425,7 @@ D. Using unique passwords for each account *[CORRECT]*`,
     tags: ['security', 'nist-csf', 'soc2'],
   },
 ]
+export const TRAINING_SLUGS: readonly string[] = TRAINING_ARTICLES.map((a) => a.slug)
 
 /**
  * Seed training articles into the "Training" KB category.
