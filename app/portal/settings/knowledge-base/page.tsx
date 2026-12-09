@@ -104,16 +104,57 @@ export default function KnowledgeBaseSettingsPage() {
     }
   }
 
-  const remove = async (c: Category) => {
+  // Deleting: a category with articles needs a decision, made in a dialog.
+  const [deleting, setDeleting] = useState<Category | null>(null)
+  const [articleChoice, setArticleChoice] = useState<'move' | 'delete'>('move')
+  const [moveTo, setMoveTo] = useState('')
+  const [confirmText, setConfirmText] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deleteBusy, setDeleteBusy] = useState(false)
+
+  const startDelete = (c: Category) => {
     setRowError(null)
-    if (!window.confirm(`Delete the category "${c.name}"?`)) return
-    const res = await fetch(`/api/portal/kb/categories/${c.id}`, { method: 'DELETE' })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      setRowError({ id: c.id, message: data.error || `Could not delete (HTTP ${res.status})` })
-      return
+    setDeleting(c)
+    setArticleChoice('move')
+    setMoveTo(categories.find((o) => o.id !== c.id)?.id || '')
+    setConfirmText('')
+    setDeleteError('')
+  }
+
+  const others = deleting ? categories.filter((o) => o.id !== deleting.id) : []
+  const hasArticles = (deleting?.article_count ?? 0) > 0
+  const canDelete =
+    !!deleting &&
+    (!hasArticles ||
+      (articleChoice === 'move' && !!moveTo) ||
+      (articleChoice === 'delete' && confirmText.trim() === deleting.name))
+
+  const confirmDelete = async () => {
+    if (!deleting || !canDelete) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      const body = !hasArticles
+        ? null
+        : articleChoice === 'move'
+          ? { articles: 'move', move_to: moveTo }
+          : { articles: 'delete' }
+      const res = await fetch(`/api/portal/kb/categories/${deleting.id}`, {
+        method: 'DELETE',
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setDeleteError(data.error || `Could not delete (HTTP ${res.status})`)
+        await load()
+        return
+      }
+      setDeleting(null)
+      await load()
+    } finally {
+      setDeleteBusy(false)
     }
-    await load()
   }
 
   const move = async (index: number, delta: -1 | 1) => {
@@ -228,7 +269,7 @@ export default function KnowledgeBaseSettingsPage() {
                     Edit
                   </Button>
                   {!c.is_system && (
-                    <Button variant="ghost" size="sm" leftIcon={<TrashIcon className="h-4 w-4" />} onClick={() => remove(c)}>
+                    <Button variant="ghost" size="sm" leftIcon={<TrashIcon className="h-4 w-4" />} onClick={() => startDelete(c)}>
                       Delete
                     </Button>
                   )}
@@ -245,13 +286,97 @@ export default function KnowledgeBaseSettingsPage() {
       </div>
 
       <p className="text-sm text-slate-500">
-        A category with articles in it cannot be deleted: move its articles first. The built-in category holds
-        the documentation Aegis installs and cannot be deleted. See{' '}
+        Deleting a category with articles in it asks whether to move them to another category or delete them. The
+        built-in category holds the documentation Aegis installs and cannot be deleted. See{' '}
         <Link href="/portal/kb/aegis-admin-guide/aegis-kb-categories" className="underline hover:text-slate-300">
           Managing knowledge base categories
         </Link>
         .
       </p>
+
+      <Modal open={!!deleting} onClose={() => setDeleting(null)} size="md">
+        <Modal.Header>Delete “{deleting?.name}”</Modal.Header>
+        <Modal.Body>
+          {!hasArticles ? (
+            <p className="text-sm text-slate-300">This category has no articles. It will be removed.</p>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-300">
+                This category has {deleting?.article_count} article{deleting?.article_count === 1 ? '' : 's'}. What
+                should happen to {deleting?.article_count === 1 ? 'it' : 'them'}?
+              </p>
+              <label className="flex items-start gap-2 text-sm text-slate-200">
+                <input
+                  type="radio"
+                  name="article-choice"
+                  checked={articleChoice === 'move'}
+                  onChange={() => setArticleChoice('move')}
+                  disabled={others.length === 0}
+                  className="mt-1"
+                />
+                <span className="flex-1">
+                  Move them to
+                  <select
+                    value={moveTo}
+                    onChange={(e) => {
+                      setMoveTo(e.target.value)
+                      setArticleChoice('move')
+                    }}
+                    disabled={others.length === 0}
+                    aria-label="Category to move the articles to"
+                    className="ml-2 px-2 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200"
+                  >
+                    {others.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                  {others.length === 0 && (
+                    <span className="block text-xs text-slate-500 mt-1">There is no other category to move them to.</span>
+                  )}
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-200">
+                <input
+                  type="radio"
+                  name="article-choice"
+                  checked={articleChoice === 'delete'}
+                  onChange={() => setArticleChoice('delete')}
+                  className="mt-1"
+                />
+                <span>Delete them too</span>
+              </label>
+              {articleChoice === 'delete' && (
+                <div>
+                  <label htmlFor="cat-confirm" className="block text-sm text-red-300 mb-1">
+                    The articles will no longer appear anywhere. Type the category name to confirm.
+                  </label>
+                  <input
+                    id="cat-confirm"
+                    value={confirmText}
+                    onChange={(e) => setConfirmText(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+          {deleteError && (
+            <p className="text-sm text-red-400 mt-3" role="alert">
+              {deleteError}
+            </p>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button type="button" variant="secondary" onClick={() => setDeleting(null)}>
+            Cancel
+          </Button>
+          <Button type="button" variant="danger" onClick={confirmDelete} disabled={!canDelete} isLoading={deleteBusy}>
+            Delete category
+          </Button>
+        </Modal.Footer>
+      </Modal>
 
       <Modal open={open} onClose={() => setOpen(false)} size="md">
         <form onSubmit={save}>

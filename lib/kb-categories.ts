@@ -6,8 +6,9 @@
  *   changes on rename, so links and bookmarks keep working. The seeded
  *   system category is found by its slug, which is another reason it must
  *   not move.
- * - A category with articles in it cannot be deleted; move the articles
- *   first. The seeded system category cannot be deleted at all.
+ * - Deleting a category with articles in it needs a choice: move them to
+ *   another category, or delete them too. The seeded system category cannot
+ *   be deleted at all.
  * - Categories are one level. `parent_id` exists in the table but no page
  *   shows nesting, so it is not offered here.
  */
@@ -35,10 +36,25 @@ export function uniqueSlug(base: string, taken: Set<string>): string {
   return `${root.slice(0, 80)}-${Date.now()}`
 }
 
-export type DeleteRefusal = 'system' | 'not_empty'
+export type ArticleChoice = { articles: 'move'; move_to: string } | { articles: 'delete' }
 
-export function deleteRefusal(cat: { is_system: boolean | null }, articleCount: number): DeleteRefusal | null {
+export type DeleteRefusal = 'system' | 'has_children' | 'needs_choice' | 'bad_target'
+
+/**
+ * Why a delete cannot go ahead yet, or null when it can. A category with
+ * articles needs an explicit choice: move them to another category, or delete
+ * them with it. Nothing is decided for the person.
+ */
+export function deleteRefusal(
+  cat: { id: string; is_system: boolean | null },
+  articleCount: number,
+  childCount: number,
+  choice: ArticleChoice | null,
+): DeleteRefusal | null {
   if (cat.is_system) return 'system'
-  if (articleCount > 0) return 'not_empty'
+  if (childCount > 0) return 'has_children'
+  if (articleCount === 0) return null
+  if (!choice) return 'needs_choice'
+  if (choice.articles === 'move' && choice.move_to === cat.id) return 'bad_target'
   return null
 }

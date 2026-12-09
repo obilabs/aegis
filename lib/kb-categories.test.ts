@@ -15,9 +15,14 @@ describe('knowledge base categories', () => {
     expect(uniqueSlug('', new Set())).toBe('category')
   })
 
-  it('refuses to delete the built-in category or one that is not empty', () => {
-    expect(deleteRefusal({ is_system: true }, 0)).toBe('system')
-    expect(deleteRefusal({ is_system: false }, 3)).toBe('not_empty')
-    expect(deleteRefusal({ is_system: null }, 0)).toBeNull()
+  it('never decides for the person what happens to articles', () => {
+    const cat = { id: 'c1', is_system: false }
+    expect(deleteRefusal({ id: 'c1', is_system: true }, 0, 0, null)).toBe('system')
+    expect(deleteRefusal(cat, 0, 0, null)).toBeNull()
+    expect(deleteRefusal(cat, 3, 0, null)).toBe('needs_choice')
+    expect(deleteRefusal(cat, 3, 0, { articles: 'move', move_to: 'c2' })).toBeNull()
+    expect(deleteRefusal(cat, 3, 0, { articles: 'move', move_to: 'c1' })).toBe('bad_target')
+    expect(deleteRefusal(cat, 3, 0, { articles: 'delete' })).toBeNull()
+    expect(deleteRefusal(cat, 0, 1, { articles: 'delete' })).toBe('has_children')
   })
 })
