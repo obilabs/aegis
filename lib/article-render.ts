@@ -34,3 +34,21 @@ export function toSafeHtml(
   const raw = format === 'markdown' ? renderMarkdown(content) : content;
   return sanitizeArticleHtml(raw);
 }
+
+/** Formats an article body can be stored in. Anything else is refused. */
+export const ARTICLE_FORMATS = ['html', 'markdown'] as const;
+export type ArticleFormat = (typeof ARTICLE_FORMATS)[number];
+
+export function isArticleFormat(v: unknown): v is ArticleFormat {
+  return typeof v === 'string' && (ARTICLE_FORMATS as readonly string[]).includes(v);
+}
+
+/**
+ * Plain text for the search index. Markdown is rendered first, so `#`, `**`
+ * and link syntax do not end up in search results.
+ */
+export function toPlainText(content: string | null | undefined, format?: string | null): string {
+  if (!content) return '';
+  const html = format === 'markdown' ? renderMarkdown(content) : content;
+  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}

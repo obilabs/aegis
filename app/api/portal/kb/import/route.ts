@@ -98,8 +98,8 @@ export async function POST(request: NextRequest) {
         const result = await query<{ id: string }>(
           `INSERT INTO kb_articles
            (organization_id, title, slug, summary, content, content_plain,
-            category_id, author_id, status, visibility)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', 'internal')
+            category_id, author_id, status, visibility, content_format)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', 'internal', 'markdown')
            RETURNING id`,
           [
             orgId,
@@ -126,8 +126,8 @@ export async function POST(request: NextRequest) {
       const result = await query<{ id: string }>(
         `INSERT INTO kb_articles
          (organization_id, title, slug, summary, content, content_plain,
-          category_id, author_id, status, visibility)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', 'internal')
+          category_id, author_id, status, visibility, content_format)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', 'internal', 'markdown')
          RETURNING id`,
         [
           orgId,

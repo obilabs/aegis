@@ -4,6 +4,7 @@ import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { parseAssessmentDSL } from '@/lib/assessment-parser'
+import { toPlainText } from '@/lib/article-render'
 import { z } from 'zod'
 
 // PUT body schema — all fields optional (partial update). The shape mirrors
@@ -16,6 +17,7 @@ const updateArticleSchema = z.object({
   slug: z.string().max(255).optional(),
   summary: z.string().max(2000).optional(),
   content: z.string().min(1).optional(),
+  content_format: z.enum(['html', 'markdown']).optional(),
   category_id: z.string().uuid().nullable().optional(),
   visibility: z.enum(['public', 'authenticated', 'internal', 'private']).optional(),
   status: z.enum(['draft', 'published', 'review']).optional(),
@@ -131,7 +133,7 @@ export async function PUT(
 
     // Load the current article — also doubles as existence + org scope check.
     const existing = await pool.query(
-      `SELECT id, author_id, article_type, assessment_dsl, passing_score, slug
+      `SELECT id, author_id, article_type, assessment_dsl, passing_score, slug, content_format
          FROM kb_articles
         WHERE id = $1 AND organization_id = $2 AND is_deleted = false`,
       [id, orgId]
@@ -209,11 +211,11 @@ export async function PUT(
     if (data.title !== undefined) set('title', data.title.trim())
     if (data.slug !== undefined) set('slug', data.slug)
     if (data.summary !== undefined) set('summary', data.summary?.trim() || '')
+    if (data.content_format !== undefined) set('content_format', data.content_format)
     if (data.content !== undefined) {
       set('content', data.content)
-      // Re-derive plain text for search index.
-      const contentPlain = data.content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-      set('content_plain', contentPlain)
+      // Re-derive plain text for search index, in the format it is stored in.
+      set('content_plain', toPlainText(data.content, data.content_format ?? current.content_format))
     }
     if (data.category_id !== undefined) set('category_id', data.category_id || null)
     if (data.visibility !== undefined) set('visibility', data.visibility)
