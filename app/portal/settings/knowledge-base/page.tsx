@@ -1,484 +1,447 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
+  ArrowLeftIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   BookOpenIcon,
   FolderIcon,
-  PlusIcon,
   PencilIcon,
+  PlusIcon,
   TrashIcon,
-  ArrowLeftIcon,
-  GlobeAltIcon,
-  UserGroupIcon,
-  LockClosedIcon,
-  BuildingOfficeIcon,
-  CheckIcon,
-  InformationCircleIcon,
 } from '@heroicons/react/24/outline'
+import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
+import { Badge } from '@/components/ui/Badge'
 
-interface KBFolder {
+/**
+ * Settings > Knowledge Base: the categories articles are filed under.
+ *
+ * Who can read an article is set on the article itself (its visibility), not
+ * on the category, so this page only names, describes, orders and removes
+ * categories. A category's address does not change when it is renamed.
+ */
+
+interface Category {
   id: string
   name: string
   slug: string
-  description: string
-  icon: string
-  visibility: 'public' | 'everyone' | 'teams'
-  visible_to_teams: string[]
+  description: string | null
+  icon: string | null
+  is_system: boolean | null
+  sort_order: number
   article_count: number
-  is_default: boolean
+  published_count: number
 }
 
-const VISIBILITY_OPTIONS = [
-  {
-    value: 'public',
-    label: 'Public',
-    description: 'Anyone can see (no login required)',
-    icon: GlobeAltIcon,
-    color: 'emerald',
-  },
-  {
-    value: 'everyone',
-    label: 'All Staff',
-    description: 'Anyone logged in can see',
-    icon: BuildingOfficeIcon,
-    color: 'blue',
-  },
-  {
-    value: 'teams',
-    label: 'Specific Teams',
-    description: 'Only selected teams can see',
-    icon: LockClosedIcon,
-    color: 'amber',
-  },
-]
+type Draft = { name: string; description: string; icon: string }
+const EMPTY: Draft = { name: '', description: '', icon: '' }
 
 export default function KnowledgeBaseSettingsPage() {
-  const [folders, setFolders] = useState<KBFolder[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
-  const [showAddModal, setShowAddModal] = useState(false)
-  const [editingFolder, setEditingFolder] = useState<KBFolder | null>(null)
-  const [settings, setSettings] = useState({
-    anyone_can_publish: false,
-    require_approval: true,
-    show_author_names: true,
-    enable_feedback: true,
-  })
+  const [loadError, setLoadError] = useState('')
+  const [editing, setEditing] = useState<Category | null>(null)
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<Draft>(EMPTY)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
 
-  // Form state
-  const [formData, setFormData] = useState({
-    name: '',
-    description: '',
-    visibility: 'everyone' as 'public' | 'everyone' | 'teams',
-    visible_to_teams: [] as string[],
-  })
-
-  useEffect(() => {
-    fetchFolders()
-    fetchSettings()
-  }, [])
-
-  const fetchFolders = async () => {
+  const load = useCallback(async () => {
+    setLoadError('')
     try {
-      const res = await fetch('/api/kb/folders')
-      if (res.ok) {
-        const data = await res.json()
-        setFolders(data.folders || [])
-      }
-    } catch (error) {
-      console.error('Failed to fetch folders:', error)
+      const res = await fetch('/api/portal/kb/categories')
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
+      setCategories((await res.json()).categories || [])
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Could not load categories')
     } finally {
       setLoading(false)
     }
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const startCreate = () => {
+    setEditing(null)
+    setDraft(EMPTY)
+    setFormError('')
+    setOpen(true)
   }
 
-  const fetchSettings = async () => {
-    try {
-      const res = await fetch('/api/settings/kb')
-      if (res.ok) {
-        const data = await res.json()
-        setSettings(data.settings || settings)
-      }
-    } catch (error) {
-      console.error('Failed to fetch KB settings:', error)
-    }
+  const startEdit = (c: Category) => {
+    setEditing(c)
+    setDraft({ name: c.name, description: c.description || '', icon: c.icon || '' })
+    setFormError('')
+    setOpen(true)
   }
 
-  const saveSettings = async (newSettings: typeof settings) => {
-    try {
-      await fetch('/api/settings/kb', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSettings),
-      })
-      setSettings(newSettings)
-    } catch (error) {
-      console.error('Failed to save settings:', error)
-    }
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault()
-    
+    setSaving(true)
+    setFormError('')
     try {
-      const url = editingFolder 
-        ? `/api/kb/folders/${editingFolder.id}`
-        : '/api/kb/folders'
-      
-      const res = await fetch(url, {
-        method: editingFolder ? 'PUT' : 'POST',
+      const body = { name: draft.name.trim(), description: draft.description.trim(), icon: draft.icon.trim() }
+      const res = await fetch(editing ? `/api/portal/kb/categories/${editing.id}` : '/api/portal/kb/categories', {
+        method: editing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(body),
       })
-
-      if (res.ok) {
-        fetchFolders()
-        setShowAddModal(false)
-        setEditingFolder(null)
-        resetForm()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setFormError(data.error || `Could not save (HTTP ${res.status})`)
+        return
       }
-    } catch (error) {
-      console.error('Failed to save folder:', error)
+      setOpen(false)
+      await load()
+    } finally {
+      setSaving(false)
     }
   }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Delete this folder? Articles inside will be moved to "Uncategorized".')) return
+  // Deleting: a category with articles needs a decision, made in a dialog.
+  const [deleting, setDeleting] = useState<Category | null>(null)
+  const [articleChoice, setArticleChoice] = useState<'move' | 'delete'>('move')
+  const [moveTo, setMoveTo] = useState('')
+  const [confirmText, setConfirmText] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deleteBusy, setDeleteBusy] = useState(false)
 
+  const startDelete = (c: Category) => {
+    setRowError(null)
+    setDeleting(c)
+    setArticleChoice('move')
+    setMoveTo('')
+    setConfirmText('')
+    setDeleteError('')
+  }
+
+  const others = deleting ? categories.filter((o) => o.id !== deleting.id) : []
+  const hasArticles = (deleting?.article_count ?? 0) > 0
+  const canDelete =
+    !!deleting &&
+    (!hasArticles ||
+      (articleChoice === 'move' && !!moveTo) ||
+      (articleChoice === 'delete' && confirmText.trim() === deleting.name))
+
+  const confirmDelete = async () => {
+    if (!deleting || !canDelete) return
+    setDeleteBusy(true)
+    setDeleteError('')
     try {
-      await fetch(`/api/kb/folders/${id}`, { method: 'DELETE' })
-      fetchFolders()
-    } catch (error) {
-      console.error('Failed to delete folder:', error)
+      const body = !hasArticles
+        ? null
+        : articleChoice === 'move'
+          ? { articles: 'move', move_to: moveTo }
+          : { articles: 'delete' }
+      const res = await fetch(`/api/portal/kb/categories/${deleting.id}`, {
+        method: 'DELETE',
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setDeleteError(data.error || `Could not delete (HTTP ${res.status})`)
+        await load()
+        return
+      }
+      setDeleting(null)
+      await load()
+    } finally {
+      setDeleteBusy(false)
     }
   }
 
-  const resetForm = () => {
-    setFormData({
-      name: '',
-      description: '',
-      visibility: 'everyone',
-      visible_to_teams: [],
-    })
-  }
-
-  const openEditModal = (folder: KBFolder) => {
-    setEditingFolder(folder)
-    setFormData({
-      name: folder.name,
-      description: folder.description || '',
-      visibility: folder.visibility,
-      visible_to_teams: folder.visible_to_teams || [],
-    })
-    setShowAddModal(true)
-  }
-
-  const getVisibilityIcon = (visibility: string) => {
-    const option = VISIBILITY_OPTIONS.find(o => o.value === visibility)
-    if (!option) return null
-    const Icon = option.icon
-    return <Icon className={`h-4 w-4 text-${option.color}-400`} />
-  }
-
-  const getVisibilityLabel = (visibility: string) => {
-    return VISIBILITY_OPTIONS.find(o => o.value === visibility)?.label || visibility
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-2 border-brand-500 border-t-transparent"></div>
-      </div>
-    )
+  const move = async (index: number, delta: -1 | 1) => {
+    const a = categories[index]
+    const b = categories[index + delta]
+    if (!a || !b) return
+    setRowError(null)
+    // Give every row a distinct position first, then swap the two.
+    const order = categories.map((c, i) => ({ id: c.id, sort_order: i + 1 }))
+    order[index].sort_order = index + delta + 1
+    order[index + delta].sort_order = index + 1
+    for (const row of order) {
+      const was = categories.find((c) => c.id === row.id)
+      if (was && was.sort_order === row.sort_order) continue
+      const res = await fetch(`/api/portal/kb/categories/${row.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sort_order: row.sort_order }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setRowError({ id: a.id, message: data.error || `Could not move (HTTP ${res.status})` })
+        break
+      }
+    }
+    await load()
   }
 
   return (
     <div className="space-y-8">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <Link
           href="/portal/settings"
           className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors"
+          aria-label="Back to Settings"
         >
           <ArrowLeftIcon className="h-5 w-5" />
         </Link>
         <div>
           <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
             <BookOpenIcon className="h-7 w-7" />
-            Knowledge Base Settings
+            Knowledge Base Categories
           </h1>
           <p className="text-slate-400 mt-1">
-            Organize your help articles and control who can see them
+            The categories articles are filed under. Who can read an article is set on the article.
           </p>
         </div>
       </div>
 
-      {/* Quick Settings */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
-        <h2 className="text-lg font-semibold text-slate-100 mb-4">Publishing Settings</h2>
-        
-        <div className="space-y-4">
-          {/* Anyone Can Publish Toggle */}
-          <div className="flex items-start justify-between p-4 bg-slate-800/50 rounded-lg">
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <h3 className="font-medium text-slate-200">Anyone can publish articles</h3>
-                <span className="px-2 py-0.5 text-xs bg-brand-500/20 text-brand-400 rounded">
-                  Recommended for small teams
-                </span>
-              </div>
-              <p className="text-sm text-slate-400 mt-1">
-                Let all team members create and publish KB articles without approval.
-                Great for teams under 10 people.
-              </p>
-            </div>
-            <button
-              onClick={() => saveSettings({ ...settings, anyone_can_publish: !settings.anyone_can_publish, require_approval: settings.anyone_can_publish })}
-              className={`relative w-12 h-6 rounded-full transition-colors ${
-                settings.anyone_can_publish ? 'bg-brand-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                  settings.anyone_can_publish ? 'left-7' : 'left-1'
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Require Approval Toggle (only show if anyone_can_publish is off) */}
-          {!settings.anyone_can_publish && (
-            <div className="flex items-start justify-between p-4 bg-slate-800/50 rounded-lg">
-              <div className="flex-1">
-                <h3 className="font-medium text-slate-200">Require approval for new articles</h3>
-                <p className="text-sm text-slate-400 mt-1">
-                  Articles must be approved by a manager before they're visible.
-                </p>
-              </div>
-              <button
-                onClick={() => saveSettings({ ...settings, require_approval: !settings.require_approval })}
-                className={`relative w-12 h-6 rounded-full transition-colors ${
-                  settings.require_approval ? 'bg-brand-500' : 'bg-slate-700'
-                }`}
-              >
-                <span
-                  className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                    settings.require_approval ? 'left-7' : 'left-1'
-                  }`}
-                />
-              </button>
-            </div>
-          )}
-
-          {/* Show Feedback Toggle */}
-          <div className="flex items-start justify-between p-4 bg-slate-800/50 rounded-lg">
-            <div className="flex-1">
-              <h3 className="font-medium text-slate-200">Show "Was this helpful?" on articles</h3>
-              <p className="text-sm text-slate-400 mt-1">
-                Let readers vote on whether articles answered their question.
-              </p>
-            </div>
-            <button
-              onClick={() => saveSettings({ ...settings, enable_feedback: !settings.enable_feedback })}
-              className={`relative w-12 h-6 rounded-full transition-colors ${
-                settings.enable_feedback ? 'bg-brand-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                  settings.enable_feedback ? 'left-7' : 'left-1'
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Folders Section */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-100">Folders</h2>
-            <p className="text-sm text-slate-400">
-              Organize articles into folders. Each folder can have different visibility.
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              resetForm()
-              setEditingFolder(null)
-              setShowAddModal(true)
-            }}
-            className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg transition-colors"
-          >
-            <PlusIcon className="h-5 w-5" />
-            New Folder
-          </button>
+      <div className="bg-slate-900 rounded-xl border border-slate-800 p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-slate-100">Categories</h2>
+          <Button leftIcon={<PlusIcon className="h-4 w-4" />} onClick={startCreate}>
+            New category
+          </Button>
         </div>
 
-        {folders.length === 0 ? (
-          <div className="p-8 text-center">
-            <FolderIcon className="h-12 w-12 text-slate-600 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-slate-300 mb-2">No folders yet</h3>
-            <p className="text-slate-500 mb-4">
-              Create folders to organize your knowledge base articles
-            </p>
+        {loading ? (
+          <p className="text-slate-400 text-sm">Loading…</p>
+        ) : loadError ? (
+          <p className="text-red-400 text-sm" role="alert">
+            Could not load categories: {loadError}
+          </p>
+        ) : categories.length === 0 ? (
+          <div className="text-center py-10">
+            <FolderIcon className="h-10 w-10 text-slate-600 mx-auto mb-3" />
+            <p className="text-slate-300">No categories yet.</p>
+            <p className="text-slate-500 text-sm mt-1">Create one to start filing articles.</p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-800">
-            {folders.map((folder) => (
-              <div
-                key={folder.id}
-                className="p-4 hover:bg-slate-800/30 transition-colors flex items-center justify-between"
-              >
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 bg-slate-800 rounded-lg flex items-center justify-center">
-                    <FolderIcon className="h-5 w-5 text-slate-400" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-medium text-slate-200">{folder.name}</h3>
-                      <span className="flex items-center gap-1 px-2 py-0.5 text-xs bg-slate-800 text-slate-400 rounded">
-                        {getVisibilityIcon(folder.visibility)}
-                        {getVisibilityLabel(folder.visibility)}
-                      </span>
-                    </div>
-                    {folder.description && (
-                      <p className="text-sm text-slate-500">{folder.description}</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4">
-                  <span className="text-sm text-slate-500">
-                    {folder.article_count} article{folder.article_count !== 1 ? 's' : ''}
-                  </span>
-                  <div className="flex items-center gap-1">
+          <ul className="divide-y divide-slate-800">
+            {categories.map((c, i) => (
+              <li key={c.id} className="py-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex flex-col">
                     <button
-                      onClick={() => openEditModal(folder)}
-                      className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors"
+                      type="button"
+                      onClick={() => move(i, -1)}
+                      disabled={i === 0}
+                      className="p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-30"
+                      aria-label={`Move ${c.name} up`}
                     >
-                      <PencilIcon className="h-4 w-4" />
+                      <ArrowUpIcon className="h-4 w-4" />
                     </button>
-                    {!folder.is_default && (
-                      <button
-                        onClick={() => handleDelete(folder.id)}
-                        className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-lg transition-colors"
-                      >
-                        <TrashIcon className="h-4 w-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => move(i, 1)}
+                      disabled={i === categories.length - 1}
+                      className="p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-30"
+                      aria-label={`Move ${c.name} down`}
+                    >
+                      <ArrowDownIcon className="h-4 w-4" />
+                    </button>
                   </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-slate-200">
+                        {c.icon ? `${c.icon} ` : ''}
+                        {c.name}
+                      </span>
+                      {c.is_system && <Badge tone="slate">Built in</Badge>}
+                    </div>
+                    {c.description && <p className="text-sm text-slate-400 truncate">{c.description}</p>}
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {c.article_count} article{c.article_count === 1 ? '' : 's'} ({c.published_count} published) ·{' '}
+                      <Link href={`/portal/kb/${c.slug}`} className="hover:text-slate-300 underline">
+                        /portal/kb/{c.slug}
+                      </Link>
+                    </p>
+                  </div>
+                  <Button variant="ghost" size="sm" leftIcon={<PencilIcon className="h-4 w-4" />} onClick={() => startEdit(c)}>
+                    Edit
+                  </Button>
+                  {!c.is_system && (
+                    <Button variant="ghost" size="sm" leftIcon={<TrashIcon className="h-4 w-4" />} onClick={() => startDelete(c)}>
+                      Delete
+                    </Button>
+                  )}
                 </div>
-              </div>
+                {rowError?.id === c.id && (
+                  <p className="text-sm text-red-400 mt-2" role="alert">
+                    {rowError.message}
+                  </p>
+                )}
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
 
-      {/* Help Box */}
-      <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 flex items-start gap-3">
-        <InformationCircleIcon className="h-5 w-5 text-blue-400 flex-shrink-0 mt-0.5" />
-        <div>
-          <h3 className="font-medium text-blue-300">Need help?</h3>
-          <p className="text-sm text-blue-300/80 mt-1">
-            Check out our <Link href="/kb/how-to-use-knowledge-base" className="underline hover:text-blue-200">guide to using the Knowledge Base</Link> for tips on writing great articles.
-          </p>
-        </div>
-      </div>
+      <p className="text-sm text-slate-500">
+        Deleting a category with articles in it asks whether to move them to another category or delete them. Built-in
+        categories hold what Aegis installs and cannot be deleted. See{' '}
+        <Link href="/portal/kb/aegis-admin-guide/aegis-kb-categories" className="underline hover:text-slate-300">
+          Managing knowledge base categories
+        </Link>
+        .
+      </p>
 
-      {/* Add/Edit Folder Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-md mx-4">
-            <div className="p-6 border-b border-slate-800">
-              <h2 className="text-xl font-semibold text-slate-100">
-                {editingFolder ? 'Edit Folder' : 'New Folder'}
-              </h2>
-            </div>
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-2">
-                  Folder Name
-                </label>
+      <Modal open={!!deleting} onClose={() => setDeleting(null)} size="md">
+        <Modal.Header>Delete “{deleting?.name}”</Modal.Header>
+        <Modal.Body>
+          {!hasArticles ? (
+            <p className="text-sm text-slate-300">This category has no articles. It will be removed.</p>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-300">
+                This category has {deleting?.article_count} article{deleting?.article_count === 1 ? '' : 's'}. What
+                should happen to {deleting?.article_count === 1 ? 'it' : 'them'}?
+              </p>
+              <label className="flex items-start gap-2 text-sm text-slate-200">
                 <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g., Getting Started"
-                  className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:ring-2 focus:ring-brand-500"
-                  required
+                  type="radio"
+                  name="article-choice"
+                  checked={articleChoice === 'move'}
+                  onChange={() => setArticleChoice('move')}
+                  disabled={others.length === 0}
+                  className="mt-1"
                 />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-2">
-                  Description (optional)
-                </label>
+                <span className="flex-1">
+                  Move them to
+                  <select
+                    value={moveTo}
+                    onChange={(e) => {
+                      setMoveTo(e.target.value)
+                      setArticleChoice('move')
+                    }}
+                    disabled={others.length === 0}
+                    aria-label="Category to move the articles to"
+                    className="ml-2 px-2 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200"
+                  >
+                    <option value="">Choose a category…</option>
+                    {others.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                  {others.length === 0 && (
+                    <span className="block text-xs text-slate-500 mt-1">There is no other category to move them to.</span>
+                  )}
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-200">
                 <input
-                  type="text"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="What kind of articles go here?"
-                  className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:ring-2 focus:ring-brand-500"
+                  type="radio"
+                  name="article-choice"
+                  checked={articleChoice === 'delete'}
+                  onChange={() => setArticleChoice('delete')}
+                  className="mt-1"
                 />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-3">
-                  Who can see articles in this folder?
-                </label>
-                <div className="space-y-2">
-                  {VISIBILITY_OPTIONS.map((option) => {
-                    const Icon = option.icon
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => setFormData({ ...formData, visibility: option.value as any })}
-                        className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-colors text-left ${
-                          formData.visibility === option.value
-                            ? `border-${option.color}-500 bg-${option.color}-500/10`
-                            : 'border-slate-700 hover:border-slate-600'
-                        }`}
-                      >
-                        <Icon className={`h-5 w-5 text-${option.color}-400`} />
-                        <div className="flex-1">
-                          <div className="font-medium text-slate-200">{option.label}</div>
-                          <div className="text-xs text-slate-500">{option.description}</div>
-                        </div>
-                        {formData.visibility === option.value && (
-                          <CheckIcon className={`h-5 w-5 text-${option.color}-400`} />
-                        )}
-                      </button>
-                    )
-                  })}
+                <span>Delete them too</span>
+              </label>
+              {articleChoice === 'delete' && (
+                <div>
+                  <label htmlFor="cat-confirm" className="block text-sm text-red-300 mb-1">
+                    The articles will no longer appear anywhere. Type the category name to confirm.
+                  </label>
+                  <input
+                    id="cat-confirm"
+                    value={confirmText}
+                    onChange={(e) => setConfirmText(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200"
+                  />
                 </div>
-              </div>
+              )}
+            </div>
+          )}
+          {deleteError && (
+            <p className="text-sm text-red-400 mt-3" role="alert">
+              {deleteError}
+            </p>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button type="button" variant="secondary" onClick={() => setDeleting(null)}>
+            Cancel
+          </Button>
+          <Button type="button" variant="danger" onClick={confirmDelete} disabled={!canDelete} isLoading={deleteBusy}>
+            Delete category
+          </Button>
+        </Modal.Footer>
+      </Modal>
 
-              <div className="flex justify-end gap-3 pt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddModal(false)
-                    setEditingFolder(null)
-                    resetForm()
-                  }}
-                  className="px-4 py-2 text-slate-400 hover:text-slate-200 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg transition-colors"
-                >
-                  {editingFolder ? 'Save Changes' : 'Create Folder'}
-                </button>
+      <Modal open={open} onClose={() => setOpen(false)} size="md">
+        <form onSubmit={save}>
+          <Modal.Header>{editing ? 'Edit category' : 'New category'}</Modal.Header>
+          <Modal.Body>
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="cat-name" className="block text-sm font-medium text-slate-300 mb-1">
+                  Name
+                </label>
+                <input
+                  id="cat-name"
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  maxLength={100}
+                  required
+                  className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200"
+                />
+                {editing && (
+                  <p className="text-xs text-slate-500 mt-1">Renaming keeps the address /portal/kb/{editing.slug}.</p>
+                )}
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              <div>
+                <label htmlFor="cat-desc" className="block text-sm font-medium text-slate-300 mb-1">
+                  Description
+                </label>
+                <textarea
+                  id="cat-desc"
+                  value={draft.description}
+                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                  maxLength={500}
+                  rows={3}
+                  className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200"
+                />
+              </div>
+              <div>
+                <label htmlFor="cat-icon" className="block text-sm font-medium text-slate-300 mb-1">
+                  Icon (optional, one emoji)
+                </label>
+                <input
+                  id="cat-icon"
+                  value={draft.icon}
+                  onChange={(e) => setDraft({ ...draft, icon: e.target.value })}
+                  maxLength={8}
+                  className="w-24 px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200"
+                />
+              </div>
+              {formError && (
+                <p className="text-sm text-red-400" role="alert">
+                  {formError}
+                </p>
+              )}
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" isLoading={saving}>
+              {editing ? 'Save' : 'Create'}
+            </Button>
+          </Modal.Footer>
+        </form>
+      </Modal>
     </div>
   )
 }
