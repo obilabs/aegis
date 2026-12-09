@@ -668,9 +668,16 @@ product) breaks if features ship without explanatory content.
 **Do NOT ship a spec whose "Do" tasks include user-facing UI
 without a corresponding KB seed article task.** The pattern is
 established: bump `CONTENT_VERSION` in `seed-articles.ts`;
-existing installs pick up the new articles via the reseed
-endpoint (`POST /api/admin/kb/reseed`). Fresh installs get them
-on `/api/setup/complete`.
+existing installs load new and changed guide articles by
+themselves at the next startup (`instrumentation.ts` →
+`lib/kb-builtin-db.ts`). Policy, procedure and training templates
+are insert-only and are added only from the Built-in articles
+section of Settings > Knowledge Base (`POST /api/admin/kb/reseed`,
+`what: templates`),
+because a new policy asks staff to acknowledge it. Fresh installs
+get everything on `/api/setup/complete`. An admin who edits a
+built-in article's title, summary or text takes it over
+(`is_system` becomes false) and no seed overwrites it again.
 
 **Article style:**
 - Concise (500-1500 words is right; 3000+ is a book)

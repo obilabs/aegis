@@ -1,66 +1,74 @@
 /**
- * POST /api/admin/kb/reseed
+ * /api/admin/kb/reseed — built-in knowledge-base articles.
  *
- * Re-runs the KB seed functions for the current organization. Because
- * every seed function uses ON CONFLICT (organization_id, slug) DO
- * NOTHING, this ONLY inserts articles / policies / procedures /
- * training that don't already exist. Existing rows are untouched.
+ * GET  → how this install compares with what this release ships
+ *        (lib/kb-builtin.ts): guide and templates, each with total, current,
+ *        missing, outdated and edited counts.
+ * POST → loads them. Body `{ "what": "guide" | "templates" | "all" }`,
+ *        default "all" (the original behaviour of this endpoint).
+ *        - guide: adds new guide articles and updates the ones nobody has
+ *          edited. Also runs by itself at startup (instrumentation.ts).
+ *        - templates: adds policies, procedures and training this install
+ *          does not have; never changes one it has.
+ *        An article an admin has edited is never overwritten: editing a
+ *        built-in article's title, summary or text takes it over.
  *
- * Use this when we ship new seed content (e.g., new articles added to
- * lib/seed-articles.ts) and want to backfill it to existing installs
- * without waiting for a fresh org setup.
- *
- * Auth: admin-only.
+ * Auth: admin-only. Every load is audited with the counts before and after.
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import { isAdminRequest } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
-import { seedSystemArticles } from '@/lib/seed-articles'
-import { seedPolicyArticles } from '@/lib/seed-policies'
-import { seedProcedureArticles } from '@/lib/seed-procedures'
-import { seedTrainingArticles } from '@/lib/seed-training'
+import { builtInStatus, loadBuiltInGuide, loadBuiltInTemplates } from '@/lib/kb-builtin-db'
 import { logAudit, getClientIp } from '@/lib/audit'
 
-export async function POST(request: NextRequest) {
+async function adminContext(request: NextRequest) {
   const ctx = await getAuthContext(request)
-  if (!ctx) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-  const { session, orgId, userId } = ctx
+  if (!ctx) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   if (!(await isAdminRequest(request))) {
-    return NextResponse.json({ error: 'Admin only' }, { status: 403 })
+    return { error: NextResponse.json({ error: 'Admin only' }, { status: 403 }) }
+  }
+  return { ctx }
+}
+
+export async function GET(request: NextRequest) {
+  const { ctx, error } = await adminContext(request)
+  if (error) return error
+  return NextResponse.json({ status: await builtInStatus(ctx.orgId) })
+}
+
+export async function POST(request: NextRequest) {
+  const { ctx, error } = await adminContext(request)
+  if (error) return error
+  const { orgId, userId } = ctx
+
+  let what = 'all'
+  try {
+    const body = await request.json()
+    if (body && typeof body.what === 'string') what = body.what
+  } catch {
+    // No body: keep the default.
+  }
+  if (!['guide', 'templates', 'all'].includes(what)) {
+    return NextResponse.json({ error: 'what must be guide, templates or all' }, { status: 400 })
   }
 
+  const before = await builtInStatus(orgId)
   const results: Record<string, string> = {}
 
-  try {
-    await seedSystemArticles(orgId)
-    results.articles = 'ok'
-  } catch (err) {
-    results.articles = err instanceof Error ? err.message : 'failed'
+  if (what === 'guide' || what === 'all') {
+    try {
+      await loadBuiltInGuide(orgId)
+      results.guide = 'ok'
+    } catch (err) {
+      results.guide = err instanceof Error ? err.message : 'failed'
+    }
+  }
+  if (what === 'templates' || what === 'all') {
+    Object.assign(results, await loadBuiltInTemplates(orgId))
   }
 
-  try {
-    await seedPolicyArticles(orgId)
-    results.policies = 'ok'
-  } catch (err) {
-    results.policies = err instanceof Error ? err.message : 'failed'
-  }
-
-  try {
-    await seedProcedureArticles(orgId)
-    results.procedures = 'ok'
-  } catch (err) {
-    results.procedures = err instanceof Error ? err.message : 'failed'
-  }
-
-  try {
-    await seedTrainingArticles(orgId)
-    results.training = 'ok'
-  } catch (err) {
-    results.training = err instanceof Error ? err.message : 'failed'
-  }
+  const after = await builtInStatus(orgId)
 
   logAudit({
     orgId,
@@ -68,10 +76,12 @@ export async function POST(request: NextRequest) {
     action: 'kb_reseed',
     actionCategory: 'settings',
     entityType: 'kb',
-    entityName: 'system_articles',
-    newValues: results,
+    entityName: 'built_in_articles',
+    oldValues: { guide: before.guide, templates: before.templates },
+    newValues: { what, results, guide: after.guide, templates: after.templates },
     actorIp: getClientIp(request.headers),
   })
 
-  return NextResponse.json({ ok: true, results })
+  const ok = Object.values(results).every((r) => r === 'ok')
+  return NextResponse.json({ ok, results, before, after }, { status: ok ? 200 : 500 })
 }

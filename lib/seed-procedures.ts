@@ -1713,6 +1713,7 @@ const INDUSTRY_PROCEDURES: ProcedureArticle[] = [
 // ============================================================================
 
 const ALL_PROCEDURES = [...UNIVERSAL_PROCEDURES, ...INDUSTRY_PROCEDURES]
+export const PROCEDURE_SLUGS: readonly string[] = ALL_PROCEDURES.map((a) => a.slug)
 
 // ============================================================================
 // Seed and upgrade functions

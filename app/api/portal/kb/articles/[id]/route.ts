@@ -288,6 +288,22 @@ export async function PUT(
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
     }
 
+    // A built-in article whose title, summary or text is changed here is
+    // taken over: it stops being built in, so a later Aegis version never
+    // overwrites the edit (lib/kb-builtin.ts). Compared with the stored
+    // values, so saving unchanged text keeps it built in.
+    const ownership: string[] = []
+    const differs = (col: string, val: unknown) => {
+      ownership.push(`${col} IS DISTINCT FROM $${p++}`)
+      values.push(val)
+    }
+    if (data.title !== undefined) differs('title', data.title.trim())
+    if (data.summary !== undefined) differs('summary', data.summary?.trim() || '')
+    if (data.content !== undefined) differs('content', data.content)
+    if (ownership.length > 0) {
+      sets.push(`is_system = CASE WHEN ${ownership.join(' OR ')} THEN false ELSE is_system END`)
+    }
+
     sets.push(`updated_at = NOW()`)
     values.push(id, orgId)
 

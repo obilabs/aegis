@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
+import { BuiltInArticles } from '@/components/kb/BuiltInArticles'
 import { allowedParents, buildTree, descendantIds, MAX_DEPTH, type TreeRow } from '@/lib/kb-categories'
 
 /**
@@ -363,6 +364,8 @@ export default function KnowledgeBaseSettingsPage() {
         </Link>
         .
       </p>
+
+      <BuiltInArticles />
 
       <Modal open={!!deleting} onClose={() => setDeleting(null)} size="md">
         <Modal.Header>Delete “{deleting?.name}”</Modal.Header>

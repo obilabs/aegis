@@ -62,7 +62,10 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // manager in Settings > Knowledge Base.
 // Bumped to 14 (2026-12-09): the guide is split into six sub-categories
 // (D-098), and the categories article describes nesting.
-const CONTENT_VERSION = 15
+// Bumped to 16 (2026-12-09): guide articles now load by themselves at startup
+// (instrumentation.ts, lib/kb-builtin.ts); the KB management and policy
+// articles describe that, the templates button, and that edits are kept.
+export const CONTENT_VERSION = 16
 
 interface SystemArticle {
   slug: string
@@ -486,8 +489,13 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><strong>Published</strong> &mdash; Live and visible according to the visibility setting.</li>
 </ol>
 
-<h3>System Articles</h3>
-<p>Aegis ships with pre-installed admin guide articles (like this one). These are marked with a lock icon and cannot be deleted, but you can unpublish them if you prefer to hide them. They are set to "internal" visibility, so only technicians and admins can see them.</p>
+<h3>Built-in Articles</h3>
+<p>Aegis ships two kinds of articles. <strong>Settings &rarr; Knowledge Base &rarr; Built-in articles</strong> shows how this install compares with the version you run.</p>
+<ul>
+<li><strong>The Aegis guide</strong> (like this article) explains the product. Most guide articles are internal, so only technicians and admins see them. When you upgrade Aegis, new guide articles are added and changed ones are updated the next time Aegis starts. You do not need to do anything.</li>
+<li><strong>Policy, procedure and training templates</strong> are starting points for your own content. A newer Aegis may ship more of them, but they are added only when you press <strong>Add new templates</strong>, because a new policy is published and asks staff to acknowledge it. New procedures arrive as drafts. Templates you already have are never changed.</li>
+</ul>
+<p><strong>Your edits are kept.</strong> Once you save a change to a built-in article's title, summary or text, it is yours. It stops being built in, and no later version of Aegis overwrites it. The Built-in articles section counts these as "edited here". Changing only an article's category, visibility or status does not take it over.</p>
 
 <h3>Tips for Good Articles</h3>
 <ul>
@@ -503,7 +511,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-ai-setup">AI Assistant Setup</a></li>
 <li><a href="/portal/kb/aegis-getting-help">Getting Help &amp; Support</a></li>
 </ul>`,
-    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, managed in Settings > Knowledge Base; who can read an article is set on the article. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (specific roles/departments/companies). Publishing Workflow: Draft then Review then Published. System Articles: pre-installed admin guides marked with a lock icon, cannot be deleted but can be unpublished. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
+    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, managed in Settings > Knowledge Base; who can read an article is set on the article. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (specific roles/departments/companies). Publishing Workflow: Draft then Review then Published. Built-in articles: Settings > Knowledge Base > Built-in articles compares this install with the version you run. The Aegis guide updates itself when Aegis starts after an upgrade. Policy, procedure and training templates are added only when an admin presses Add new templates, because a new policy is published and asks staff to acknowledge it; existing templates are never changed. Saving a change to a built-in article's title, summary or text makes it yours: no later version overwrites it, and it counts as edited here. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
   },
   {
     slug: 'aegis-onboarding',
@@ -859,7 +867,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li>Review each seeded policy and update the language to match your organization's practices</li>
 <li>For procedures (seeded as drafts), fill in organization-specific details like tool names, team structures, and schedules</li>
 <li>Publish procedures once customized</li>
-<li>System-owned articles (<code>is_system = true</code>) may receive content updates when Aegis is upgraded. If you've customized them, your changes are preserved.</li>
+<li>Templates you already have are never changed by an upgrade. Newer versions of Aegis may ship more templates; add them from <strong>Settings &rarr; Knowledge Base &rarr; Built-in articles</strong>.</li>
 </ol>
 
 <h3>Publishing Workflow</h3>
@@ -876,7 +884,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-soc2-guide">SOC 2 Compliance with Aegis</a></li>
 <li><a href="/portal/kb/aegis-framework-tags">Compliance Framework Tags</a></li>
 </ul>`,
-    contentPlain: `Policy & Procedure Management. Aegis includes a built-in policy and procedure system within the Knowledge Base. Policies are commitments (what the organization will do), Procedures are instructions (how to do it). Each policy has a paired procedure sharing the same slug pattern: policy-X pairs with procedure-X. Article types: standard, policy, procedure, training. Creating Policies: Navigate to Knowledge Base, create new article with type "Policy", add framework tags (soc2, nist-csf, itil4, hipaa, pci-dss, universal), set visibility, save as draft then publish. Aegis seeds 25 policies (published) and 25 procedures (drafts) on setup. Customize templates for your organization, then publish procedures. System-owned articles may receive content updates on Aegis upgrades. Publishing workflow: Draft, Published, Archived.`,
+    contentPlain: `Policy & Procedure Management. Aegis includes a built-in policy and procedure system within the Knowledge Base. Policies are commitments (what the organization will do), Procedures are instructions (how to do it). Each policy has a paired procedure sharing the same slug pattern: policy-X pairs with procedure-X. Article types: standard, policy, procedure, training. Creating Policies: Navigate to Knowledge Base, create new article with type "Policy", add framework tags (soc2, nist-csf, itil4, hipaa, pci-dss, universal), set visibility, save as draft then publish. Aegis seeds 25 policies (published) and 25 procedures (drafts) on setup. Customize templates for your organization, then publish procedures. Templates you already have are never changed by an upgrade; new ones are added from Settings > Knowledge Base > Built-in articles. Publishing workflow: Draft, Published, Archived.`,
   },
   {
     slug: 'aegis-acknowledgment-tracking',

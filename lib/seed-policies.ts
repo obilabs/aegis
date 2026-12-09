@@ -819,6 +819,7 @@ const INDUSTRY_POLICIES: PolicyArticle[] = [
 ]
 
 const ALL_POLICIES = [...UNIVERSAL_POLICIES, ...INDUSTRY_POLICIES]
+export const POLICY_SLUGS: readonly string[] = ALL_POLICIES.map((a) => a.slug)
 
 /**
  * Seeds policy articles for a new organization.
