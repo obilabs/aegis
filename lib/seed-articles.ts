@@ -10,7 +10,9 @@ const CATEGORY_NAME = 'Aegis Admin Guide'
 // Bumped to 12 (2026-10-19) for `contact-permanent-deletion`, added with
 // migration 100 — the article an admin answering an erasure request needs, and
 // the one their auditor will ask for.
-const CONTENT_VERSION = 12
+// Bumped to 13 (2026-12-09) for `aegis-kb-categories`, added with the category
+// manager in Settings > Knowledge Base.
+const CONTENT_VERSION = 13
 
 interface SystemArticle {
   slug: string
@@ -407,7 +409,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <p>The Knowledge Base (KB) is where your organization's procedures, guides, and solutions live. Good KB content improves self-service resolution rates, powers the AI assistant, and reduces repetitive ticket volume.</p>
 
 <h3>Categories</h3>
-<p>Organize articles into categories. Go to <strong>KB &rarr; Categories</strong> to create them. Categories can be nested (parent/child). Each category can have visibility restrictions.</p>
+<p>Organize articles into categories. Create, rename, reorder and delete them in <strong>Settings &rarr; Knowledge Base</strong> (see <a href="/portal/kb/aegis-admin-guide/aegis-kb-categories">Managing Knowledge Base Categories</a>). A category groups articles; who can read an article is set on the article itself.</p>
 
 <h3>Writing Articles</h3>
 <p>Go to <strong>KB &rarr; New Article</strong>. Each article has:</p>
@@ -451,7 +453,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-ai-setup">AI Assistant Setup</a></li>
 <li><a href="/portal/kb/aegis-getting-help">Getting Help &amp; Support</a></li>
 </ul>`,
-    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, can be nested, each can have visibility restrictions. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (specific roles/departments/companies). Publishing Workflow: Draft then Review then Published. System Articles: pre-installed admin guides marked with a lock icon, cannot be deleted but can be unpublished. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
+    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, managed in Settings > Knowledge Base; who can read an article is set on the article. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (specific roles/departments/companies). Publishing Workflow: Draft then Review then Published. System Articles: pre-installed admin guides marked with a lock icon, cannot be deleted but can be unpublished. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
   },
   {
     slug: 'aegis-onboarding',
@@ -1545,6 +1547,32 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Automatic purges</h3>
 <p>If you have set a retention policy to <em>auto purge</em>, the same rules apply on a schedule, with the same audit entry written in the same transaction. The actor is recorded as the system rather than a person, because no human asked for that particular deletion &mdash; the policy did.</p>`,
     contentPlain: `What permanent deletion of a contact actually removes. Deleting a contact happens in two stages. A soft delete marks the person deleted and hides them from active lists; everything is still there and it can be undone. A permanent delete (a purge) destroys the contact record and cannot be undone. Only a soft-deleted contact can be purged, and only an admin can do it. The three things a purge can do with a linked record: Removed with the person - rows that mean nothing without them: group and team memberships, tags, credential links, file attachments, email preferences, service ownerships, KB permissions. A membership of nobody is not history, it is residue, and residue is what an erasure request asks you to remove. Kept, with the person removed from it - records of things that happened and outlive whoever was involved: tickets and their history, assets and assignments, projects, AI chat transcripts, access requests, asset requests, offboarding requests. The record stays and its link to the person is cleared. Refused - a contact under legal hold cannot be purged at all, by an admin or by the retention schedule. That is the deliberate switch for "this person's records must be kept": litigation hold, regulatory retention, open investigation. Nothing else refuses a purge. "Kept, with the person removed" is not a blank field: on access requests, asset requests and offboarding requests the record also carries the date its link was erased, so a blank requester is never ambiguous - either it was always blank, or it says when that person was erased from it. What survives is the decision, not the person: what was requested, who approved it, when it was fulfilled, and for an offboarding the termination dates and the equipment retrieved. Destroying the approval chain for a laptop because the person who asked has left would remove the asset's provenance, which nobody asked you to erase. Where the record of the deletion lives: every purge appends a contact_purged entry to the audit log inside the same transaction as the deletion, so the two cannot disagree - if the entry cannot be written the deletion does not happen and you get an error saying nothing was deleted. The entry names the admin who asked, their IP, the contact, and counts of what went with them: linked rows destroyed, and records kept with the person removed. The audit log is append-only and hash-chained. The audit entry necessarily retains the purged contact's name and email, because a deletion record that cannot say who was deleted is not a deletion record; it is governed by your audit retention policy, not by the purge. If a purge fails nothing is partially deleted: the whole operation is one transaction, so a bulk purge of fifty contacts removes and records all fifty or none. Automatic purges: a retention policy set to auto purge applies the same rules on a schedule with the same audit entry in the same transaction, with the actor recorded as the system rather than a person, because no human asked for that deletion - the policy did.`,
+  },
+  {
+    slug: 'aegis-kb-categories',
+    title: 'Managing Knowledge Base Categories',
+    summary: 'Create, rename, order and remove the categories knowledge base articles are filed under.',
+    content: `<h2>Managing Knowledge Base Categories</h2>
+<p>Categories are how articles are grouped on the knowledge base home page. Manage them in <strong>Settings &gt; Knowledge Base</strong>. You need the Settings permission, the same one that lets you edit any article.</p>
+
+<h3>What a category controls, and what it does not</h3>
+<p>A category is a heading and a place on the page. It does <strong>not</strong> decide who can read an article. Each article has its own visibility (public, signed-in people, staff only, or chosen audiences), so a staff-only runbook stays staff-only whichever category it is in. This keeps one rule for access instead of two that can disagree.</p>
+
+<h3>Creating and editing</h3>
+<ul>
+<li><strong>New category</strong> asks for a name, an optional description and an optional emoji. Names must be unique.</li>
+<li>The category's address (for example <code>/portal/kb/onboarding</code>) is made from the name when it is created and <strong>never changes</strong>, even if you rename it. Links people have saved keep working.</li>
+<li>Use the arrows to change the order categories appear in.</li>
+</ul>
+
+<h3>Deleting</h3>
+<ul>
+<li>Deleting a category that has articles asks what should happen to them: <strong>move</strong> them all to another category, or <strong>delete</strong> them too (you type the category name to confirm). Aegis never decides for you, so articles do not quietly disappear or land somewhere unexpected. Each moved or deleted article is recorded in the audit log.</li>
+<li>Built-in categories, such as <strong>Aegis Admin Guide</strong> and <strong>Policies &amp; Procedures</strong>, hold what Aegis installs and cannot be deleted.</li>
+</ul>
+
+<p>Every create, change and delete is recorded in the audit log with who made it.</p>`,
+    contentPlain: `Managing Knowledge Base Categories. Categories group articles on the knowledge base home page. Manage them in Settings > Knowledge Base; you need the Settings permission. A category does not decide who can read an article: each article has its own visibility. New category asks for a name, description and emoji; names are unique. The address is made from the name when created and never changes on rename. Use the arrows to reorder. Deleting a category with articles asks whether to move them to another category or delete them too. Built-in categories cannot be deleted. Every change is recorded in the audit log.`,
   },
 ]
 

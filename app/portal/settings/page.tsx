@@ -119,7 +119,7 @@ const settingsSections: SettingsSection[] = [
       },
       {
         name: 'Knowledge Base',
-        description: 'Folders, publishing settings, and permissions',
+        description: 'Categories articles are filed under',
         href: '/portal/settings/knowledge-base',
         icon: <BookOpenIcon className="h-6 w-6" />,
       },
