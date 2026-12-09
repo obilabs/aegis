@@ -52,6 +52,7 @@ const ALLOWED: Record<string, Reason> = {
   'files/public/[...key] GET': 'public images embedded in public KB articles (public/ prefix only)',
   'health GET': 'container healthcheck',
   'kb/public GET': 'public knowledge base',
+  'kb/images/[id] GET': 'knowledge base images; served only to a viewer who may read an article that shows the image (kb-visibility)',
   'kb/public/article/[slug]/feedback POST': 'anonymous "was this helpful" on public articles; rate limited',
   'kb/public/search GET': 'public knowledge base search',
   'openapi GET': 'API description, no data',

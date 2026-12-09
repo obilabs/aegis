@@ -1,0 +1,61 @@
+/**
+ * Serves a knowledge-base image (kb_images) to someone who may read at least
+ * one article that shows it. Images in public articles therefore work on the
+ * public site; images in internal articles stay internal.
+ */
+import { NextRequest, NextResponse } from 'next/server'
+import { auth } from '@/lib/auth'
+import { pool } from '@/lib/db'
+import { getOrgId, getUserId } from '@/lib/org'
+import { downloadFile } from '@/lib/storage'
+import { kbVisibilityPredicate, resolveKbViewer } from '@/lib/kb-visibility'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 })
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  if (!UUID.test(id)) return notFound()
+  const orgId = await getOrgId()
+
+  const image = await pool.query(
+    `SELECT storage_key, content_type FROM kb_images WHERE id = $1 AND organization_id = $2 AND storage_key NOT LIKE 'pending:%'`,
+    [id, orgId],
+  )
+  if (!image.rowCount) return notFound()
+
+  let userId: string | null = null
+  let contactId: string | null = null
+  const session = await auth.api.getSession({ headers: request.headers }).catch(() => null)
+  if (session) {
+    userId = await getUserId(session.user.email).catch(() => null)
+    if (userId) {
+      const r = await pool.query('SELECT contact_id FROM users WHERE id = $1', [userId])
+      contactId = r.rows[0]?.contact_id ?? null
+    }
+  }
+  const viewer = await resolveKbViewer(userId, contactId)
+  const visibility = kbVisibilityPredicate(viewer, { alias: 'a', startIndex: 3 })
+  const allowed = await pool.query(
+    `SELECT 1 FROM kb_articles a
+      WHERE a.organization_id = $1 AND a.is_deleted = false
+        AND strpos(a.content, $2) > 0 AND ${visibility.sql}
+      LIMIT 1`,
+    [orgId, `/api/kb/images/${id}`, ...visibility.params],
+  )
+  if (!allowed.rowCount) return notFound()
+
+  try {
+    const { body, contentLength } = await downloadFile(image.rows[0].storage_key)
+    return new NextResponse(body as ReadableStream, {
+      headers: {
+        'Content-Type': image.rows[0].content_type,
+        'Content-Length': String(contentLength),
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
+  } catch {
+    return notFound()
+  }
+}
