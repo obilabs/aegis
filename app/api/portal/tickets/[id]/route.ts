@@ -235,6 +235,8 @@ export async function GET(
     // Get requester's recent tickets (if contact exists)
     let recentTickets: any[] = []
     if (row.contact_id) {
+      // Only tickets the viewer may open (same rule as the ticket itself).
+      const recentAccess = await getTicketAccessFilter(ctx.userId, ctx.orgId, 't', 3)
       const recentResult = await pool.query(`
         SELECT 
           t.id,
@@ -248,9 +250,11 @@ export async function GET(
         FROM tickets t
         LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
         WHERE t.contact_id = $1
+          AND t.organization_id = $2
+          ${recentAccess.clause}
         ORDER BY t.created_at DESC
         LIMIT 5
-      `, [row.contact_id])
+      `, [row.contact_id, ctx.orgId, ...recentAccess.params])
       recentTickets = recentResult.rows
     }
 
@@ -333,6 +337,8 @@ export async function GET(
     let similarTickets: any[] = []
     if (row.subject) {
       try {
+        // Only tickets the viewer may open (same rule as the ticket itself).
+        const similarAccess = await getTicketAccessFilter(ctx.userId, ctx.orgId, 't', 4)
         const similarResult = await pool.query(`
           SELECT
             t.id,
@@ -355,13 +361,14 @@ export async function GET(
           LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
           WHERE t.organization_id = $2
             AND t.id != $3
+            ${similarAccess.clause}
             AND (
               to_tsvector('english', COALESCE(t.subject, '') || ' ' || COALESCE(t.description, ''))
               @@ plainto_tsquery('english', $1)
             )
           ORDER BY relevance DESC
           LIMIT 5
-        `, [row.subject, row.organization_id, id])
+        `, [row.subject, row.organization_id, id, ...similarAccess.params])
         similarTickets = similarResult.rows
       } catch {
         // Full-text search may fail on very short subjects; skip silently
@@ -373,36 +380,16 @@ export async function GET(
     if (row.subject) {
       try {
         const searchText = row.subject
-        const articlesResult = await pool.query(`
-          SELECT
-            a.id,
-            a.title,
-            a.slug,
-            a.summary,
-            COALESCE(c.slug, 'general') as category_slug,
-            CASE
-              WHEN (a.helpful_count + a.not_helpful_count) > 0
-              THEN ROUND(a.helpful_count::DECIMAL * 100 / (a.helpful_count + a.not_helpful_count), 1)
-              ELSE NULL
-            END as helpful_ratio
-          FROM kb_articles a
-          LEFT JOIN kb_categories c ON a.category_id = c.id
-          WHERE a.organization_id = $1
-            AND a.status = 'published'
-            AND a.visibility IN ('public', 'internal')
-            AND (a.expires_at IS NULL OR a.expires_at > NOW())
-            AND (
-              to_tsvector('english', COALESCE(a.title, '') || ' ' || COALESCE(a.content_plain, '') || ' ' || COALESCE(a.summary, ''))
-              @@ plainto_tsquery('english', $2)
-              OR a.title ILIKE '%' || $2 || '%'
-            )
-          ORDER BY
-            ts_rank(
-              to_tsvector('english', COALESCE(a.title, '') || ' ' || COALESCE(a.content_plain, '') || ' ' || COALESCE(a.summary, '')),
-              plainto_tsquery('english', $2)
-            ) DESC
-          LIMIT 3
-        `, [row.organization_id, searchText])
+        // The viewer's own knowledge base access: the same function search and
+        // the AI assistant use, so a requester never sees staff-only titles.
+        const viewerContact = await pool.query('SELECT contact_id FROM users WHERE id = $1', [ctx.userId])
+        const articlesResult = await pool.query(
+          `SELECT id, title, slug, summary,
+                  COALESCE(category_slug, 'general') AS category_slug,
+                  ROUND(helpful_ratio, 1) AS helpful_ratio
+             FROM search_kb_articles_for_user($1, $2, $3, $4, NULL, 3)`,
+          [ctx.orgId, searchText, ctx.userId, viewerContact.rows[0]?.contact_id ?? null]
+        )
         suggestedArticles = articlesResult.rows
       } catch {
         // Skip silently if search fails
