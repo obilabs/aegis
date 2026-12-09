@@ -116,7 +116,7 @@ export default function KnowledgeBaseSettingsPage() {
     setRowError(null)
     setDeleting(c)
     setArticleChoice('move')
-    setMoveTo(categories.find((o) => o.id !== c.id)?.id || '')
+    setMoveTo('')
     setConfirmText('')
     setDeleteError('')
   }
@@ -286,8 +286,8 @@ export default function KnowledgeBaseSettingsPage() {
       </div>
 
       <p className="text-sm text-slate-500">
-        Deleting a category with articles in it asks whether to move them to another category or delete them. The
-        built-in category holds the documentation Aegis installs and cannot be deleted. See{' '}
+        Deleting a category with articles in it asks whether to move them to another category or delete them. Built-in
+        categories hold what Aegis installs and cannot be deleted. See{' '}
         <Link href="/portal/kb/aegis-admin-guide/aegis-kb-categories" className="underline hover:text-slate-300">
           Managing knowledge base categories
         </Link>
@@ -326,6 +326,7 @@ export default function KnowledgeBaseSettingsPage() {
                     aria-label="Category to move the articles to"
                     className="ml-2 px-2 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200"
                   >
+                    <option value="">Choose a category…</option>
                     {others.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.name}

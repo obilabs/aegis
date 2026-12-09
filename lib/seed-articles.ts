@@ -1568,11 +1568,11 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Deleting</h3>
 <ul>
 <li>Deleting a category that has articles asks what should happen to them: <strong>move</strong> them all to another category, or <strong>delete</strong> them too (you type the category name to confirm). Aegis never decides for you, so articles do not quietly disappear or land somewhere unexpected. Each moved or deleted article is recorded in the audit log.</li>
-<li>The built-in <strong>Aegis Admin Guide</strong> category holds the documentation Aegis installs and cannot be deleted.</li>
+<li>Built-in categories, such as <strong>Aegis Admin Guide</strong> and <strong>Policies &amp; Procedures</strong>, hold what Aegis installs and cannot be deleted.</li>
 </ul>
 
 <p>Every create, change and delete is recorded in the audit log with who made it.</p>`,
-    contentPlain: `Managing Knowledge Base Categories. Categories group articles on the knowledge base home page. Manage them in Settings > Knowledge Base; you need the Settings permission. A category does not decide who can read an article: each article has its own visibility. New category asks for a name, description and emoji; names are unique. The address is made from the name when created and never changes on rename. Use the arrows to reorder. Deleting a category with articles asks whether to move them to another category or delete them too. The built-in Aegis Admin Guide category cannot be deleted. Every change is recorded in the audit log.`,
+    contentPlain: `Managing Knowledge Base Categories. Categories group articles on the knowledge base home page. Manage them in Settings > Knowledge Base; you need the Settings permission. A category does not decide who can read an article: each article has its own visibility. New category asks for a name, description and emoji; names are unique. The address is made from the name when created and never changes on rename. Use the arrows to reorder. Deleting a category with articles asks whether to move them to another category or delete them too. Built-in categories cannot be deleted. Every change is recorded in the audit log.`,
   },
 ]
 

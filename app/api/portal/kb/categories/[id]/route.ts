@@ -139,7 +139,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     if (refusal) {
       await client.query('ROLLBACK')
       const messages: Record<typeof refusal, string> = {
-        system: 'The built-in category cannot be deleted.',
+        system: 'A built-in category cannot be deleted.',
         has_children: 'This category has sub-categories. Move or delete them first.',
         needs_choice: `This category has ${articles.rows.length} article(s). Choose whether to move them to another category or delete them.`,
         bad_target: 'Choose a different category to move the articles to.',
