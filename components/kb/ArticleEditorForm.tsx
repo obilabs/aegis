@@ -21,6 +21,7 @@ export interface ArticleInitial {
   slug: string
   summary: string | null
   content: string
+  content_format: 'html' | 'markdown' | string
   category_id: string | null
   visibility: string
   status: 'draft' | 'published' | 'review'
@@ -71,6 +72,11 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
   const [slug, setSlug] = useState(initial?.slug || '')
   const [summary, setSummary] = useState(initial?.summary || searchParams.get('summary') || '')
   const [content, setContent] = useState(initial?.content || searchParams.get('content') || '')
+  // New articles are written in Markdown. An existing article keeps the format
+  // it was stored in (seeded and imported articles are often HTML).
+  const [contentFormat, setContentFormat] = useState<'html' | 'markdown'>(
+    initial ? (initial.content_format === 'markdown' ? 'markdown' : 'html') : 'markdown',
+  )
   const [categoryId, setCategoryId] = useState(initial?.category_id || '')
   const [visibility, setVisibility] = useState(initial?.visibility || 'internal')
   const [tags, setTags] = useState(
@@ -196,6 +202,7 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
       slug,
       summary: summary.trim(),
       content,
+      content_format: contentFormat,
       category_id: categoryId || null,
       visibility,
       status,
@@ -383,10 +390,26 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
           rows={20}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder="Write your article content here (Markdown supported)..."
+          placeholder={contentFormat === 'markdown' ? 'Write your article in Markdown…' : 'Write your article in HTML…'}
           className="w-full px-4 py-3 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 resize-y font-mono"
         />
-        <p className="text-xs text-slate-500 mt-2">Supports Markdown formatting</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <label htmlFor="content_format">Format</label>
+          <select
+            id="content_format"
+            value={contentFormat}
+            onChange={(e) => setContentFormat(e.target.value === 'html' ? 'html' : 'markdown')}
+            className="px-2 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200"
+          >
+            <option value="markdown">Markdown</option>
+            <option value="html">HTML</option>
+          </select>
+          <span>
+            {contentFormat === 'markdown'
+              ? 'Headings with #, lists with -, links with [text](https://…).'
+              : 'Stored and shown as HTML.'}
+          </span>
+        </div>
       </div>
 
       {/* Article Type */}
