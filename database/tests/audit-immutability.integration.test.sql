@@ -332,4 +332,50 @@ BEGIN
   RAISE NOTICE 'T11 passed (all 22 payload v1 fields change the hash)';
 END $$;
 
+-- =========================================================================
+-- T12: values containing double quotes and backslashes are logged, hash, and
+--      verify (migration 102). JSON text escapes both, and the payload used
+--      to be cast with ::bytea, which reads backslashes as escapes and
+--      refused the insert. Also proves the fix changes no existing hash: for
+--      a payload without a backslash the old cast and UTF-8 give the same bytes.
+-- =========================================================================
+DO $$
+DECLARE
+  v_org_id    uuid;
+  v_start_seq bigint;
+  v_id        uuid;
+  v_hash      varchar(64);
+  v_ok        boolean;
+  v_reason    text;
+  v_checked   bigint;
+  v_row       audit_log;
+BEGIN
+  INSERT INTO organizations (name) VALUES ('F205 audit quoting test org')
+    RETURNING id INTO v_org_id;
+  v_start_seq := COALESCE((SELECT MAX(chain_seq) FROM audit_log), 0) + 1;
+
+  INSERT INTO audit_log (organization_id, actor_type, action, action_category, entity_type,
+                         entity_name, old_values, new_values)
+    VALUES (v_org_id, 'user', 'test.quotes', 'update', 'kb_category',
+            'C:\Shares\"Runbooks"',
+            jsonb_build_object('parent', 'Network'),
+            jsonb_build_object('reason', 'parent "Network" deleted', 'path', 'a\b'))
+    RETURNING id, record_hash INTO v_id, v_hash;
+  ASSERT v_id IS NOT NULL, 'T12: a row with quotes and backslashes was not inserted';
+  ASSERT length(v_hash) = 64, 'T12: record_hash was not computed';
+
+  INSERT INTO audit_log (organization_id, actor_type, action, action_category, entity_type, entity_name)
+    VALUES (v_org_id, 'user', 'test.plain', 'create', 'ticket', 'Plain name')
+    RETURNING * INTO v_row;
+  ASSERT v_row.record_hash = encode(sha256(audit_log_canonical_payload_v1(v_row)::bytea), 'hex'),
+    'T12: a payload without backslashes must hash exactly as before the fix';
+
+  SELECT ok, checked_rows, first_break_reason INTO v_ok, v_checked, v_reason
+    FROM verify_audit_log_chain(v_start_seq);
+  ASSERT v_ok, format('T12: verifier reported a break: %s', v_reason);
+  ASSERT v_checked = 2, format('T12: expected 2 rows checked, got %s', v_checked);
+
+  RAISE NOTICE 'T12 passed (quotes and backslashes are logged and verify; plain hashes unchanged)';
+END $$;
+
 ROLLBACK;
