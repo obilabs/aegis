@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeftIcon,
@@ -15,13 +15,16 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
+import { allowedParents, buildTree, descendantIds, MAX_DEPTH, type TreeRow } from '@/lib/kb-categories'
 
 /**
- * Settings > Knowledge Base: the categories articles are filed under.
+ * Settings > Knowledge Base: the categories articles are filed under, nested
+ * up to three levels (D-098).
  *
  * Who can read an article is set on the article itself (its visibility), not
- * on the category, so this page only names, describes, orders and removes
- * categories. A category's address does not change when it is renamed.
+ * on the category, so this page names, describes, orders, nests and removes
+ * categories. A category's address does not change when it is renamed or
+ * moved.
  */
 
 interface Category {
@@ -32,23 +35,29 @@ interface Category {
   icon: string | null
   is_system: boolean | null
   sort_order: number
+  parent_id: string | null
   article_count: number
   published_count: number
 }
 
-type Draft = { name: string; description: string; icon: string }
-const EMPTY: Draft = { name: '', description: '', icon: '' }
+type Row = TreeRow<Category>
+type Draft = { name: string; description: string; icon: string; parent_id: string }
+const EMPTY: Draft = { name: '', description: '', icon: '', parent_id: '' }
+
+const pathLabel = (r: Row) => r.path.join(' › ')
 
 export default function KnowledgeBaseSettingsPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [editing, setEditing] = useState<Category | null>(null)
+  const [editing, setEditing] = useState<Row | null>(null)
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Draft>(EMPTY)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
+
+  const tree = useMemo(() => buildTree(categories), [categories])
 
   const load = useCallback(async () => {
     setLoadError('')
@@ -67,26 +76,36 @@ export default function KnowledgeBaseSettingsPage() {
     load()
   }, [load])
 
-  const startCreate = () => {
+  // Creating under a category fills in where it goes (D-099: default from context).
+  const startCreate = (parent: Row | null) => {
     setEditing(null)
-    setDraft(EMPTY)
+    setDraft({ ...EMPTY, parent_id: parent?.id ?? '' })
     setFormError('')
     setOpen(true)
   }
 
-  const startEdit = (c: Category) => {
+  const startEdit = (c: Row) => {
     setEditing(c)
-    setDraft({ name: c.name, description: c.description || '', icon: c.icon || '' })
+    setDraft({ name: c.name, description: c.description || '', icon: c.icon || '', parent_id: c.parent_id ?? '' })
     setFormError('')
     setOpen(true)
   }
+
+  const parentOptions = useMemo(() => allowedParents(tree, editing), [tree, editing])
+  const draftParent = tree.find((t) => t.id === draft.parent_id) ?? null
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
     setFormError('')
     try {
-      const body = { name: draft.name.trim(), description: draft.description.trim(), icon: draft.icon.trim() }
+      const body: Record<string, unknown> = {
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        icon: draft.icon.trim(),
+      }
+      const newParent = draft.parent_id || null
+      if (!editing || newParent !== editing.parent_id) body.parent_id = newParent
       const res = await fetch(editing ? `/api/portal/kb/categories/${editing.id}` : '/api/portal/kb/categories', {
         method: editing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -104,45 +123,69 @@ export default function KnowledgeBaseSettingsPage() {
     }
   }
 
-  // Deleting: a category with articles needs a decision, made in a dialog.
-  const [deleting, setDeleting] = useState<Category | null>(null)
-  const [articleChoice, setArticleChoice] = useState<'move' | 'delete'>('move')
+  // Deleting: what is inside needs a decision, made in a dialog, with nothing pre-selected.
+  const [deleting, setDeleting] = useState<Row | null>(null)
+  const [articleChoice, setArticleChoice] = useState<'move' | 'delete' | ''>('')
   const [moveTo, setMoveTo] = useState('')
+  const [childChoice, setChildChoice] = useState<'move_up' | 'move' | ''>('')
+  const [childrenTo, setChildrenTo] = useState('')
   const [confirmText, setConfirmText] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [deleteBusy, setDeleteBusy] = useState(false)
 
-  const startDelete = (c: Category) => {
+  const startDelete = (c: Row) => {
     setRowError(null)
     setDeleting(c)
-    setArticleChoice('move')
+    setArticleChoice('')
     setMoveTo('')
+    setChildChoice('')
+    setChildrenTo('')
     setConfirmText('')
     setDeleteError('')
   }
 
-  const others = deleting ? categories.filter((o) => o.id !== deleting.id) : []
+  const children = deleting ? tree.filter((t) => t.parent_id === deleting.id) : []
+  const below = deleting ? descendantIds(tree, deleting.id) : new Set<string>()
+  // Articles may go anywhere that survives: not the category being deleted.
+  const articleTargets = deleting ? tree.filter((t) => t.id !== deleting.id) : []
+  // Sub-categories may go under anything outside the deleted branch that keeps the tree within three levels.
+  const childTargets = deleting
+    ? tree.filter(
+        (t) =>
+          t.id !== deleting.id &&
+          !below.has(t.id) &&
+          children.every((c) => t.depth + 1 + c.height <= MAX_DEPTH),
+      )
+    : []
   const hasArticles = (deleting?.article_count ?? 0) > 0
-  const canDelete =
-    !!deleting &&
-    (!hasArticles ||
-      (articleChoice === 'move' && !!moveTo) ||
-      (articleChoice === 'delete' && confirmText.trim() === deleting.name))
+  const hasChildren = children.length > 0
+  const parentOfDeleting = deleting?.parent_id ? tree.find((t) => t.id === deleting.parent_id) : null
+  const articlesReady =
+    !hasArticles ||
+    (articleChoice === 'move' && !!moveTo) ||
+    (articleChoice === 'delete' && confirmText.trim() === deleting?.name)
+  const childrenReady = !hasChildren || childChoice === 'move_up' || (childChoice === 'move' && !!childrenTo)
+  const canDelete = !!deleting && articlesReady && childrenReady
 
   const confirmDelete = async () => {
     if (!deleting || !canDelete) return
     setDeleteBusy(true)
     setDeleteError('')
     try {
-      const body = !hasArticles
-        ? null
-        : articleChoice === 'move'
-          ? { articles: 'move', move_to: moveTo }
-          : { articles: 'delete' }
+      const body: Record<string, string> = {}
+      if (hasArticles) {
+        body.articles = articleChoice
+        if (articleChoice === 'move') body.move_to = moveTo
+      }
+      if (hasChildren) {
+        body.children = childChoice
+        if (childChoice === 'move') body.children_to = childrenTo
+      }
+      const send = Object.keys(body).length > 0
       const res = await fetch(`/api/portal/kb/categories/${deleting.id}`, {
         method: 'DELETE',
-        headers: body ? { 'Content-Type': 'application/json' } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
+        headers: send ? { 'Content-Type': 'application/json' } : undefined,
+        body: send ? JSON.stringify(body) : undefined,
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -157,30 +200,37 @@ export default function KnowledgeBaseSettingsPage() {
     }
   }
 
-  const move = async (index: number, delta: -1 | 1) => {
-    const a = categories[index]
-    const b = categories[index + delta]
-    if (!a || !b) return
+  // Reorder within the same parent only.
+  const move = async (row: Row, delta: -1 | 1) => {
+    const siblings = tree.filter((t) => t.parent_id === row.parent_id)
+    const index = siblings.findIndex((s) => s.id === row.id)
+    const other = siblings[index + delta]
+    if (!other) return
     setRowError(null)
-    // Give every row a distinct position first, then swap the two.
-    const order = categories.map((c, i) => ({ id: c.id, sort_order: i + 1 }))
+    const order = siblings.map((s, i) => ({ id: s.id, sort_order: i + 1 }))
     order[index].sort_order = index + delta + 1
     order[index + delta].sort_order = index + 1
-    for (const row of order) {
-      const was = categories.find((c) => c.id === row.id)
-      if (was && was.sort_order === row.sort_order) continue
-      const res = await fetch(`/api/portal/kb/categories/${row.id}`, {
+    for (const o of order) {
+      const was = siblings.find((s) => s.id === o.id)
+      if (was && was.sort_order === o.sort_order) continue
+      const res = await fetch(`/api/portal/kb/categories/${o.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sort_order: row.sort_order }),
+        body: JSON.stringify({ sort_order: o.sort_order }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        setRowError({ id: a.id, message: data.error || `Could not move (HTTP ${res.status})` })
+        setRowError({ id: row.id, message: data.error || `Could not move (HTTP ${res.status})` })
         break
       }
     }
     await load()
+  }
+
+  const siblingInfo = (row: Row) => {
+    const siblings = tree.filter((t) => t.parent_id === row.parent_id)
+    const i = siblings.findIndex((s) => s.id === row.id)
+    return { first: i === 0, last: i === siblings.length - 1 }
   }
 
   return (
@@ -199,7 +249,8 @@ export default function KnowledgeBaseSettingsPage() {
             Knowledge Base Categories
           </h1>
           <p className="text-slate-400 mt-1">
-            The categories articles are filed under. Who can read an article is set on the article.
+            The categories articles are filed under, up to three levels deep. Who can read an article is set on the
+            article.
           </p>
         </div>
       </div>
@@ -207,7 +258,7 @@ export default function KnowledgeBaseSettingsPage() {
       <div className="bg-slate-900 rounded-xl border border-slate-800 p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-slate-100">Categories</h2>
-          <Button leftIcon={<PlusIcon className="h-4 w-4" />} onClick={startCreate}>
+          <Button leftIcon={<PlusIcon className="h-4 w-4" />} onClick={() => startCreate(null)}>
             New category
           </Button>
         </div>
@@ -218,7 +269,7 @@ export default function KnowledgeBaseSettingsPage() {
           <p className="text-red-400 text-sm" role="alert">
             Could not load categories: {loadError}
           </p>
-        ) : categories.length === 0 ? (
+        ) : tree.length === 0 ? (
           <div className="text-center py-10">
             <FolderIcon className="h-10 w-10 text-slate-600 mx-auto mb-3" />
             <p className="text-slate-300">No categories yet.</p>
@@ -226,69 +277,88 @@ export default function KnowledgeBaseSettingsPage() {
           </div>
         ) : (
           <ul className="divide-y divide-slate-800">
-            {categories.map((c, i) => (
-              <li key={c.id} className="py-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex flex-col">
-                    <button
-                      type="button"
-                      onClick={() => move(i, -1)}
-                      disabled={i === 0}
-                      className="p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-30"
-                      aria-label={`Move ${c.name} up`}
-                    >
-                      <ArrowUpIcon className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => move(i, 1)}
-                      disabled={i === categories.length - 1}
-                      className="p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-30"
-                      aria-label={`Move ${c.name} down`}
-                    >
-                      <ArrowDownIcon className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-slate-200">
-                        {c.icon ? `${c.icon} ` : ''}
-                        {c.name}
-                      </span>
-                      {c.is_system && <Badge tone="slate">Built in</Badge>}
+            {tree.map((c) => {
+              const { first, last } = siblingInfo(c)
+              return (
+                <li key={c.id} className="py-3" style={{ paddingLeft: `${(c.depth - 1) * 1.75}rem` }}>
+                  <div className="flex items-center gap-3">
+                    <div className="flex flex-col">
+                      <button
+                        type="button"
+                        onClick={() => move(c, -1)}
+                        disabled={first}
+                        className="p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-30"
+                        aria-label={`Move ${c.name} up`}
+                      >
+                        <ArrowUpIcon className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => move(c, 1)}
+                        disabled={last}
+                        className="p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-30"
+                        aria-label={`Move ${c.name} down`}
+                      >
+                        <ArrowDownIcon className="h-4 w-4" />
+                      </button>
                     </div>
-                    {c.description && <p className="text-sm text-slate-400 truncate">{c.description}</p>}
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {c.article_count} article{c.article_count === 1 ? '' : 's'} ({c.published_count} published) ·{' '}
-                      <Link href={`/portal/kb/${c.slug}`} className="hover:text-slate-300 underline">
-                        /portal/kb/{c.slug}
-                      </Link>
-                    </p>
-                  </div>
-                  <Button variant="ghost" size="sm" leftIcon={<PencilIcon className="h-4 w-4" />} onClick={() => startEdit(c)}>
-                    Edit
-                  </Button>
-                  {!c.is_system && (
-                    <Button variant="ghost" size="sm" leftIcon={<TrashIcon className="h-4 w-4" />} onClick={() => startDelete(c)}>
-                      Delete
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-medium text-slate-200">
+                          {c.icon ? `${c.icon} ` : ''}
+                          {c.name}
+                        </span>
+                        {c.is_system && <Badge tone="slate">Built in</Badge>}
+                      </div>
+                      {c.description && <p className="text-sm text-slate-400 truncate">{c.description}</p>}
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {c.article_count} article{c.article_count === 1 ? '' : 's'} ({c.published_count} published) ·{' '}
+                        <Link href={`/portal/kb/${c.slug}`} className="hover:text-slate-300 underline">
+                          /portal/kb/{c.slug}
+                        </Link>
+                      </p>
+                    </div>
+                    {c.depth < MAX_DEPTH && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<PlusIcon className="h-4 w-4" />}
+                        onClick={() => startCreate(c)}
+                        aria-label={`Add a sub-category under ${c.name}`}
+                      >
+                        Sub-category
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" leftIcon={<PencilIcon className="h-4 w-4" />} onClick={() => startEdit(c)}>
+                      Edit
                     </Button>
+                    {!c.is_system && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<TrashIcon className="h-4 w-4" />}
+                        onClick={() => startDelete(c)}
+                      >
+                        Delete
+                      </Button>
+                    )}
+                  </div>
+                  {rowError?.id === c.id && (
+                    <p className="text-sm text-red-400 mt-2" role="alert">
+                      {rowError.message}
+                    </p>
                   )}
-                </div>
-                {rowError?.id === c.id && (
-                  <p className="text-sm text-red-400 mt-2" role="alert">
-                    {rowError.message}
-                  </p>
-                )}
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         )}
       </div>
 
       <p className="text-sm text-slate-500">
-        Deleting a category with articles in it asks whether to move them to another category or delete them. Built-in
-        categories hold what Aegis installs and cannot be deleted. See{' '}
-        <Link href="/portal/kb/aegis-admin-guide/aegis-kb-categories" className="underline hover:text-slate-300">
+        Deleting a category asks what happens to its articles (move or delete) and to its sub-categories (move up a
+        level or under another category). Built-in categories hold what Aegis installs and cannot be deleted. See{' '}
+        <Link href="/portal/kb/aegis-guide-kb-ai/aegis-kb-categories" className="underline hover:text-slate-300">
           Managing knowledge base categories
         </Link>
         .
@@ -297,21 +367,74 @@ export default function KnowledgeBaseSettingsPage() {
       <Modal open={!!deleting} onClose={() => setDeleting(null)} size="md">
         <Modal.Header>Delete “{deleting?.name}”</Modal.Header>
         <Modal.Body>
-          {!hasArticles ? (
-            <p className="text-sm text-slate-300">This category has no articles. It will be removed.</p>
-          ) : (
-            <div className="space-y-4">
-              <p className="text-sm text-slate-300">
-                This category has {deleting?.article_count} article{deleting?.article_count === 1 ? '' : 's'}. What
-                should happen to {deleting?.article_count === 1 ? 'it' : 'them'}?
-              </p>
+          {!hasArticles && !hasChildren && (
+            <p className="text-sm text-slate-300">This category is empty. It will be removed.</p>
+          )}
+
+          {hasChildren && (
+            <fieldset className="space-y-3 mb-5">
+              <legend className="text-sm text-slate-300 mb-2">
+                It has {children.length} sub-categor{children.length === 1 ? 'y' : 'ies'} (
+                {children.map((c) => c.name).join(', ')}). Where should {children.length === 1 ? 'it' : 'they'} go?
+              </legend>
+              <label className="flex items-start gap-2 text-sm text-slate-200">
+                <input
+                  type="radio"
+                  name="child-choice"
+                  checked={childChoice === 'move_up'}
+                  onChange={() => setChildChoice('move_up')}
+                  className="mt-1"
+                />
+                <span>
+                  Up one level, {parentOfDeleting ? `under “${pathLabel(parentOfDeleting)}”` : 'to the top level'}
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-200">
+                <input
+                  type="radio"
+                  name="child-choice"
+                  checked={childChoice === 'move'}
+                  onChange={() => setChildChoice('move')}
+                  disabled={childTargets.length === 0}
+                  className="mt-1"
+                />
+                <span className="flex-1">
+                  Under
+                  <select
+                    value={childrenTo}
+                    onChange={(e) => {
+                      setChildrenTo(e.target.value)
+                      setChildChoice('move')
+                    }}
+                    disabled={childTargets.length === 0}
+                    aria-label="Category to move the sub-categories under"
+                    className="ml-2 px-2 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200 max-w-[16rem]"
+                  >
+                    <option value="">Choose a category…</option>
+                    {childTargets.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {pathLabel(o)}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </label>
+            </fieldset>
+          )}
+
+          {hasArticles && (
+            <fieldset className="space-y-3">
+              <legend className="text-sm text-slate-300 mb-2">
+                It has {deleting?.article_count} article{deleting?.article_count === 1 ? '' : 's'}. What should happen to{' '}
+                {deleting?.article_count === 1 ? 'it' : 'them'}?
+              </legend>
               <label className="flex items-start gap-2 text-sm text-slate-200">
                 <input
                   type="radio"
                   name="article-choice"
                   checked={articleChoice === 'move'}
                   onChange={() => setArticleChoice('move')}
-                  disabled={others.length === 0}
+                  disabled={articleTargets.length === 0}
                   className="mt-1"
                 />
                 <span className="flex-1">
@@ -322,18 +445,18 @@ export default function KnowledgeBaseSettingsPage() {
                       setMoveTo(e.target.value)
                       setArticleChoice('move')
                     }}
-                    disabled={others.length === 0}
+                    disabled={articleTargets.length === 0}
                     aria-label="Category to move the articles to"
-                    className="ml-2 px-2 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200"
+                    className="ml-2 px-2 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200 max-w-[16rem]"
                   >
                     <option value="">Choose a category…</option>
-                    {others.map((o) => (
+                    {articleTargets.map((o) => (
                       <option key={o.id} value={o.id}>
-                        {o.name}
+                        {pathLabel(o)}
                       </option>
                     ))}
                   </select>
-                  {others.length === 0 && (
+                  {articleTargets.length === 0 && (
                     <span className="block text-xs text-slate-500 mt-1">There is no other category to move them to.</span>
                   )}
                 </span>
@@ -361,8 +484,9 @@ export default function KnowledgeBaseSettingsPage() {
                   />
                 </div>
               )}
-            </div>
+            </fieldset>
           )}
+
           {deleteError && (
             <p className="text-sm text-red-400 mt-3" role="alert">
               {deleteError}
@@ -381,7 +505,7 @@ export default function KnowledgeBaseSettingsPage() {
 
       <Modal open={open} onClose={() => setOpen(false)} size="md">
         <form onSubmit={save}>
-          <Modal.Header>{editing ? 'Edit category' : 'New category'}</Modal.Header>
+          <Modal.Header>{editing ? 'Edit category' : draftParent ? 'New sub-category' : 'New category'}</Modal.Header>
           <Modal.Body>
             <div className="space-y-4">
               <div>
@@ -397,7 +521,32 @@ export default function KnowledgeBaseSettingsPage() {
                   className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200"
                 />
                 {editing && (
-                  <p className="text-xs text-slate-500 mt-1">Renaming keeps the address /portal/kb/{editing.slug}.</p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Renaming or moving keeps the address /portal/kb/{editing.slug}.
+                  </p>
+                )}
+              </div>
+              <div>
+                <label htmlFor="cat-parent" className="block text-sm font-medium text-slate-300 mb-1">
+                  Place under
+                </label>
+                <select
+                  id="cat-parent"
+                  value={draft.parent_id}
+                  onChange={(e) => setDraft({ ...draft, parent_id: e.target.value })}
+                  className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200"
+                >
+                  <option value="">Top level</option>
+                  {parentOptions.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {pathLabel(o)}
+                    </option>
+                  ))}
+                </select>
+                {editing && editing.height > 0 && (
+                  <p className="text-xs text-slate-500 mt-1">
+                    Its sub-categories move with it, so only places that keep the tree within three levels are listed.
+                  </p>
                 )}
               </div>
               <div>

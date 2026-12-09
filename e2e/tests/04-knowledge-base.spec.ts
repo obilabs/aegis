@@ -12,19 +12,31 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
   const page = await admin.newPage()
   const w = watchPage(page, '04 kb author')
 
+  // Publishing needs a category, and the built-in ones are staff-only, so the
+  // admin makes a public one first, as they would on a new install.
+  const categoryName = `Laptops ${uniq()}`
+  await page.goto('/portal/settings/knowledge-base')
+  await expectPortalRendered(page)
+  await page.getByRole('button', { name: 'New category' }).click()
+  await page.locator('#cat-name').fill(categoryName)
+  const created = page.waitForResponse((r) => /\/api\/portal\/kb\/categories/.test(r.url()) && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  const createdRes = await created
+  expect(createdRes.status(), await createdRes.text()).toBeLessThan(300)
+
   const title = `Resetting a frozen laptop ${uniq()}`
   await page.goto('/portal/kb/new')
   await expectPortalRendered(page)
   await page.locator('#title').fill(title)
   await page.locator('#summary').fill('Steps to recover a laptop that will not respond.')
   await page.locator('#content').fill('## Steps\n\n1. Hold the power button for 15 seconds.\n2. Unplug the charger.\n3. Start it again.')
+  await page.locator('#category').selectOption({ label: categoryName })
   await page.locator('#visibility').selectOption('public')
   const saved = page.waitForResponse((r) => /\/api\/portal\/kb\/articles/.test(r.url()) && ['POST', 'PUT', 'PATCH'].includes(r.request().method()))
   await page.getByRole('button', { name: 'Publish' }).click()
   const res = await saved
   expect(res.status(), await res.text()).toBeLessThan(300)
-  // The editor leaves /portal/kb/new for the article page, or the KB home when
-  // the article has no category.
+  // The editor leaves /portal/kb/new for the article page.
   await page.waitForURL((url) => url.pathname.startsWith('/portal/kb') && !url.pathname.endsWith('/new'), {
     timeout: 30_000,
     waitUntil: 'commit',

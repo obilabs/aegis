@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { buildTree, publishNeedsCategory, PUBLISH_NEEDS_CATEGORY_MESSAGE } from '@/lib/kb-categories'
 import { useState, useEffect, useMemo } from 'react'
 import DslEditor from '@/components/assessment/DslEditor'
 import AudienceScopingPanel from '@/components/kb/AudienceScopingPanel'
@@ -11,9 +12,18 @@ interface KBCategory {
   id: string
   name: string
   slug: string
+  parent_id: string | null
+  sort_order: number
 }
 
 type ArticleType = 'standard' | 'policy' | 'training'
+
+const VISIBILITY_SUMMARY: Record<string, string> = {
+  public: 'everyone, including people not signed in',
+  authenticated: 'anyone signed in',
+  internal: 'staff only',
+  private: 'the audiences chosen below',
+}
 
 export interface ArticleInitial {
   id: string
@@ -139,7 +149,8 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
   useEffect(() => {
     async function fetchCategories() {
       try {
-        const res = await fetch('/api/portal/kb')
+        // The staff list includes empty categories; the reader's home list does not.
+        const res = await fetch('/api/portal/kb/categories')
         if (res.ok) {
           const data = await res.json()
           setCategories(data.categories || [])
@@ -166,6 +177,11 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
   const handleSave = async (status: 'draft' | 'published') => {
     if (!title.trim() || !content.trim()) {
       setError('Title and content are required')
+      return
+    }
+
+    if (publishNeedsCategory(status, categoryId)) {
+      setError(PUBLISH_NEEDS_CATEGORY_MESSAGE)
       return
     }
 
@@ -275,6 +291,9 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
     }
   }
 
+  const categoryTree = buildTree(categories)
+  const selectedCategory = categoryTree.find((c) => c.id === categoryId) ?? null
+
   const heading = mode === 'edit' ? 'Edit KB Article' : 'New KB Article'
   const subheading = mode === 'edit'
     ? 'Update knowledge base article'
@@ -293,6 +312,15 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
           <div>
             <h1 className="text-2xl font-bold text-white">{heading}</h1>
             <p className="text-slate-400 mt-1">{subheading}</p>
+            {/* D-099: show where this goes and who will read it, instead of asking. */}
+            <p className="text-sm mt-2" data-testid="article-destination">
+              <span className="text-slate-500">Saving to: </span>
+              <span className={selectedCategory ? 'text-slate-200' : 'text-amber-300'}>
+                {selectedCategory ? selectedCategory.path.join(' › ') : 'no category yet (needed to publish)'}
+              </span>
+              <span className="text-slate-500"> · Visible to: </span>
+              <span className="text-slate-200">{VISIBILITY_SUMMARY[visibility] ?? visibility}</span>
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -460,9 +488,9 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
               onChange={(e) => setCategoryId(e.target.value)}
               className="w-full px-4 py-3 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50"
             >
-              <option value="">No category</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>{cat.name}</option>
+              <option value="">Choose a category… (needed to publish)</option>
+              {categoryTree.map((cat) => (
+                <option key={cat.id} value={cat.id}>{cat.path.join(' › ')}</option>
               ))}
             </select>
           </div>

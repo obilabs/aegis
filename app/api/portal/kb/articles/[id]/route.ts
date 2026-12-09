@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { publishNeedsCategory, PUBLISH_NEEDS_CATEGORY_MESSAGE } from '@/lib/kb-categories'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
@@ -133,7 +134,7 @@ export async function PUT(
 
     // Load the current article — also doubles as existence + org scope check.
     const existing = await pool.query(
-      `SELECT id, author_id, article_type, assessment_dsl, passing_score, slug, content_format
+      `SELECT id, author_id, article_type, assessment_dsl, passing_score, slug, status, category_id, content_format
          FROM kb_articles
         WHERE id = $1 AND organization_id = $2 AND is_deleted = false`,
       [id, orgId]
@@ -148,6 +149,15 @@ export async function PUT(
     }
 
     const data = parsed.data
+    // Checked against the article as it will be after this save.
+    if (
+      publishNeedsCategory(
+        data.status ?? current.status,
+        data.category_id !== undefined ? data.category_id : current.category_id,
+      )
+    ) {
+      return NextResponse.json({ error: PUBLISH_NEEDS_CATEGORY_MESSAGE, kind: 'needs_category' }, { status: 400 })
+    }
 
     // Validate 'targeted' has at least one axis populated (mirrors POST).
     if (data.required_for_audience_kind === 'targeted') {

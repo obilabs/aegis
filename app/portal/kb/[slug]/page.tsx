@@ -40,6 +40,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
   const { slug } = use(params)
   const [articles, setArticles] = useState<KBArticle[]>([])
   const [category, setCategory] = useState<KBCategory | null>(null)
+  const [canManage, setCanManage] = useState(false)
   const [loading, setLoading] = useState(true)
   const [showAll, setShowAll] = useState(false)
   const [orgIndustry, setOrgIndustry] = useState<string | null>(null)
@@ -53,6 +54,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
         const data = await res.json()
         setArticles(data.articles || [])
         setCategory(data.category || null)
+        setCanManage(!!data.can_manage)
         if (data.org_industry) setOrgIndustry(data.org_industry)
       } catch (error) {
         console.error('Error fetching category:', error)
@@ -104,6 +106,15 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
             {articles.length} article{articles.length !== 1 ? 's' : ''}
           </p>
         </div>
+        {canManage && category && (
+          // Opens the editor already filed here (D-099: default from context).
+          <Link
+            href={`/portal/kb/new?category=${encodeURIComponent(category.slug)}`}
+            className="ml-auto inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 whitespace-nowrap"
+          >
+            New article here
+          </Link>
+        )}
       </div>
 
       {/* Industry filter toggle for policy categories */}

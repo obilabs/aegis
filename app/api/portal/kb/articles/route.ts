@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { publishNeedsCategory, PUBLISH_NEEDS_CATEGORY_MESSAGE } from '@/lib/kb-categories'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
@@ -80,6 +81,10 @@ export async function POST(request: NextRequest) {
       required_for_locations, required_for_departments, required_for_job_titles,
       required_for_employment_types, required_for_contact_groups,
     } = parsed.data
+
+    if (publishNeedsCategory(status, category_id)) {
+      return NextResponse.json({ error: PUBLISH_NEEDS_CATEGORY_MESSAGE, kind: 'needs_category' }, { status: 400 })
+    }
 
     // Validate 'targeted' audience has at least one axis populated
     if (required_for_audience_kind === 'targeted') {
