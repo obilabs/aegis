@@ -126,7 +126,9 @@ export function kbVisibilityPredicate(
   const params: unknown[] = [];
   const p = (v: unknown): string => {
     params.push(v);
-    return `$${i++}`;
+    // Every bound value here is a uuid. The explicit type matters: a NULL
+    // parameter used in `$n IS NOT NULL` is otherwise untyped (42P08).
+    return `$${i++}::uuid`;
   };
 
   const authenticatedOk = viewer.userId !== null || viewer.contactId !== null;

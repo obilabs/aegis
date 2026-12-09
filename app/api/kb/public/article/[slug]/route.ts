@@ -2,14 +2,15 @@
  * Public KB Article API
  *
  * Returns a single article by slug.
- * Public/internal articles are available without auth.
- * Authenticated/private articles require a session and entitlement check.
+ * Visibility follows lib/kb-visibility.ts: public for everyone, authenticated
+ * for any signed-in user, internal for staff roles, private by audience.
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
 import { toSafeHtml } from '@/lib/article-render'
+import { kbVisibilityPredicate, resolveKbViewer } from '@/lib/kb-visibility'
 
 export async function GET(
   request: NextRequest,
@@ -100,85 +101,17 @@ export async function GET(
       contactId = userResult.rows[0]?.contact_id || null
     }
 
-    // Check visibility access
-    if (article.visibility === 'public') {
-      // Public articles are accessible to everyone
-    } else if (article.visibility === 'internal') {
-      // Internal articles require authentication
-      if (!session) {
-        return NextResponse.json({ error: 'Article not found' }, { status: 404 })
-      }
-    } else if (article.visibility === 'authenticated') {
-      // Authenticated articles require a session
-      if (!session) {
-        return NextResponse.json({ error: 'Article not found' }, { status: 404 })
-      }
-    } else if (article.visibility === 'private') {
-      // Private articles require session + entitlement check
-      if (!session || !userId) {
-        return NextResponse.json({ error: 'Article not found' }, { status: 404 })
-      }
-
-      // Get user's role_id
-      const roleResult = await pool.query(
-        'SELECT role_id FROM users WHERE id = $1',
-        [userId]
-      )
-      const userRoleId = roleResult.rows[0]?.role_id
-
-      let entitled = false
-
-      // Check role access
-      if (userRoleId && article.visible_to_roles?.length > 0) {
-        if (article.visible_to_roles.includes(userRoleId)) {
-          entitled = true
-        }
-      }
-
-      // Check contact-based access
-      if (!entitled && contactId) {
-        const contactResult = await pool.query(
-          'SELECT company_id, location_id, department_id, job_title_id, employment_type_id FROM contacts WHERE id = $1',
-          [contactId]
-        )
-        const contact = contactResult.rows[0]
-        if (contact) {
-          if (contact.company_id && article.visible_to_companies?.includes(contact.company_id)) {
-            entitled = true
-          }
-          if (!entitled && contact.location_id && article.visible_to_locations?.includes(contact.location_id)) {
-            entitled = true
-          }
-          if (!entitled && contact.department_id && article.visible_to_departments?.includes(contact.department_id)) {
-            entitled = true
-          }
-          if (!entitled && contact.job_title_id && article.visible_to_job_titles?.includes(contact.job_title_id)) {
-            entitled = true
-          }
-          if (!entitled && contact.employment_type_id && article.visible_to_employment_types?.includes(contact.employment_type_id)) {
-            entitled = true
-          }
-        }
-      }
-
-      // Check contact group membership
-      if (!entitled && contactId && article.visible_to_contact_groups?.length > 0) {
-        const groupCheck = await pool.query(
-          `SELECT 1 FROM contact_group_members cgm
-           WHERE cgm.contact_id = $1
-           AND cgm.group_id = ANY($2::uuid[])
-           LIMIT 1`,
-          [contactId, article.visible_to_contact_groups]
-        )
-        if (groupCheck.rows.length > 0) {
-          entitled = true
-        }
-      }
-
-      if (!entitled) {
-        // Return 404 instead of 403 to avoid confirming the article exists
-        return NextResponse.json({ error: 'Article not found' }, { status: 404 })
-      }
+    // Check visibility with the one shared rule (lib/kb-visibility.ts), the
+    // same predicate search and lists use. 404, not 403, so a hidden article's
+    // existence is not confirmed.
+    const viewer = await resolveKbViewer(userId, contactId)
+    const visibility = kbVisibilityPredicate(viewer, { alias: 'a', startIndex: 2 })
+    const visible = await pool.query(
+      `SELECT 1 FROM kb_articles a WHERE a.id = $1 AND ${visibility.sql}`,
+      [article.id, ...visibility.params]
+    )
+    if (visible.rows.length === 0) {
+      return NextResponse.json({ error: 'Article not found' }, { status: 404 })
     }
 
     // kb-quiz Phase 1a (D37): can the current user edit? Author OR `settings`.

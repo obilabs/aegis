@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { kbVisibilityPredicate, resolveKbViewer } from '@/lib/kb-visibility'
 
 /**
  * Helper to get the contact_id linked to a user, if any.
@@ -24,8 +25,16 @@ export async function GET(request: NextRequest) {
   const contactId = await getUserContactId(userId)
 
   try {
-    // Get categories with article counts
-    // Include private articles the user is entitled to in the count
+    // Get categories with article counts. The count uses the one shared
+    // visibility rule (lib/kb-visibility.ts), so a category shows only the
+    // articles this viewer can open.
+    const viewer = await resolveKbViewer(userId, contactId)
+    const visibility = kbVisibilityPredicate(viewer, { alias: 'a', startIndex: 2 })
+    const countFilter = `
+          a.status = 'published'
+          AND (a.expires_at IS NULL OR a.expires_at > NOW())
+          AND a.is_deleted = false
+          AND ${visibility.sql}`
     const categoriesResult = await pool.query(`
       SELECT
         c.id,
@@ -33,68 +42,14 @@ export async function GET(request: NextRequest) {
         c.slug,
         c.description,
         c.icon,
-        COUNT(a.id) FILTER (
-          WHERE a.status = 'published'
-          AND (a.expires_at IS NULL OR a.expires_at > NOW())
-          AND a.is_deleted = false
-          AND (
-            a.visibility IN ('public', 'internal', 'authenticated')
-            OR (
-              a.visibility = 'private'
-              AND (
-                ($2::uuid IS NOT NULL AND a.visible_to_roles && ARRAY[(SELECT role_id FROM users WHERE id = $2)])
-                OR EXISTS (
-                  SELECT 1 FROM contacts ct
-                  WHERE ct.id = $3
-                  AND (
-                    (ct.company_id IS NOT NULL AND ct.company_id = ANY(a.visible_to_companies))
-                    OR (ct.location_id IS NOT NULL AND ct.location_id = ANY(a.visible_to_locations))
-                    OR (ct.department_id IS NOT NULL AND ct.department_id = ANY(a.visible_to_departments))
-                    OR (ct.job_title_id IS NOT NULL AND ct.job_title_id = ANY(a.visible_to_job_titles))
-                    OR (ct.employment_type_id IS NOT NULL AND ct.employment_type_id = ANY(a.visible_to_employment_types))
-                  )
-                )
-                OR ($3::uuid IS NOT NULL AND array_length(a.visible_to_contact_groups, 1) IS NOT NULL
-                    AND EXISTS (
-                      SELECT 1 FROM contact_group_members cgm
-                      WHERE cgm.contact_id = $3
-                      AND cgm.group_id = ANY(a.visible_to_contact_groups)
-                    ))
-              )
-            )
-          )
-        ) as article_count
+        COUNT(a.id) FILTER (WHERE ${countFilter}) as article_count
       FROM kb_categories c
       LEFT JOIN kb_articles a ON a.category_id = c.id AND a.organization_id = $1
       WHERE c.organization_id = $1
       GROUP BY c.id, c.name, c.slug, c.description, c.icon, c.display_order
-      HAVING COUNT(a.id) FILTER (
-        WHERE a.status = 'published'
-        AND (a.expires_at IS NULL OR a.expires_at > NOW())
-        AND a.is_deleted = false
-        AND (
-          a.visibility IN ('public', 'internal', 'authenticated')
-          OR (
-            a.visibility = 'private'
-            AND (
-              ($2::uuid IS NOT NULL AND a.visible_to_roles && ARRAY[(SELECT role_id FROM users WHERE id = $2)])
-              OR EXISTS (
-                SELECT 1 FROM contacts ct
-                WHERE ct.id = $3
-                AND (
-                  (ct.company_id IS NOT NULL AND ct.company_id = ANY(a.visible_to_companies))
-                  OR (ct.location_id IS NOT NULL AND ct.location_id = ANY(a.visible_to_locations))
-                  OR (ct.department_id IS NOT NULL AND ct.department_id = ANY(a.visible_to_departments))
-                  OR (ct.job_title_id IS NOT NULL AND ct.job_title_id = ANY(a.visible_to_job_titles))
-                  OR (ct.employment_type_id IS NOT NULL AND ct.employment_type_id = ANY(a.visible_to_employment_types))
-                )
-              )
-            )
-          )
-        )
-      ) > 0
+      HAVING COUNT(a.id) FILTER (WHERE ${countFilter}) > 0
       ORDER BY c.display_order ASC
-    `, [orgId, userId, contactId])
+    `, [orgId, ...visibility.params])
 
     // Get featured/popular articles (using search function for visibility)
     const featuredResult = await pool.query(`
