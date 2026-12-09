@@ -8,6 +8,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { ancestorCrumbs, childCards } from '@/lib/kb-category-browse'
+import { publicCategoryTree } from '@/lib/kb-category-browse-db'
+
+/** Enough for any one category; search results keep their own smaller limit. */
+const CATEGORY_PAGE_LIMIT = 500
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,7 +28,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ articles: [] })
     }
 
-    // If no query but category slug, list all articles in that category
+    // If no query but category slug, list all articles filed directly in that
+    // category, with its path and sub-categories.
     if (!query.trim() && categorySlug) {
       const result = await pool.query(`
         SELECT
@@ -45,14 +51,21 @@ export async function GET(request: NextRequest) {
         WHERE a.organization_id = $1
           AND a.status = 'published'
           AND a.visibility = 'public'
+          AND a.is_deleted = false
           AND (a.expires_at IS NULL OR a.expires_at > NOW())
           AND c.slug = $2
         ORDER BY a.view_count DESC, a.published_at DESC NULLS LAST
         LIMIT $3
-      `, [organizationId, categorySlug, limit])
+      `, [organizationId, categorySlug, CATEGORY_PAGE_LIMIT])
 
+      // Where the category sits, and its public sub-categories with articles.
+      const tree = await publicCategoryTree(organizationId)
+      const node = tree.find((n) => n.slug === categorySlug)
       return NextResponse.json({
         articles: result.rows,
+        category: node ? { name: node.name, slug: node.slug, description: node.description, icon: node.icon } : null,
+        path: node ? ancestorCrumbs(tree, node.id) : [],
+        subcategories: node ? childCards(tree, node.id) : [],
         query: '',
         total: result.rows.length,
       })
@@ -86,6 +99,7 @@ export async function GET(request: NextRequest) {
       WHERE a.organization_id = $2
         AND a.status = 'published'
         AND a.visibility = 'public'
+        AND a.is_deleted = false
         AND (a.expires_at IS NULL OR a.expires_at > NOW())
         AND ($3::text IS NULL OR c.slug = $3)
         AND (

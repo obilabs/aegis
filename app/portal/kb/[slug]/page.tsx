@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState, use } from 'react'
+import { CategoryPath, SubcategoryTiles } from '@/components/kb/CategoryBrowse'
+import type { CategoryCard, CategoryCrumb } from '@/lib/kb-category-browse'
 
 interface KBArticle {
   id: string
@@ -40,6 +42,8 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
   const { slug } = use(params)
   const [articles, setArticles] = useState<KBArticle[]>([])
   const [category, setCategory] = useState<KBCategory | null>(null)
+  const [path, setPath] = useState<CategoryCrumb[]>([])
+  const [subcategories, setSubcategories] = useState<CategoryCard[]>([])
   const [canManage, setCanManage] = useState(false)
   const [loading, setLoading] = useState(true)
   const [showAll, setShowAll] = useState(false)
@@ -54,6 +58,8 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
         const data = await res.json()
         setArticles(data.articles || [])
         setCategory(data.category || null)
+        setPath(data.path || [])
+        setSubcategories(data.subcategories || [])
         setCanManage(!!data.can_manage)
         if (data.org_industry) setOrgIndustry(data.org_industry)
       } catch (error) {
@@ -84,13 +90,12 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-2 text-sm text-slate-400">
-        <Link href="/portal/kb" className="hover:text-brand-400 transition-colors">
-          Knowledge Base
-        </Link>
-        <span>/</span>
-        <span className="text-white">{category?.name || slug}</span>
-      </nav>
+      <CategoryPath
+        homeHref="/portal/kb"
+        categoryHref={(s) => `/portal/kb/${s}`}
+        path={path}
+        current={category?.name || slug}
+      />
 
       {/* Category Header */}
       <div className="flex items-center gap-4">
@@ -104,6 +109,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
           )}
           <p className="text-sm text-slate-500 mt-1">
             {articles.length} article{articles.length !== 1 ? 's' : ''}
+            {subcategories.length > 0 && ` here, ${subcategories.length} sub-categor${subcategories.length !== 1 ? 'ies' : 'y'}`}
           </p>
         </div>
         {canManage && category && (
@@ -140,6 +146,8 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
           )}
         </div>
       )}
+
+      <SubcategoryTiles cards={subcategories} categoryHref={(s) => `/portal/kb/${s}`} />
 
       {/* Articles List */}
       {articles.length > 0 ? (
@@ -205,7 +213,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
             )
           })}
         </div>
-      ) : (
+      ) : subcategories.length > 0 ? null : (
         <div className="text-center py-12 bg-slate-900 rounded-xl border border-slate-800">
           <svg className="h-12 w-12 text-slate-600 mx-auto mb-3" fill="none" viewBox="0 0 24 24" strokeWidth={1} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m5.231 13.481L15 17.25m-4.5-15H5.625c-.621 0-1.125.504-1.125 1.125v16.5c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />

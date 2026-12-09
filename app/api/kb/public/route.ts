@@ -8,6 +8,8 @@
 import { NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { topLevelCards } from '@/lib/kb-category-browse'
+import { publicCategoryTree } from '@/lib/kb-category-browse-db'
 
 export async function GET() {
   try {
@@ -19,24 +21,9 @@ export async function GET() {
     }
 
     // Get public categories with article counts
-    const categoriesResult = await pool.query(`
-      SELECT
-        c.id,
-        c.name,
-        c.slug,
-        c.description,
-        c.icon,
-        COUNT(a.id) FILTER (WHERE a.status = 'published' AND a.visibility = 'public') as article_count
-      FROM kb_categories c
-      LEFT JOIN kb_articles a ON a.category_id = c.id AND a.organization_id = $1
-      WHERE c.organization_id = $1
-        AND c.is_public = true
-      GROUP BY c.id, c.name, c.slug, c.description, c.icon, c.display_order
-      HAVING COUNT(a.id) FILTER (WHERE a.status = 'published' AND a.visibility = 'public') > 0
-      ORDER BY c.display_order ASC
-    `, [orgId])
+    // Top-level public categories; each count includes its sub-categories.
+    const categories = topLevelCards(await publicCategoryTree(orgId))
 
-    // Get popular public articles
     const featuredResult = await pool.query(`
       SELECT
         a.id,
@@ -56,6 +43,7 @@ export async function GET() {
       WHERE a.organization_id = $1
         AND a.status = 'published'
         AND a.visibility = 'public'
+        AND a.is_deleted = false
         AND (a.expires_at IS NULL OR a.expires_at > NOW())
       ORDER BY
         a.view_count DESC,
@@ -65,7 +53,7 @@ export async function GET() {
     `, [orgId])
 
     return NextResponse.json({
-      categories: categoriesResult.rows,
+      categories,
       featuredArticles: featuredResult.rows,
     })
   } catch (error) {

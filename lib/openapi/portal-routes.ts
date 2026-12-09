@@ -107,7 +107,7 @@ registry.registerPath({
   method: 'get',
   path: '/api/portal/kb',
   summary: 'List KB categories',
-  description: 'Returns knowledge base categories with article counts.',
+  description: 'Returns the top-level knowledge base categories that hold an article the caller can open. Each count includes the articles in its sub-categories.',
   tags: ['Portal — Knowledge Base'],
   security: [{ BearerAuth: [] }],
   responses: {
@@ -119,7 +119,7 @@ registry.registerPath({
   method: 'get',
   path: '/api/portal/kb/search',
   summary: 'Search KB articles',
-  description: 'Full-text search across knowledge base articles.',
+  description: 'Full-text search across knowledge base articles. With `category` and no `q`, lists the articles filed directly in that category and returns its `path` (the categories above it) and `subcategories` (those holding an article the caller can open).',
   tags: ['Portal — Knowledge Base'],
   security: [{ BearerAuth: [] }],
   request: {
