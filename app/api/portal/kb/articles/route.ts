@@ -5,6 +5,7 @@ import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { parseAssessmentDSL } from '@/lib/assessment-parser'
+import { toPlainText } from '@/lib/article-render'
 import { z } from 'zod'
 
 const createArticleSchema = z.object({
@@ -12,6 +13,9 @@ const createArticleSchema = z.object({
   slug: z.string().max(255).optional(),
   summary: z.string().max(2000).optional(),
   content: z.string().min(1, 'Content is required'),
+  // How `content` is written. The editor sends 'markdown'; an API caller that
+  // sends nothing keeps the old meaning, HTML.
+  content_format: z.enum(['html', 'markdown']).optional(),
   category_id: z.string().uuid().nullable().optional(),
   visibility: z.enum(['public', 'authenticated', 'internal', 'private']).default('internal'),
   status: z.enum(['draft', 'published', 'review']).default('draft'),
@@ -68,7 +72,7 @@ export async function POST(request: NextRequest) {
     }
 
     const {
-      title, slug, summary, content, category_id, visibility, status, tags,
+      title, slug, summary, content, content_format, category_id, visibility, status, tags,
       article_type, assessment_dsl, passing_score,
       visible_to_roles, visible_to_companies, visible_to_locations,
       visible_to_departments, visible_to_job_titles, visible_to_employment_types,
@@ -132,7 +136,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Strip HTML tags for plain text search index
-    const contentPlain = content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+    const format = content_format ?? 'html'
+    const contentPlain = toPlainText(content, format)
 
     const articleStatus = status || 'draft'
     const publishedAt = articleStatus === 'published' ? 'NOW()' : 'NULL'
@@ -165,7 +170,8 @@ export async function POST(request: NextRequest) {
         required_for_audience_kind,
         required_for_roles, required_for_companies, required_for_locations,
         required_for_departments, required_for_job_titles, required_for_employment_types,
-        required_for_contact_groups
+        required_for_contact_groups,
+        content_format
       ) VALUES (
         $1, $2, $3, $4, $5, $6,
         $7, $8, $9, $10,
@@ -178,7 +184,8 @@ export async function POST(request: NextRequest) {
         $24,
         $25, $26, $27,
         $28, $29, $30,
-        $31
+        $31,
+        $32
       )
       RETURNING id, title, slug, status
     `, [
@@ -213,6 +220,7 @@ export async function POST(request: NextRequest) {
       required_for_job_titles || [],
       required_for_employment_types || [],
       required_for_contact_groups || [],
+      format,
     ])
 
     const article = result.rows[0]

@@ -45,3 +45,27 @@ describe('toSafeHtml — rich-text sanitizer', () => {
     expect(out.toLowerCase()).not.toContain('<script')
   })
 })
+
+describe('article formats', () => {
+  it('renders a Markdown article as headings and lists, not raw text', async () => {
+    const out = toSafeHtml('# Reset a password\n\n- Open Users\n- Choose **Reset**', 'markdown')
+    expect(out).toContain('<h1')
+    expect(out).toContain('<li>')
+    expect(out).toContain('<strong>Reset</strong>')
+    expect(out).not.toContain('# Reset')
+  })
+
+  it('search text drops Markdown syntax', async () => {
+    const { toPlainText } = await import('./article-render')
+    expect(toPlainText('# Title\n\nSee [the guide](https://example.com) **now**', 'markdown')).toBe('Title See the guide now')
+    expect(toPlainText('<p>Plain <b>html</b></p>', 'html')).toBe('Plain html')
+    expect(toPlainText('', 'markdown')).toBe('')
+  })
+
+  it('only html and markdown are formats', async () => {
+    const { isArticleFormat } = await import('./article-render')
+    expect(isArticleFormat('markdown')).toBe(true)
+    expect(isArticleFormat('html')).toBe(true)
+    expect(isArticleFormat('rtf')).toBe(false)
+  })
+})

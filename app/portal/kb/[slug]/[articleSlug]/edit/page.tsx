@@ -37,7 +37,7 @@ export default async function EditKBArticlePage({
   const orgId = await getOrgId()
 
   const result = await pool.query(
-    `SELECT id, title, slug, summary, content, category_id, visibility, status,
+    `SELECT id, title, slug, summary, content, content_format, category_id, visibility, status,
             tags, article_type, assessment_dsl, passing_score, author_id,
             visible_to_roles, visible_to_companies, visible_to_locations,
             visible_to_departments, visible_to_job_titles, visible_to_employment_types,
@@ -66,6 +66,7 @@ export default async function EditKBArticlePage({
     slug: row.slug,
     summary: row.summary,
     content: row.content,
+    content_format: row.content_format,
     category_id: row.category_id,
     visibility: row.visibility,
     status: row.status,
