@@ -46,10 +46,11 @@ export async function POST(request: NextRequest) {
       `INSERT INTO ticket_statuses
          (organization_id, name, description, color, icon, base_status, mapped_state, sla_paused,
           is_closed, is_default, is_system, is_enabled, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $6::text, $7, $6 = 'closed', false, false, true,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, false, true,
          COALESCE((SELECT MAX(sort_order) FROM ticket_statuses WHERE organization_id = $1), 0) + 10)
        RETURNING id, name`,
-      [ctx.orgId, d.name, d.description ?? null, d.color, d.icon, d.base_status, d.sla_paused ?? d.base_status === 'pending'],
+      [ctx.orgId, d.name, d.description ?? null, d.color, d.icon, d.base_status, d.base_status,
+       d.sla_paused ?? d.base_status === 'pending', d.base_status === 'closed'],
     )
     logAudit({
       orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status_created', actionCategory: 'create',

@@ -47,7 +47,8 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       values.push(v)
       sets.push(`${k} = $${values.length}`)
       if (k === 'base_status') {
-        sets.push(`mapped_state = $${values.length}::text`, `is_closed = ($${values.length} = 'closed')`)
+        values.push(v, v === 'closed')
+        sets.push(`mapped_state = $${values.length - 1}`, `is_closed = $${values.length}`)
       }
     }
     const after = (await client.query(
