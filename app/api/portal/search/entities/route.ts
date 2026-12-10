@@ -5,13 +5,13 @@ import { getOrgId } from '@/lib/org'
 import { z } from 'zod'
 
 const searchSchema = z.object({
-  type: z.enum(['contact', 'asset', 'ticket', 'credential', 'document', 'service', 'kb_article']),
+  type: z.enum(['contact', 'asset', 'ticket', 'credential', 'document', 'service', 'kb_article', 'domain']),
   q: z.string().optional(),
   exclude: z.string().optional(), // comma-separated IDs to exclude
   limit: z.coerce.number().min(1).max(50).optional().default(20),
 })
 
-const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
+const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: string }> = {
   contact: {
     sql: `SELECT c.id, c.first_name || ' ' || COALESCE(c.last_name, '') AS name,
             c.email AS subtitle, c.contact_type AS type,
@@ -19,6 +19,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
           FROM contacts c
           WHERE c.organization_id = $1 AND c.is_deleted = false`,
     searchFields: ["c.first_name || ' ' || COALESCE(c.last_name, '')", 'c.email'],
+    idColumn: 'c.id',
   },
   asset: {
     sql: `SELECT a.id, a.name, a.asset_tag AS subtitle,
@@ -27,6 +28,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
           LEFT JOIN asset_types at ON a.type_id = at.id
           WHERE a.organization_id = $1 AND a.is_deleted = false`,
     searchFields: ['a.name', 'a.asset_tag', 'a.serial_number'],
+    idColumn: 'a.id',
   },
   ticket: {
     sql: `SELECT t.id, 'TKT-' || LPAD(t.ticket_number::text, 4, '0') AS name,
@@ -36,6 +38,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
           LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
           WHERE t.organization_id = $1`,
     searchFields: ['t.subject', "CAST(t.ticket_number AS TEXT)"],
+    idColumn: 't.id',
   },
   credential: {
     sql: `SELECT cr.id, cr.name, cr.username AS subtitle,
@@ -43,6 +46,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
           FROM credentials cr
           WHERE cr.organization_id = $1 AND cr.is_deleted = false`,
     searchFields: ['cr.name', 'cr.username'],
+    idColumn: 'cr.id',
   },
   document: {
     sql: `SELECT d.id, d.title AS name, NULL AS subtitle,
@@ -50,6 +54,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
           FROM documents d
           WHERE d.organization_id = $1 AND d.is_deleted = false`,
     searchFields: ['d.title'],
+    idColumn: 'd.id',
   },
   service: {
     sql: `SELECT s.id, s.name, s.description AS subtitle,
@@ -57,6 +62,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
           FROM services s
           WHERE s.organization_id = $1`,
     searchFields: ['s.name', 's.description'],
+    idColumn: 's.id',
   },
   kb_article: {
     sql: `SELECT a.id, a.title AS name, kc.name AS subtitle,
@@ -65,6 +71,15 @@ const QUERIES: Record<string, { sql: string; searchFields: string[] }> = {
           LEFT JOIN kb_categories kc ON a.category_id = kc.id
           WHERE a.organization_id = $1 AND a.is_deleted = false AND a.status = 'published'`,
     searchFields: ['a.title', 'a.summary'],
+    idColumn: 'a.id',
+  },
+  domain: {
+    sql: `SELECT dm.id, dm.name, dm.registrar AS subtitle,
+            NULL AS type, NULL AS status
+          FROM domains dm
+          WHERE dm.organization_id = $1 AND dm.is_active = true`,
+    searchFields: ['dm.name'],
+    idColumn: 'dm.id',
   },
 }
 
@@ -82,7 +97,7 @@ export async function GET(request: NextRequest) {
 
   const { type, q, exclude, limit } = parsed.data
   // End users may only look up knowledge base articles they could read;
-  // contacts, assets, credentials, documents, services and other people's
+  // contacts, assets, credentials, documents, services, domains and other people's
   // tickets are staff data.
   const isStaff = allows(guard.perms, { level: 'staff' })
   if (type === 'credential' && !allows(guard.perms, { capability: 'credentials' })) {
@@ -124,8 +139,7 @@ export async function GET(request: NextRequest) {
       const excludeIds = exclude.split(',').filter(Boolean)
       if (excludeIds.length > 0) {
         const placeholders = excludeIds.map((_, i) => `$${paramIndex + i}`).join(',')
-        const idColumn = type === 'ticket' ? 't.id' : type === 'credential' ? 'cr.id' : type === 'service' ? 's.id' : type === 'kb_article' ? 'a.id' : type === 'asset' ? 'a.id' : 'c.id'
-        sql += ` AND ${idColumn} NOT IN (${placeholders})`
+        sql += ` AND ${queryDef.idColumn} NOT IN (${placeholders})`
         queryParams.push(...excludeIds)
         paramIndex += excludeIds.length
       }

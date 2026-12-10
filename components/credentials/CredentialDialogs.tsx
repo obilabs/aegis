@@ -11,6 +11,8 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { LinkedItemsSummary, hiddenText, useRelated } from '@/components/items/RelatedPanel'
+import { ITEM_TYPE_LABELS } from '@/lib/item-types'
 
 export const CREDENTIAL_CATEGORIES: { value: string; label: string }[] = [
   { value: 'application', label: 'Application' },
@@ -205,6 +207,13 @@ export function CredentialFormDialog({
               The password is changed with “Change password” in the list, so you can see what else uses it first.
             </p>
           )}
+          {editing && confirmDelete && credential && (
+            <LinkedItemsSummary
+              itemType="credential"
+              itemId={credential.id}
+              heading={n => `Used on (${n}). Deleting it leaves these items without this login:`}
+            />
+          )}
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         </Modal.Body>
         <Modal.Footer>
@@ -232,8 +241,6 @@ export function CredentialFormDialog({
   )
 }
 
-interface Linked { id: string; name: string; assetTag?: string }
-
 export function ChangePasswordDialog({
   open,
   credential,
@@ -246,30 +253,21 @@ export function ChangePasswordDialog({
   onSaved: () => void
 }) {
   const [password, setPassword] = useState('')
-  const [assets, setAssets] = useState<Linked[]>([])
-  const [contacts, setContacts] = useState<Linked[]>([])
-  const [loaded, setLoaded] = useState(false)
   const [understood, setUnderstood] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // Where it is used: the same links and count as the credential's Related panel.
+  const related = useRelated('credential', credential?.id, open)
+  const loaded = related.loaded
 
   useEffect(() => {
     if (!open || !credential) return
     setPassword('')
     setUnderstood(false)
     setError('')
-    setLoaded(false)
-    fetch(`/api/portal/credentials/${credential.id}`)
-      .then(r => (r.ok ? r.json() : Promise.reject(r)))
-      .then(d => {
-        setAssets(d.credential?.linkedAssets ?? [])
-        setContacts(d.credential?.linkedContacts ?? [])
-      })
-      .catch(() => setError('Could not load where this credential is used.'))
-      .finally(() => setLoaded(true))
   }, [open, credential])
 
-  const usedOn = assets.length + contacts.length
+  const usedOn = related.data?.total ?? 0
   const needsConfirm = usedOn > 1
 
   async function save(e: React.FormEvent) {
@@ -301,24 +299,24 @@ export function ChangePasswordDialog({
             <p className="text-sm font-medium text-slate-300">
               {loaded ? `Used on (${usedOn})` : 'Checking where it is used…'}
             </p>
-            {loaded && usedOn === 0 && (
-              <p className="text-sm text-slate-500 mt-1">Not linked to any asset or person.</p>
+            {loaded && related.error && <p className="text-sm text-red-400 mt-1">Could not load where this credential is used.</p>}
+            {loaded && !related.error && usedOn === 0 && (
+              <p className="text-sm text-slate-500 mt-1">Not linked to any other item.</p>
             )}
-            {usedOn > 0 && (
+            {related.data && related.data.groups.length > 0 && (
               <ul className="mt-2 space-y-1 text-sm">
-                {assets.map(a => (
-                  <li key={`a-${a.id}`}>
-                    <Link className="text-brand-400 hover:underline" href={`/portal/assets/${a.id}`}>{a.name}</Link>
-                    <span className="text-slate-500"> · asset{a.assetTag ? ` ${a.assetTag}` : ''}</span>
+                {related.data.groups.flatMap(g => g.items.map(e => (
+                  <li key={`${e.type}-${e.id}`}>
+                    {e.url
+                      ? <Link className="text-brand-400 hover:underline" href={e.url}>{e.name}</Link>
+                      : <span className="text-slate-300">{e.name}</span>}
+                    <span className="text-slate-500"> · {ITEM_TYPE_LABELS[e.type].one.toLowerCase()}</span>
                   </li>
-                ))}
-                {contacts.map(c => (
-                  <li key={`c-${c.id}`}>
-                    <Link className="text-brand-400 hover:underline" href={`/portal/contacts/${c.id}`}>{c.name}</Link>
-                    <span className="text-slate-500"> · person</span>
-                  </li>
-                ))}
+                )))}
               </ul>
+            )}
+            {related.data && related.data.hidden > 0 && (
+              <p className="text-sm text-slate-400 mt-1">{hiddenText(related.data.hidden)}</p>
             )}
           </div>
           <div>

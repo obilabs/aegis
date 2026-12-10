@@ -88,3 +88,81 @@ export function assertRoleFits(role: string | null, x: ItemType, y: ItemType): v
     throw new Error(`The ${role} role joins a contact to a ${allowed.join(' / ')}, not a ${x} to a ${y}`)
   }
 }
+
+/**
+ * Item types with a People section on their page (PeoplePanel). Their people
+ * roles show there and are left out of the Related panel, so nothing is
+ * listed twice. On every other item, the contact's own page included, people
+ * roles show in Related with their role.
+ */
+export const PEOPLE_SECTION_TYPES: readonly ItemType[] = ['asset', 'application', 'catalog_item', 'location', 'company']
+
+/** True when a link with this role is shown in the People section of `itemType` rather than in Related. */
+export function isShownInPeople(itemType: ItemType, role: string | null): boolean {
+  return isPeopleRole(role) && PEOPLE_SECTION_TYPES.includes(itemType)
+}
+
+/** Display labels for item types, singular and plural. */
+export const ITEM_TYPE_LABELS: Record<ItemType, { one: string; many: string }> = {
+  application: { one: 'Application', many: 'Applications' },
+  catalog_item: { one: 'Catalog item', many: 'Catalog items' },
+  asset: { one: 'Asset', many: 'Assets' },
+  credential: { one: 'Credential', many: 'Credentials' },
+  contact: { one: 'Person', many: 'People' },
+  kb_article: { one: 'Knowledge base article', many: 'Knowledge base articles' },
+  document: { one: 'Document', many: 'Documents' },
+  domain: { one: 'Domain', many: 'Domains' },
+  website: { one: 'Website', many: 'Websites' },
+  certificate: { one: 'Certificate', many: 'Certificates' },
+  software: { one: 'Software', many: 'Software' },
+  network: { one: 'Network', many: 'Networks' },
+  location: { one: 'Location', many: 'Locations' },
+  system: { one: 'System', many: 'Systems' },
+  ticket: { one: 'Ticket', many: 'Tickets' },
+  recurring_ticket: { one: 'Recurring ticket', many: 'Recurring tickets' },
+  project: { one: 'Project', many: 'Projects' },
+  company: { one: 'Company', many: 'Companies' },
+}
+
+/**
+ * Types a link can be added to from the Related panel: those with a table, a
+ * page to open and a search. 'system' and 'website' have no table yet.
+ */
+export const RELATED_ADDABLE_TYPES = ['asset', 'credential', 'contact', 'kb_article', 'document', 'domain'] as const
+export type RelatedAddableType = (typeof RELATED_ADDABLE_TYPES)[number]
+
+/** Roles a link added from the Related panel may carry, besides people roles. */
+export const LINK_ROLES = ['admin_login', 'service_account', 'runs_on'] as const
+export type LinkRole = (typeof LINK_ROLES)[number]
+
+const LINK_ROLE_LABELS: Record<LinkRole, string> = {
+  admin_login: 'Admin login',
+  service_account: 'Service account',
+  runs_on: 'Runs on',
+}
+
+/**
+ * The roles offered for a link between these two types: the people roles that
+ * fit (except a role one person holds at a time, which is set in People), a
+ * credential's login kinds, and "runs on" between assets and what they run.
+ */
+export function linkRolesFor(x: ItemType, y: ItemType): string[] {
+  const roles: string[] = []
+  const other = x === 'contact' ? y : y === 'contact' ? x : null
+  if (other && other !== 'contact') {
+    for (const r of peopleRolesFor(other)) if (!SINGLE_HOLDER_ROLES.includes(r)) roles.push(r)
+  }
+  if (x === 'credential' || y === 'credential') roles.push('admin_login', 'service_account')
+  const runs: ItemType[] = ['asset', 'application', 'software']
+  if ((x === 'asset' && runs.includes(y)) || (y === 'asset' && runs.includes(x))) roles.push('runs_on')
+  return roles
+}
+
+/** A role as shown to people: the fixed labels, otherwise the stored text made readable. */
+export function linkRoleLabel(role: string | null): string | null {
+  if (!role) return null
+  if (isPeopleRole(role)) return PEOPLE_ROLE_LABELS[role]
+  if ((LINK_ROLES as readonly string[]).includes(role)) return LINK_ROLE_LABELS[role as LinkRole]
+  const text = role.replace(/_/g, ' ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}

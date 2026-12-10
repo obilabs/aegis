@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { LinkedItemsSummary } from '@/components/items/RelatedPanel'
 import { OPERATIONS_RECORDS, rowToForm, type RecordField, type RecordKind } from '@/lib/operations-records'
 
 const INPUT = 'w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:border-brand-500'
@@ -119,6 +120,15 @@ export function RecordDialog({ kind, open, record, onClose, onSaved }: Props) {
         </Modal.Header>
         <Modal.Body>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">{fields.map(input)}</div>
+          {record && confirmRemove && (
+            <div className="mt-4">
+              <LinkedItemsSummary
+                itemType={type.noun as 'domain' | 'certificate' | 'network'}
+                itemId={record.id}
+                heading={n => `Linked to ${n} item${n === 1 ? '' : 's'}. The links stay and show it as removed:`}
+              />
+            </div>
+          )}
           {error && <p role="alert" className="mt-4 text-sm text-red-400">{error}</p>}
         </Modal.Body>
         <Modal.Footer>

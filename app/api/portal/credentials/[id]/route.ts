@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { query, queryOne } from '@/lib/db'
-import { listLinks } from '@/lib/item-links'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { encrypt } from '@/lib/encryption'
@@ -57,22 +56,6 @@ export async function GET(
       return NextResponse.json({ error: 'Credential not found' }, { status: 404 })
     }
 
-    // Linked contacts and assets (one entry per item, whatever the link's role)
-    const links = await listLinks({ orgId, item: { type: 'credential', id } })
-    const linkedIds = (type: string) =>
-      [...new Set(links.filter(l => l.other.type === type).map(l => l.other.id))]
-    const [contacts, assets] = await Promise.all([
-      query(
-        `SELECT ct.id, ct.first_name || ' ' || COALESCE(ct.last_name, '') AS name
-         FROM contacts ct WHERE ct.id = ANY($1::uuid[])`,
-        [linkedIds('contact')]
-      ),
-      query(
-        `SELECT a.id, a.name, a.asset_tag FROM assets a WHERE a.id = ANY($1::uuid[])`,
-        [linkedIds('asset')]
-      ),
-    ])
-
     // Log access
     await query(
       `INSERT INTO credential_access_log (credential_id, user_id, action, ip_address, user_agent)
@@ -101,8 +84,6 @@ export async function GET(
         tags: cred.tags || [],
         companyId: cred.company_id,
         companyName: cred.company_name,
-        linkedContacts: contacts.map((c: any) => ({ id: c.id, name: c.name?.trim() })),
-        linkedAssets: assets.map((a: any) => ({ id: a.id, name: a.name, assetTag: a.asset_tag })),
         isExpiring,
         isExpired,
         createdAt: cred.created_at,
