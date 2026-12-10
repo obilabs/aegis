@@ -1,5 +1,8 @@
 import { pool } from '@/lib/db'
 import { requireUser, allows } from '@/lib/access'
+import {
+  REQUEST_HANDLING_LABELS, ROUTING_COLUMNS, ROUTING_JOIN, approverOf, decide, routingFromRow,
+} from '@/lib/request-routing'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
@@ -7,7 +10,8 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // Staff, or the person who raised the request; anyone else reads not found.
+    // Staff, the person who raised the request, or whoever decides it (an
+    // owner need not be staff); anyone else reads not found.
     const ctx = await requireUser(request)
     if (ctx instanceof NextResponse) return ctx
 
@@ -28,22 +32,43 @@ export async function GET(
         CONCAT(req.first_name, ' ', req.last_name) as requester_name,
         req.email as requester_email, COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) as requester_department,
         req.title as requester_title,
-        CONCAT(approver.name) as approved_by_name,
-        CONCAT(rejector.name) as rejected_by_name
+        -- approved_by / rejected_by hold users ids (the approve and reject routes).
+        NULLIF(btrim(concat_ws(' ', approver.first_name, approver.last_name)), '') as approved_by_name,
+        NULLIF(btrim(concat_ws(' ', rejector.first_name, rejector.last_name)), '') as rejected_by_name,
+        (SELECT ra.decided_as FROM request_approvals ra
+          WHERE ra.request_id = sr.id ORDER BY ra.decided_at DESC NULLS LAST, ra.created_at DESC LIMIT 1) as decided_as,
+        (SELECT ra.decision_notes FROM request_approvals ra
+          WHERE ra.request_id = sr.id ORDER BY ra.decided_at DESC NULLS LAST, ra.created_at DESC LIMIT 1) as decision_notes,
+        sr.requester_id = (SELECT contact_id FROM users WHERE id = $3) as is_requester,
+        ${ROUTING_COLUMNS}
       FROM service_requests sr
       JOIN catalog_items ci ON sr.catalog_item_id = ci.id
       LEFT JOIN contacts req ON sr.requester_id = req.id
-      LEFT JOIN "user" approver ON sr.approved_by::text = approver.id
-      LEFT JOIN "user" rejector ON sr.rejected_by::text = rejector.id
+      LEFT JOIN users approver ON approver.id = sr.approved_by
+      LEFT JOIN users rejector ON rejector.id = sr.rejected_by
+      ${ROUTING_JOIN}
       WHERE sr.id = $1 AND sr.organization_id = $2
-        AND ($3::boolean OR sr.requester_id = (SELECT contact_id FROM users WHERE id = $4))
-    `, [id, orgId, isStaff, ctx.userId])
+    `, [id, orgId, ctx.userId])
 
-    if (result.rows.length === 0) {
+    const row = result.rows[0]
+    const routing = row ? routingFromRow(row) : null
+    const decision = routing && row.status === 'pending_approval' ? decide(routing, ctx) : null
+    if (!row || !(isStaff || row.is_requester || decision?.allowed)) {
       return NextResponse.json({ error: 'Request not found' }, { status: 404 })
     }
 
-    return NextResponse.json(result.rows[0])
+    const approver = approverOf(routing!)
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(row)) if (!k.startsWith('rr_')) out[k] = v
+    return NextResponse.json({
+      ...out,
+      approver_kind: approver.kind,
+      approver_name: approver.kind === 'owner' ? approver.name : null,
+      application_name: routing!.applicationName,
+      request_handling_label: REQUEST_HANDLING_LABELS[routing!.handling],
+      can_decide: decision?.allowed === true,
+      decide_as: decision?.allowed ? decision.as : null,
+    })
   } catch (error) {
     console.error('Error fetching request:', error)
     return NextResponse.json({ error: 'Failed to fetch request' }, { status: 500 })

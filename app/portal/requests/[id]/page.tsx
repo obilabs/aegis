@@ -33,6 +33,19 @@ interface RequestDetail {
   requester_title: string | null
   approved_by_name: string | null
   rejected_by_name: string | null
+  /** Who decided: the owner, IT, or an administrator in the owner's place (migration 110). */
+  decided_as: 'owner' | 'it' | 'admin_override' | null
+  decision_notes: string | null
+  approver_kind: 'owner' | 'it'
+  approver_name: string | null
+  application_name: string | null
+  can_decide: boolean
+}
+
+const DECIDED_AS: Record<string, string> = {
+  owner: 'the owner',
+  it: 'IT',
+  admin_override: 'an administrator in place of the owner',
 }
 
 const statusConfig: Record<string, { color: string; label: string; bg: string }> = {
@@ -136,7 +149,11 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     timeline.push({
       label: 'Approved',
       date: request.approved_at,
-      detail: request.approved_by_name ? `by ${request.approved_by_name}` : undefined,
+      detail: [
+        request.approved_by_name ? `by ${request.approved_by_name}` : null,
+        request.decided_as ? `as ${DECIDED_AS[request.decided_as]}` : null,
+        request.decided_as === 'admin_override' && request.decision_notes ? `(${request.decision_notes})` : null,
+      ].filter(Boolean).join(' ') || undefined,
       color: 'bg-brand-500',
     })
   }
@@ -144,7 +161,10 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     timeline.push({
       label: 'Rejected',
       date: request.rejected_at,
-      detail: request.rejected_by_name ? `by ${request.rejected_by_name}` : undefined,
+      detail: [
+        request.rejected_by_name ? `by ${request.rejected_by_name}` : null,
+        request.decided_as ? `as ${DECIDED_AS[request.decided_as]}` : null,
+      ].filter(Boolean).join(' ') || undefined,
       color: 'bg-red-500',
     })
   }
@@ -183,7 +203,16 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           </svg>
           <div className="flex-1">
             <p className="text-sm font-medium text-amber-400">Awaiting approval</p>
-            <p className="text-xs text-slate-400">This request requires manager or admin approval before it can be processed.</p>
+            <p className="text-xs text-slate-400">
+              {request.approver_kind === 'owner'
+                ? `Waiting for ${request.approver_name || 'the owner'}${request.application_name ? `, owner of ${request.application_name},` : ''} to decide. IT does the work once it is approved.`
+                : 'Waiting for IT to decide.'}
+            </p>
+            {request.can_decide && (
+              <Link href="/portal/requests/approvals" className="text-xs text-amber-400 hover:underline">
+                Decide in Approvals
+              </Link>
+            )}
           </div>
           <button
             onClick={handleCancel}

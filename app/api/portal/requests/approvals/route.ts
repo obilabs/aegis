@@ -1,39 +1,36 @@
-import { auth } from '@/lib/auth'
-import { requireStaff } from '@/lib/access'
+import { requireUser } from '@/lib/access'
 import { pool } from '@/lib/db'
-import { getOrgId } from '@/lib/org'
+import {
+  REQUEST_HANDLING_LABELS,
+  ROUTING_COLUMNS,
+  ROUTING_JOIN,
+  approverOf,
+  decide,
+  routingFromRow,
+} from '@/lib/request-routing'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
- * GET pending approvals for the current user.
- * Returns requests where the current user is an approver (manager, admin, or service owner).
+ * GET the pending service requests the current user decides.
+ *
+ * Each request is decided by its owner (the catalog item's or the
+ * application's), or by IT (administrators and roles with triage) when the
+ * application says so or there is no owner; see lib/request-routing.ts. Any
+ * signed-in user may call this: an owner need not be staff, and the list
+ * holds only requests they decide.
+ *
+ *   approvals  requests the user is the approver for
+ *   waiting    (administrators only) requests waiting on an owner, which an
+ *              administrator may decide in the owner's place with a reason
+ *
+ * ?count_only=true returns { count } of `approvals` (dashboard widget).
  */
 export async function GET(request: NextRequest) {
-  const guard = await requireStaff(request)
-  if (guard instanceof NextResponse) return guard
+  const ctx = await requireUser(request)
+  if (ctx instanceof NextResponse) return ctx
   try {
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const countOnly = new URL(request.url).searchParams.get('count_only') === 'true'
 
-    const orgId = await getOrgId()
-    const url = new URL(request.url)
-    const countOnly = url.searchParams.get('count_only') === 'true'
-
-    if (countOnly) {
-      // For dashboard widget — just return the count
-      const countResult = await pool.query(
-        `SELECT COUNT(*)::int as count
-         FROM service_requests
-         WHERE organization_id = $1 AND status = 'pending_approval'`,
-        [orgId]
-      )
-      return NextResponse.json({ count: countResult.rows[0].count })
-    }
-
-    // Get all pending approvals for this org
-    // In v1, any admin/manager can approve. Future: approval workflow routing.
     const result = await pool.query(`
       SELECT
         sr.id, sr.request_number, sr.status, sr.priority,
@@ -44,16 +41,39 @@ export async function GET(request: NextRequest) {
         CONCAT(req.first_name, ' ', req.last_name) as requester_name,
         req.email as requester_email,
         COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) as requester_department,
-        req.title as requester_title
+        req.title as requester_title,
+        ${ROUTING_COLUMNS}
       FROM service_requests sr
       JOIN catalog_items ci ON sr.catalog_item_id = ci.id
       LEFT JOIN contacts req ON sr.requester_id = req.id
+      ${ROUTING_JOIN}
       WHERE sr.organization_id = $1
         AND sr.status = 'pending_approval'
       ORDER BY sr.submitted_at ASC
-    `, [orgId])
+    `, [ctx.orgId])
 
-    return NextResponse.json({ approvals: result.rows })
+    const approvals: Record<string, unknown>[] = []
+    const waiting: Record<string, unknown>[] = []
+    for (const row of result.rows) {
+      const routing = routingFromRow(row)
+      const d = decide(routing, ctx)
+      if (!d.allowed) continue
+      const approver = approverOf(routing)
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(row)) if (!k.startsWith('rr_')) out[k] = v
+      Object.assign(out, {
+        decided_as: d.as,
+        approver_kind: approver.kind,
+        approver_name: approver.kind === 'owner' ? approver.name : null,
+        application_name: routing.applicationName,
+        request_handling: routing.handling,
+        request_handling_label: REQUEST_HANDLING_LABELS[routing.handling],
+      })
+      ;(d.as === 'admin_override' ? waiting : approvals).push(out)
+    }
+
+    if (countOnly) return NextResponse.json({ count: approvals.length })
+    return NextResponse.json({ approvals, waiting })
   } catch (error) {
     console.error('Error fetching approvals:', error)
     return NextResponse.json({ error: 'Failed to fetch approvals' }, { status: 500 })

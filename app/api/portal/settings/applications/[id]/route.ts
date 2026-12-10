@@ -4,6 +4,7 @@ import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
 import { NextRequest, NextResponse } from 'next/server'
 import { OWNER_MOVED } from '@/lib/item-links'
+import { REQUEST_HANDLING, isRequestHandling } from '@/lib/request-routing'
 
 export async function PATCH(
   request: NextRequest,
@@ -22,10 +23,13 @@ export async function PATCH(
     let paramIndex = 1
 
     if (body.owner_id !== undefined) return NextResponse.json({ error: OWNER_MOVED }, { status: 400 })
+    if (body.request_handling !== undefined && !isRequestHandling(body.request_handling)) {
+      return NextResponse.json({ error: `request_handling must be one of: ${REQUEST_HANDLING.join(', ')}` }, { status: 400 })
+    }
 
     const fields = ['name', 'description', 'icon_url', 'provisioning_notes',
                     'cost_per_license', 'license_type', 'vendor_id', 'requires_approval',
-                    'approval_levels', 'is_active']
+                    'approval_levels', 'is_active', 'request_handling']
 
     for (const field of fields) {
       if (body[field] !== undefined) {

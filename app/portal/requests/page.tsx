@@ -73,6 +73,15 @@ export default function ServiceRequestsPage() {
   const [activeTab, setActiveTab] = useState<'all' | 'catalog' | 'tickets'>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [toDecide, setToDecide] = useState(0)
+
+  useEffect(() => {
+    // Requests this user decides (as an owner, or IT); owners need not be staff.
+    fetch('/api/portal/requests/approvals?count_only=true')
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (data?.count) setToDecide(data.count) })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     fetch('/api/portal/requests')
@@ -166,6 +175,15 @@ export default function ServiceRequestsPage() {
           <h1 className="text-2xl font-bold text-white">Service Requests</h1>
           <p className="text-slate-400 mt-1">Track service requests, approvals, and fulfillment</p>
         </div>
+        <div className="flex items-center gap-3">
+        {toDecide > 0 && (
+          <Link
+            href="/portal/requests/approvals"
+            className="inline-flex items-center px-4 py-2 border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 font-medium rounded-lg transition-colors"
+          >
+            Approvals ({toDecide})
+          </Link>
+        )}
         <Link
           href="/portal/requests/catalog"
           className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-medium rounded-lg transition-colors"
@@ -175,6 +193,7 @@ export default function ServiceRequestsPage() {
           </svg>
           Browse Catalog
         </Link>
+        </div>
       </div>
 
       {/* Tabs + Filters */}

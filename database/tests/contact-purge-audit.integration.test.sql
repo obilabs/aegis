@@ -82,7 +82,8 @@ INSERT INTO cp_classification (table_name, column_name, disposition) VALUES
   ('access_requests',        'for_contact_id',    'detach'),
   ('asset_requests',         'requester_id',      'detach'),
   ('asset_requests',         'for_contact_id',    'detach'),
-  ('offboarding_requests',   'contact_id',        'detach');
+  ('offboarding_requests',   'contact_id',        'detach'),
+  ('service_requests',       'requester_id',      'detach');
 
 -- The `detach` columns that carry an erasure stamp, and the stamp's name. Same
 -- data as `erasedAtColumn` in lib/contact-purge.ts, which the TypeScript test
@@ -93,7 +94,8 @@ INSERT INTO cp_erasure_stamps (table_name, column_name, stamp_column) VALUES
   ('access_requests',      'for_contact_id', 'for_contact_erased_at'),
   ('asset_requests',       'requester_id',   'requester_erased_at'),
   ('asset_requests',       'for_contact_id', 'for_contact_erased_at'),
-  ('offboarding_requests', 'contact_id',     'contact_erased_at');
+  ('offboarding_requests', 'contact_id',     'contact_erased_at'),
+  ('service_requests',     'requester_id',   'requester_erased_at');
 
 -- ===========================================================================
 -- T01: single-contact purge, happy path. The transaction deletes the contact
@@ -603,6 +605,10 @@ BEGIN
       RETURNING id INTO v_user;
   END IF;
 
+  IF NOT EXISTS (SELECT 1 FROM catalog_items WHERE organization_id = p_org) THEN
+    INSERT INTO catalog_items (organization_id, name, item_type) VALUES (p_org, p_label || '-item', 'service_request');
+  END IF;
+
   INSERT INTO asset_request_tiers (organization_id, name, category)
     VALUES (p_org, p_label || '-tier', 'laptop') RETURNING id INTO v_tier;
 
@@ -615,6 +621,9 @@ BEGIN
   ) VALUES (
     p_org, v_c, 'resignation', CURRENT_DATE, CURRENT_DATE, v_user
   );
+  -- A catalog request: `detach` since migration 110 (its requester is a contact).
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id)
+    VALUES (p_org, v_c, (SELECT id FROM catalog_items WHERE organization_id = p_org LIMIT 1));
 
   RETURN v_c;
 END $fn$;

@@ -57,7 +57,7 @@ async function latestMigrationWith(marker: string): Promise<string> {
 }
 
 describe('item types', () => {
-  it('matches the CHECK constraint in the newest migration that sets it (109)', async () => {
+  it('matches the CHECK constraint in the newest migration that sets it (110)', async () => {
     const sql = await latestMigrationWith('item_links_a_type_check CHECK')
     const check = sql.match(/item_links_a_type_check CHECK \(a_type IN \(([\s\S]*?)\)\)/)
     expect(check).not.toBeNull()
@@ -232,7 +232,7 @@ describe('removeAllLinksOf', () => {
 })
 
 describe('people roles', () => {
-  it('fit the same item types as item_link_people_role_types() in migration 109', async () => {
+  it('fit the same item types as item_link_people_role_types() in the newest migration (110)', async () => {
     const sql = await latestMigrationWith('item_link_people_role_types(p_role text)')
     const inSql = Object.fromEntries(
       [...sql.matchAll(/WHEN '([a-z_]+)' THEN ARRAY\[([^\]]*)\]/g)].map(m => [
@@ -248,6 +248,7 @@ describe('people roles', () => {
     expect(peopleRolesFor('application')).toEqual(['owner', 'sme', 'application_owner'])
     expect(peopleRolesFor('location')).toEqual(['site_contact'])
     expect(peopleRolesFor('company')).toEqual(['vendor_contact'])
+    expect(peopleRolesFor('catalog_item')).toEqual(['catalog_item_owner'])
     expect(peopleRolesFor('ticket')).toEqual([])
   })
 

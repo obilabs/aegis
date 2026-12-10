@@ -252,6 +252,17 @@ export async function removeAllLinksOf(
 export const OWNER_MOVED =
   'owner_id is no longer stored on the application. Set the application owner with POST /api/portal/items/application/<id>/people and { "contactId": ..., "role": "application_owner" }.'
 
+/** Answer to a request that still sends catalog_items.owner_id (dropped in migration 110). */
+export const CATALOG_OWNER_MOVED =
+  'owner_id is no longer stored on the catalog item. Set its owner with POST /api/portal/items/catalog_item/<id>/people and { "contactId": ..., "role": "catalog_item_owner" }.'
+
+/** Whether the id is an application of this organization (for a catalog item's application_id). */
+export async function isOrgApplication(orgId: string, applicationId: unknown, db: Queryable = pool): Promise<boolean> {
+  if (typeof applicationId !== 'string' || !UUID_RE.test(applicationId)) return false
+  const res = await db.query('SELECT 1 FROM applications WHERE id = $1 AND organization_id = $2', [applicationId, orgId])
+  return res.rows.length > 0
+}
+
 /** A person holding a people role for an item, as shown on the item. */
 export interface ItemPerson {
   /** item_links.id */

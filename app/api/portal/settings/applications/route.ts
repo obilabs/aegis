@@ -5,6 +5,7 @@ import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
 import { NextRequest, NextResponse } from 'next/server'
 import { OWNER_MOVED } from '@/lib/item-links'
+import { REQUEST_HANDLING, isRequestHandling } from '@/lib/request-routing'
 
 export async function GET(request: NextRequest) {
   const guard = await requireStaff(request)
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
       SELECT
         a.id, a.name, a.description, a.icon_url, a.access_levels,
         a.requires_approval, a.approval_levels, a.provisioning_notes,
-        a.cost_per_license, a.license_type, a.is_active,
+        a.cost_per_license, a.license_type, a.is_active, a.request_handling,
         o.contact_id as owner_contact_id,
         o.name as owner_name,
         o.former as owner_is_former,
@@ -62,6 +63,10 @@ export async function POST(request: NextRequest) {
 
     const { name, description, icon_url, access_levels, requires_approval,
             approval_levels, provisioning_notes, cost_per_license, license_type, vendor_id } = body
+    const requestHandling = body.request_handling ?? 'owner_approves'
+    if (!isRequestHandling(requestHandling)) {
+      return NextResponse.json({ error: `request_handling must be one of: ${REQUEST_HANDLING.join(', ')}` }, { status: 400 })
+    }
 
     if (!name?.trim()) {
       return NextResponse.json({ error: 'Name is required' }, { status: 400 })
@@ -71,13 +76,13 @@ export async function POST(request: NextRequest) {
     const result = await pool.query(
       `INSERT INTO applications (organization_id, name, description, icon_url,
         access_levels, requires_approval, approval_levels, provisioning_notes,
-        cost_per_license, license_type, vendor_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        cost_per_license, license_type, vendor_id, request_handling)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
       [orgId, name.trim(), description || null, icon_url || null,
        JSON.stringify(access_levels || ['Standard']), requires_approval ?? true,
        approval_levels || 1, provisioning_notes || null,
-       cost_per_license || null, license_type || null, vendor_id || null]
+       cost_per_license || null, license_type || null, vendor_id || null, requestHandling]
     )
 
     return NextResponse.json({ id: result.rows[0].id }, { status: 201 })

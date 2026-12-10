@@ -1,11 +1,13 @@
 import { pool } from './db'
-import { applicationOwnerUserId } from './item-links'
+import { ROUTING_COLUMNS, ROUTING_JOIN, fulfilmentAssignee, routingFromRow } from './request-routing'
 
 /**
  * Create a fulfillment ticket when a service request is approved.
  *
- * Creates a ticket of type "Service Request" with details from the request form,
- * assigned to the service owner or IT team.
+ * Creates a ticket of type "Service Request" with details from the request
+ * form. It goes to the IT queue (unassigned) unless the application's
+ * request handling is owner_handles, when it is assigned to the owner
+ * (lib/request-routing.ts, migration 110).
  */
 export async function createFulfillmentTicket(requestId: string, orgId: string): Promise<string | null> {
   try {
@@ -15,12 +17,14 @@ export async function createFulfillmentTicket(requestId: string, orgId: string):
         sr.id, sr.request_number, sr.requester_id, sr.form_responses,
         sr.justification, sr.catalog_item_id,
         ci.name as item_name, ci.auto_category, ci.fulfillment_instructions,
-        ci.application_id, ci.owner_id as item_owner_id,
+        ci.application_id,
         CONCAT(c.first_name, ' ', c.last_name) as requester_name,
-        c.email as requester_email
+        c.email as requester_email,
+        ${ROUTING_COLUMNS}
       FROM service_requests sr
       JOIN catalog_items ci ON sr.catalog_item_id = ci.id
       LEFT JOIN contacts c ON sr.requester_id = c.id
+      ${ROUTING_JOIN}
       WHERE sr.id = $1 AND sr.organization_id = $2
     `, [requestId, orgId])
 
@@ -83,14 +87,9 @@ export async function createFulfillmentTicket(requestId: string, orgId: string):
       categoryId = catResult.rows[0]?.id || null
     }
 
-    // Find assignee: item owner > application owner > service owner > null (IT team)
-    let assignedTo = req.item_owner_id || null
-
-    // The application owner is an application_owner link to a contact
-    // (migration 109); requests go to that contact's user account.
-    if (!assignedTo && req.application_id) {
-      assignedTo = await applicationOwnerUserId(orgId, req.application_id)
-    }
+    // The IT queue (null), or the owner when the application says the owner
+    // handles its requests.
+    const assignedTo = fulfilmentAssignee(routingFromRow(req))
 
     // Create the fulfillment ticket
     const ticketResult = await pool.query(`

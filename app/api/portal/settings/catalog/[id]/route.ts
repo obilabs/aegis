@@ -3,6 +3,7 @@ import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
 import { NextRequest, NextResponse } from 'next/server'
+import { CATALOG_OWNER_MOVED, isOrgApplication } from '@/lib/item-links'
 
 export async function PATCH(
   request: NextRequest,
@@ -15,6 +16,12 @@ export async function PATCH(
     const orgId = admin.orgId
     const { id } = await params
     const body = await request.json()
+
+    if (body.owner_id !== undefined) return NextResponse.json({ error: CATALOG_OWNER_MOVED }, { status: 400 })
+    if (body.application_id === '') body.application_id = null
+    if (body.application_id && !(await isOrgApplication(orgId, body.application_id))) {
+      return NextResponse.json({ error: 'Application not found' }, { status: 400 })
+    }
 
     const allowedFields: Record<string, string> = {
       name: 'name',
@@ -30,7 +37,6 @@ export async function PATCH(
       auto_category: 'auto_category',
       auto_subcategory: 'auto_subcategory',
       application_id: 'application_id',
-      owner_id: 'owner_id',
       display_order: 'display_order',
       is_active: 'is_active',
     }

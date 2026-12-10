@@ -2,6 +2,16 @@
 
 import { useState, useEffect } from 'react'
 import { PeoplePanel } from '@/components/items/PeoplePanel'
+import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
+import { REQUEST_HANDLING, REQUEST_HANDLING_LABELS, type RequestHandling } from '@/lib/request-routing'
+
+/** What each request-handling choice means, shown under the select. */
+const REQUEST_HANDLING_HELP: Record<RequestHandling, string> = {
+  owner_approves: 'The owner approves each request; the work goes to the IT queue.',
+  it_only: 'IT approves and does the work; the owner is not asked.',
+  owner_handles: 'The owner approves each request and the work ticket is assigned to them.',
+}
 
 interface Application {
   id: string
@@ -15,6 +25,7 @@ interface Application {
   cost_per_license: number | null
   license_type: string | null
   is_active: boolean
+  request_handling: RequestHandling
   owner_contact_id: string | null
   owner_name: string | null
   owner_is_former: boolean | null
@@ -32,6 +43,7 @@ const emptyForm = {
   provisioning_notes: '',
   cost_per_license: '',
   license_type: '',
+  request_handling: 'owner_approves' as RequestHandling,
 }
 
 export default function ApplicationsSettingsPage() {
@@ -79,6 +91,7 @@ export default function ApplicationsSettingsPage() {
       provisioning_notes: app.provisioning_notes || '',
       cost_per_license: app.cost_per_license?.toString() || '',
       license_type: app.license_type || '',
+      request_handling: app.request_handling || 'owner_approves',
     })
     setShowModal(true)
   }
@@ -155,12 +168,7 @@ export default function ApplicationsSettingsPage() {
           <h1 className="text-2xl font-bold text-slate-100">Applications</h1>
           <p className="text-slate-400 mt-1">Manage the application registry for service catalog requests</p>
         </div>
-        <button
-          onClick={openAdd}
-          className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-medium"
-        >
-          Add Application
-        </button>
+        <Button onClick={openAdd}>Add Application</Button>
       </div>
 
       <div className="flex items-center gap-3">
@@ -218,6 +226,7 @@ export default function ApplicationsSettingsPage() {
                     ) : (
                       <span className="text-slate-500">None</span>
                     )}
+                    <p className="text-xs text-slate-500 mt-0.5">{REQUEST_HANDLING_LABELS[app.request_handling] ?? ''}</p>
                   </td>
                   <td className="p-4 text-sm text-slate-300">
                     {app.cost_per_license ? `$${app.cost_per_license}/license` : '—'}
@@ -258,15 +267,13 @@ export default function ApplicationsSettingsPage() {
       </div>
 
       {/* Add/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-800 rounded-lg border border-slate-700 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-slate-700">
+      <Modal open={showModal} onClose={() => { setShowModal(false); fetchApplications() }}>
+            <Modal.Header>
               <h2 className="text-lg font-semibold text-slate-100">
                 {editing ? 'Edit Application' : 'Add Application'}
               </h2>
-            </div>
-            <div className="p-6 space-y-4">
+            </Modal.Header>
+            <Modal.Body className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1">Name *</label>
                 <input
@@ -335,6 +342,25 @@ export default function ApplicationsSettingsPage() {
                 </div>
               </div>
               <div>
+                <label htmlFor="app-request-handling" className="block text-sm font-medium text-slate-300 mb-1">
+                  Who approves and who does the work
+                </label>
+                <select
+                  id="app-request-handling"
+                  value={form.request_handling}
+                  onChange={(e) => setForm({ ...form, request_handling: e.target.value as RequestHandling })}
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-slate-200"
+                >
+                  {REQUEST_HANDLING.map(h => (
+                    <option key={h} value={h}>{REQUEST_HANDLING_LABELS[h]}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-slate-500 mt-1">
+                  {REQUEST_HANDLING_HELP[form.request_handling]} With no owner set, IT approves.
+                  An administrator can decide in the owner&apos;s place; that is recorded in the audit log.
+                </p>
+              </div>
+              <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1">License Type</label>
                 <input
                   type="text"
@@ -364,25 +390,16 @@ export default function ApplicationsSettingsPage() {
               ) : (
                 <p className="text-xs text-slate-500">Add the application first, then choose its owner and experts.</p>
               )}
-            </div>
-            <div className="p-6 border-t border-slate-700 flex justify-end gap-3">
-              <button
-                onClick={() => { setShowModal(false); fetchApplications() }}
-                className="px-4 py-2 text-slate-400 hover:text-slate-200 text-sm"
-              >
+            </Modal.Body>
+            <Modal.Footer>
+              <Button variant="ghost" onClick={() => { setShowModal(false); fetchApplications() }}>
                 Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || !form.name.trim()}
-                className="px-4 py-2 bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white rounded-lg text-sm font-medium"
-              >
+              </Button>
+              <Button onClick={handleSave} disabled={saving || !form.name.trim()} isLoading={saving}>
                 {saving ? 'Saving...' : editing ? 'Save Changes' : 'Add Application'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              </Button>
+            </Modal.Footer>
+      </Modal>
     </div>
   )
 }

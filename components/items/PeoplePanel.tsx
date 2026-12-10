@@ -10,7 +10,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import type { PeopleRole } from '@/lib/item-types'
+import { SINGLE_HOLDER_ROLES, type PeopleRole } from '@/lib/item-types'
 
 interface Person {
   linkId: string
@@ -34,7 +34,7 @@ export function PeoplePanel({
   roles: only,
   title = 'People',
 }: {
-  itemType: 'asset' | 'application' | 'location' | 'company'
+  itemType: 'asset' | 'application' | 'catalog_item' | 'location' | 'company'
   itemId: string
   /** Show only these roles (default: every role the item can have). */
   roles?: PeopleRole[]
@@ -113,7 +113,7 @@ export function PeoplePanel({
   }
 
   const labelOf = (role: PeopleRole) => roles.find(r => r.role === role)?.label ?? role
-  const single = (role: PeopleRole) => role === 'application_owner'
+  const single = (role: PeopleRole) => SINGLE_HOLDER_ROLES.includes(role)
 
   return (
     <section className="bg-slate-800 rounded-lg border border-slate-700" aria-labelledby={`people-${itemId}`}>

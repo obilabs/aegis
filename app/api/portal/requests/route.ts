@@ -133,12 +133,16 @@ export async function POST(request: NextRequest) {
 
     const item = itemResult.rows[0]
 
-    // Find requester (contact linked to the current user)
+    // The requester is the current user's contact (service_requests.requester_id
+    // refers to contacts, migration 110). Every account has one since 110.
     const contactResult = await pool.query(
-      `SELECT id FROM contacts WHERE organization_id = $1 AND email = $2 LIMIT 1`,
+      `SELECT contact_id FROM users WHERE organization_id = $1 AND lower(email) = lower($2) LIMIT 1`,
       [orgId, session.user.email]
     )
-    const requesterId = contactResult.rows[0]?.id || null
+    const requesterId = contactResult.rows[0]?.contact_id || null
+    if (!requesterId) {
+      return NextResponse.json({ error: 'Your account has no contact record; ask an administrator to add one' }, { status: 400 })
+    }
 
     // Determine initial status
     const status = item.requires_approval ? 'pending_approval' : 'approved'
