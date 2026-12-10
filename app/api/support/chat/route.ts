@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { query, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { chat, GeminiError } from '@/lib/gemini'
-import { SUPPORT_SYSTEM_PROMPT, getUserContextBlock } from '@/lib/support-prompt'
+import { getUserContextBlock } from '@/lib/support-prompt'
+import { getPromptInstructions } from '@/lib/ai-prompts-store'
 import { determineAccessContext, getSecurityContextMessage } from '@/lib/ai-chat-security'
 import { getUserPermissions } from '@/lib/permissions'
 
@@ -151,18 +152,8 @@ export async function POST(request: NextRequest) {
       [conversationId, message.trim()]
     )
 
-    // Get custom system prompt if configured
-    let systemPrompt = SUPPORT_SYSTEM_PROMPT
-    try {
-      const customPrompt = await queryOne<{ value: string }>(
-        `SELECT value FROM site_settings WHERE key = 'ai_system_prompt'`
-      )
-      if (customPrompt?.value && customPrompt.value.trim()) {
-        systemPrompt = customPrompt.value
-      }
-    } catch {
-      // Use default prompt if query fails
-    }
+    // The organization's instructions (Settings > AI > Prompts), or our default
+    let systemPrompt = await getPromptInstructions('support_chat')
 
     // Append role-aware context so the AI tailors responses to this user's capabilities
     const accessContext = await determineAccessContext(userId, orgId)

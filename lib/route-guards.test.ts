@@ -62,7 +62,6 @@ const ALLOWED: Record<string, Reason> = {
 
   // ---- any signed-in user; rows limited to the caller ----
   'ai/chat/suggestions GET': "prompt suggestions from the caller's own tickets and public articles",
-  'ai/escalation-summary POST': "summarises the caller's own chat transcript from the request body",
   'features GET': 'feature flag states, used to render navigation',
   'portal/ai-disclaimer GET': 'static disclaimer text',
   'portal/assets/mine GET': "assets assigned to the caller's own contact",

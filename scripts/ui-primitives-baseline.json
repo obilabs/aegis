@@ -163,10 +163,6 @@
     "rawButton": 14,
     "adhocPill": 5
   },
-  "app/portal/settings/ai/prompts/page.tsx": {
-    "rawButton": 5,
-    "adhocPill": 1
-  },
   "app/portal/settings/api-keys/page.tsx": {
     "rawButton": 14,
     "adhocPill": 3

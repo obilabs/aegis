@@ -4,6 +4,8 @@ import { query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { openApiKey } from '@/lib/ai-provider-keys'
+import { KB_ARTICLE_FORMAT, withFixed } from '@/lib/ai-prompts'
+import { getPromptInstructions } from '@/lib/ai-prompts-store'
 
 interface AIProvider {
   id: string
@@ -18,25 +20,6 @@ interface AIModel {
   temperature: number
   max_tokens: number
 }
-
-const ARTICLE_GENERATION_PROMPT = `You are a technical writer for an IT support team. Generate a professional knowledge base article based on the topic provided.
-
-Output format (use markdown):
-- Start with a clear, concise title (do NOT include "# " prefix)
-- Write a 1-2 sentence summary
-- Write the article content with:
-  - Problem description or overview
-  - Step-by-step solution or guide
-  - Common variations or edge cases
-  - When to escalate (if applicable)
-- Use clear headings, numbered steps for procedures, and bullet points for lists
-- Keep language professional but accessible
-- Do not use emojis
-
-Return your response as JSON with this exact structure:
-{"title": "...", "summary": "...", "content": "...", "tags": ["tag1", "tag2"]}
-
-IMPORTANT: Return ONLY the JSON object, no markdown code fences, no extra text.`
 
 export async function POST(request: NextRequest) {
   const session = await auth.api.getSession({ headers: request.headers })
@@ -54,6 +37,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { topic, category, context } = body
+    const articlePrompt = withFixed(await getPromptInstructions('kb_article'), KB_ARTICLE_FORMAT)
 
     if (!topic?.trim()) {
       return NextResponse.json({ error: 'Topic is required' }, { status: 400 })
@@ -116,7 +100,7 @@ export async function POST(request: NextRequest) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            systemInstruction: { parts: [{ text: ARTICLE_GENERATION_PROMPT }] },
+            systemInstruction: { parts: [{ text: articlePrompt }] },
             generationConfig: { temperature: 0.7, maxOutputTokens: 4000 },
           }),
         }
@@ -131,7 +115,7 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify({
           model: modelName,
           messages: [
-            { role: 'system', content: ARTICLE_GENERATION_PROMPT },
+            { role: 'system', content: articlePrompt },
             { role: 'user', content: userPrompt },
           ],
           stream: false,
@@ -152,7 +136,7 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify({
           model: modelName,
           messages: [
-            { role: 'system', content: ARTICLE_GENERATION_PROMPT },
+            { role: 'system', content: articlePrompt },
             { role: 'user', content: userPrompt },
           ],
           temperature: 0.7,

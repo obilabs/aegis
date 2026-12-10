@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { EDITOR_ASSIST_FORMAT, withFixed } from '@/lib/ai-prompts'
+import { getPromptInstructions } from '@/lib/ai-prompts-store'
+import { openApiKey } from '@/lib/ai-provider-keys'
 import { requireStaff } from '@/lib/access'
 import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
@@ -16,14 +19,13 @@ interface AIProvider {
   id: string
   name: string
   api_url: string
-  api_key: string | null
+  api_key_encrypted: string | null
   is_local: boolean
 }
 
 interface AIModel {
   id: string
   model_name: string
-  system_prompt: string | null
   temperature: number
   max_tokens: number
 }
@@ -70,10 +72,10 @@ export async function POST(request: NextRequest) {
 
     // Get the active AI provider and model for this organization
     const providerResult = await query<AIProvider>(
-      `SELECT p.id, p.name, p.api_url, p.api_key, p.is_local
-       FROM ai_providers p
-       WHERE p.organization_id = $1 AND p.is_active = true
-       ORDER BY p.created_at DESC
+      `SELECT id, name, api_url, api_key_encrypted, is_local
+       FROM ai_providers
+       WHERE organization_id = $1 AND is_active = true
+       ORDER BY created_at DESC
        LIMIT 1`,
       [orgId]
     )
@@ -89,7 +91,7 @@ export async function POST(request: NextRequest) {
 
     // Get the default model for this provider
     const modelResult = await query<AIModel>(
-      `SELECT id, model_name, system_prompt, temperature, max_tokens
+      `SELECT id, model_name, temperature, max_tokens
        FROM ai_models
        WHERE provider_id = $1 AND is_active = true AND (use_case = 'general' OR is_default = true)
        ORDER BY is_default DESC
@@ -99,14 +101,12 @@ export async function POST(request: NextRequest) {
 
     const model = modelResult[0] || {
       model_name: provider.is_local ? 'llama2' : 'gpt-3.5-turbo',
-      system_prompt: null,
       temperature: 0.7,
       max_tokens: 2000,
     }
 
     // Build the full prompt
-    const systemPrompt = model.system_prompt || 
-      'You are a helpful IT documentation assistant. Respond with clean, well-formatted text. Do not include markdown code fences in your response.'
+    const systemPrompt = withFixed(await getPromptInstructions('editor_assist'), EDITOR_ASSIST_FORMAT)
     
     const fullPrompt = context 
       ? `${prompt}\n\nContext: ${context}\n\nText to process:\n${text}`
@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
       return await processWithOllama(provider.api_url, model.model_name, systemPrompt, fullPrompt, model.temperature)
     } else {
       // OpenAI-compatible API
-      return await processWithOpenAI(provider.api_url, provider.api_key!, model.model_name, systemPrompt, fullPrompt, model.temperature, model.max_tokens)
+      return await processWithOpenAI(provider.api_url, openApiKey(provider.api_key_encrypted) || '', model.model_name, systemPrompt, fullPrompt, model.temperature, model.max_tokens)
     }
 
   } catch (error) {

@@ -16,9 +16,7 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '..')
 
-const KNOWN: Record<string, number> = {
-  'app/portal/settings/ai/prompts/page.tsx': 1, // prompt Delete
-}
+const KNOWN: Record<string, number> = {}
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

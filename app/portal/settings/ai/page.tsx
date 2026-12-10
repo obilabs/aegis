@@ -1047,8 +1047,8 @@ export default function AISettingsPage() {
               <SparklesIcon className="h-5 w-5 text-purple-400" />
             </div>
             <div>
-              <h3 className="font-medium text-slate-200">AI Prompts & Presets</h3>
-              <p className="text-sm text-slate-500">Configure system prompts for different use cases</p>
+              <h3 className="font-medium text-slate-200">AI Prompts</h3>
+              <p className="text-sm text-slate-500">Edit the instructions each AI feature follows, with history and reset</p>
             </div>
           </div>
           <Link

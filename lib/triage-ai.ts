@@ -13,6 +13,8 @@ import { query, queryOne } from './db'
 import type { ActionState, ReplyInfo, TriageResult } from './triage'
 import { ACTION_STATES, classifyActionStateHeuristic } from './triage'
 import { openApiKey } from '@/lib/ai-provider-keys'
+import { TRIAGE_FORMAT } from '@/lib/ai-prompts'
+import { getPromptInstructions } from '@/lib/ai-prompts-store'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -106,7 +108,7 @@ interface TicketContext {
   replies: { role: string; timestamp: Date; content: string }[]
 }
 
-function buildTriagePrompt(ctx: TicketContext): string {
+function buildTriagePrompt(ctx: TicketContext, instructions: string): string {
   const repliesText = ctx.replies.length > 0
     ? ctx.replies
         .map(
@@ -116,8 +118,7 @@ function buildTriagePrompt(ctx: TicketContext): string {
         .join('\n---\n')
     : '(no replies yet)'
 
-  return `You are a helpdesk triage analyst. Analyze the most recent activity on this
-support ticket and classify what action is needed next.
+  return `${instructions.trim()}
 
 Ticket: ${ctx.prefix}-${ctx.ticketNumber}
 Subject: ${ctx.subject}
@@ -130,29 +131,7 @@ Last 5 replies (newest first):
 ${repliesText}
 ---
 
-Classify into exactly ONE action state:
-- new_unreviewed: New ticket that no agent has reviewed yet
-- needs_agent_action: The support agent needs to respond or take action NOW
-- needs_more_info: Not enough information to work on — agent should ask for details
-- escalation_needed: This needs someone with more expertise, access, or authority
-- waiting_on_user: Agent asked a question, waiting for user to respond
-- user_will_follow_up: User explicitly said they'll get back later
-- waiting_on_vendor: Waiting for an external vendor, supplier, or third party
-- waiting_on_internal: Waiting for another internal team or colleague
-- waiting_on_approval: A formal approval is pending
-- waiting_on_parts: Hardware, parts, or equipment ordered, awaiting delivery
-- scheduled: Work explicitly planned for a specific future date
-- on_hold: Paused for a reason not covered above
-- resolution_candidate: Issue appears resolved, user thanked agent, or fix was applied
-
-Respond in JSON only (no markdown, no extra text):
-{
-  "action_state": "...",
-  "confidence": 0.0-1.0,
-  "reasoning": "One sentence explaining your classification",
-  "suggested_status": "Status name if current status should change, or null",
-  "sla_should_pause": true/false
-}`
+${TRIAGE_FORMAT}`
 }
 
 // ─── Provider Call Functions ─────────────────────────────────────────────────
@@ -356,7 +335,7 @@ export async function classifyActionStateAI(
     assignedAgentName: ticket.assigned_agent_name,
     createdAt: ticket.created_at,
     replies: replyContext,
-  })
+  }, await getPromptInstructions('ticket_triage'))
 
   // Call AI provider
   let rawResponse: string
