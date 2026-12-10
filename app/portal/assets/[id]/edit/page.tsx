@@ -30,6 +30,9 @@ export default function EditAssetPage() {
         contact_id: asText(a.contact_id),
         warranty_expire: asText(a.warranty_expire).slice(0, 10),
         notes: asText(a.notes),
+        ownership: asText(a.ownership) || 'owned',
+        owned_by_company_id: asText(a.owned_by_company_id),
+        ownership_ends_on: asText(a.ownership_ends_on).slice(0, 10),
       }))
       .catch(() => setLoadError('Asset not found.'))
   }, [id])

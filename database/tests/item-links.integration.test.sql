@@ -1,4 +1,4 @@
--- Integration test: item_links (migrations 107 and 108).
+-- Integration test: item_links (migrations 107, 108 and 109).
 --
 -- The ends of a link are polymorphic, so no foreign key protects them; a
 -- trigger does. These tests check the trigger really refuses what it should
@@ -6,7 +6,11 @@
 -- not exist, to a type with no table) and accepts a valid link, that every
 -- added or removed link reaches the audit log with its actor, and that
 -- hard-deleting an item takes its links with it. T08 runs migration 108 on
--- sample asset_tickets rows and checks every row is accounted for.
+-- sample asset_tickets rows and checks every row is accounted for. T09-T13
+-- cover migration 109: people roles and the pairs they fit, a vendor's
+-- expert on a client's item, one application owner, a departed contact's
+-- roles staying, applications.owner_id moved with every row accounted for,
+-- asset ownership, and credentials.company_id no longer cascading.
 --
 -- Self-sufficient: creates its own organizations. Wrapped in BEGIN/ROLLBACK.
 
@@ -326,6 +330,270 @@ BEGIN
   ASSERT EXISTS (SELECT 1 FROM audit_log WHERE entity_id = v_id AND action = 'item_link_added'),
     'T08: the audit trigger was left disabled';
   RAISE NOTICE 'T08 passed (asset_tickets moved: 2 links, 1 already linked, 2 parked)';
+END $$;
+
+-- ===========================================================================
+-- T09: people roles fit only their pairs (migration 109); other roles stay
+--      free text; `application` is an item type.
+-- ===========================================================================
+DO $$
+DECLARE
+  v_app uuid; v_loc uuid; v_pat uuid; v_t uuid; v_err text; v_id uuid;
+BEGIN
+  INSERT INTO applications (organization_id, name) VALUES (il_v('org'), '109 app') RETURNING id INTO v_app;
+  INSERT INTO locations (organization_id, name) VALUES (il_v('org'), '109 site') RETURNING id INTO v_loc;
+  INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Pat', 'Owner') RETURNING id INTO v_pat;
+  INSERT INTO il_fx VALUES ('app', v_app), ('loc', v_loc), ('pat', v_pat);
+  SELECT v INTO v_t FROM il_fx WHERE k = 't1';
+
+  PERFORM il_insert(il_v('org'), 'asset', il_v('asset_own'), 'contact', v_pat, 'owner');
+  PERFORM il_insert(il_v('org'), 'asset', il_v('asset_own'), 'contact', v_pat, 'sme');
+  PERFORM il_insert(il_v('org'), 'application', v_app, 'contact', v_pat, 'application_owner');
+  PERFORM il_insert(il_v('org'), 'location', v_loc, 'contact', v_pat, 'site_contact');
+
+  -- A people role on a pair it does not fit is refused.
+  BEGIN
+    PERFORM il_insert(il_v('org'), 'ticket', v_t, 'contact', v_pat, 'owner');
+    v_err := NULL;
+  EXCEPTION WHEN integrity_constraint_violation THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%owner role%', format('T09: owner on a ticket was not refused: %s', v_err);
+  BEGIN
+    PERFORM il_insert(il_v('org'), 'asset', il_v('asset_own'), 'contact', v_pat, 'site_contact');
+    v_err := NULL;
+  EXCEPTION WHEN integrity_constraint_violation THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err IS NOT NULL, 'T09: site_contact on an asset was accepted';
+  BEGIN
+    PERFORM il_insert(il_v('org'), 'asset', il_v('asset_own'), 'application', v_app, 'sme');
+    v_err := NULL;
+  EXCEPTION WHEN integrity_constraint_violation THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err IS NOT NULL, 'T09: sme between two items (no contact) was accepted';
+
+  -- Roles outside the list are still free text, as 107 and 108 left them.
+  v_id := il_insert(il_v('org'), 'ticket', v_t, 'contact', v_pat, 'reported_by');
+  ASSERT v_id IS NOT NULL, 'T09: a free-text role was refused';
+  RAISE NOTICE 'T09 passed (people roles fit only their pairs; free-text roles unchanged)';
+END $$;
+
+-- ===========================================================================
+-- T10: a vendor's person may be the expert on a client's item; another
+--      client's person may not; the link takes the item's company.
+-- ===========================================================================
+DO $$
+DECLARE
+  v_vendor uuid; v_vc uuid; v_bc uuid; v_id uuid; v_err text; v_row item_links;
+BEGIN
+  INSERT INTO companies (organization_id, name, type) VALUES (il_v('org'), 'Imaging Vendor', 'vendor') RETURNING id INTO v_vendor;
+  INSERT INTO contacts (organization_id, first_name, last_name, company_id, contact_type)
+    VALUES (il_v('org'), 'Vic', 'Vendor', v_vendor, 'vendor') RETURNING id INTO v_vc;
+  INSERT INTO contacts (organization_id, first_name, last_name, company_id, contact_type)
+    VALUES (il_v('org'), 'Bea', 'Client-B', il_v('cb'), 'customer') RETURNING id INTO v_bc;
+  INSERT INTO il_fx VALUES ('vendor', v_vendor), ('vendor_contact', v_vc);
+
+  v_id := il_insert(il_v('org'), 'asset', il_v('asset_a'), 'contact', v_vc, 'sme');
+  SELECT * INTO v_row FROM item_links WHERE id = v_id;
+  ASSERT v_row.company_id = il_v('ca'), 'T10: the expert link did not take the client''s company';
+
+  BEGIN
+    PERFORM il_insert(il_v('org'), 'asset', il_v('asset_a'), 'contact', v_bc, 'sme');
+    v_err := NULL;
+  EXCEPTION WHEN integrity_constraint_violation THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%different client companies%', format('T10: client B''s person on client A''s asset: %s', v_err);
+
+  -- Without a people role the vendor's person is still a different company.
+  BEGIN
+    PERFORM il_insert(il_v('org'), 'asset', il_v('asset_a'), 'contact', v_vc, 'reference');
+    v_err := NULL;
+  EXCEPTION WHEN integrity_constraint_violation THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err IS NOT NULL, 'T10: the vendor exemption leaked to a free-text role';
+
+  -- vendor_contact joins a company to its own person.
+  PERFORM il_insert(il_v('org'), 'company', v_vendor, 'contact', v_vc, 'vendor_contact');
+  BEGIN
+    PERFORM il_insert(il_v('org'), 'company', v_vendor, 'contact', v_bc, 'vendor_contact');
+    v_err := NULL;
+  EXCEPTION WHEN integrity_constraint_violation THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err IS NOT NULL, 'T10: another company''s person was made the vendor contact';
+  RAISE NOTICE 'T10 passed (vendor expert on a client item; client people kept apart)';
+END $$;
+
+-- ===========================================================================
+-- T11: one application owner per application; a departed contact keeps the
+--      roles they held (soft delete), a hard delete removes them.
+-- ===========================================================================
+DO $$
+DECLARE
+  v_other uuid; v_refused boolean := false; v_n int;
+BEGIN
+  INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Sam', 'Second') RETURNING id INTO v_other;
+  BEGIN
+    PERFORM il_insert(il_v('org'), 'application', il_v('app'), 'contact', v_other, 'application_owner');
+  EXCEPTION WHEN unique_violation THEN v_refused := true;
+  END;
+  ASSERT v_refused, 'T11: an application got a second owner';
+  -- The second person can still be its expert.
+  PERFORM il_insert(il_v('org'), 'application', il_v('app'), 'contact', v_other, 'sme');
+
+  UPDATE contacts SET is_deleted = true, deleted_at = now() WHERE id = il_v('pat');
+  SELECT count(*) INTO v_n FROM item_links
+   WHERE ((a_type = 'contact' AND a_id = il_v('pat')) OR (b_type = 'contact' AND b_id = il_v('pat')))
+     AND role IN ('owner', 'sme', 'application_owner', 'site_contact');
+  ASSERT v_n = 4, format('T11: a departed contact kept %s of 4 roles', v_n);
+
+  DELETE FROM applications WHERE id = il_v('app');
+  SELECT count(*) INTO v_n FROM item_links WHERE a_type = 'application' AND a_id = il_v('app');
+  ASSERT v_n = 0, 'T11: a hard-deleted application kept its links';
+  RAISE NOTICE 'T11 passed (one application owner; departed people keep their roles)';
+END $$;
+
+-- ===========================================================================
+-- T12: migration 109 moves applications.owner_id into application_owner
+--      links. Put the column back with sample owners and run the file:
+--        * owner with a contact                    -> link
+--        * owner without a contact                 -> parked
+--        * owner whose contact two accounts share  -> parked
+--        * already linked to the owner's contact   -> skipped
+--        * already linked to someone else          -> parked
+--      and the counts add up, the move is audited once, the column is gone
+--      and the audit trigger is back on.
+-- ===========================================================================
+DO $$
+DECLARE
+  c1 uuid; c3 uuid; c4 uuid; c5 uuid; u1 uuid; u2 uuid; u3a uuid; u3b uuid; u4 uuid; u5 uuid;
+  ap1 uuid; ap2 uuid; ap3 uuid; ap4 uuid; ap5 uuid; ap6 uuid;
+BEGIN
+  INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Ann', 'One') RETURNING id INTO c1;
+  INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Shared', 'Contact') RETURNING id INTO c3;
+  INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Dee', 'Four') RETURNING id INTO c4;
+  INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Eve', 'Five') RETURNING id INTO c5;
+  INSERT INTO users (organization_id, email, contact_id) VALUES (il_v('org'), 'u1@il109.example', c1) RETURNING id INTO u1;
+  INSERT INTO users (organization_id, email) VALUES (il_v('org'), 'u2@il109.example') RETURNING id INTO u2;
+  INSERT INTO users (organization_id, email, contact_id) VALUES (il_v('org'), 'u3a@il109.example', c3) RETURNING id INTO u3a;
+  INSERT INTO users (organization_id, email, contact_id) VALUES (il_v('org'), 'u3b@il109.example', c3) RETURNING id INTO u3b;
+  INSERT INTO users (organization_id, email, contact_id) VALUES (il_v('org'), 'u4@il109.example', c4) RETURNING id INTO u4;
+  INSERT INTO users (organization_id, email, contact_id) VALUES (il_v('org'), 'u5@il109.example', c5) RETURNING id INTO u5;
+
+  ALTER TABLE applications ADD COLUMN owner_id uuid REFERENCES users(id) ON DELETE SET NULL;
+  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv owner', u1) RETURNING id INTO ap1;
+  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv no contact', u2) RETURNING id INTO ap2;
+  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv shared', u3a) RETURNING id INTO ap3;
+  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv linked', u4) RETURNING id INTO ap4;
+  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv other owner', u5) RETURNING id INTO ap5;
+  INSERT INTO applications (organization_id, name) VALUES (il_v('org'), 'mv no owner') RETURNING id INTO ap6;
+  PERFORM il_insert(il_v('org'), 'application', ap4, 'contact', c4, 'application_owner');
+  PERFORM il_insert(il_v('org'), 'application', ap5, 'contact', c1, 'application_owner');
+
+  INSERT INTO il_fx VALUES ('ap1', ap1), ('ap2', ap2), ('ap3', ap3), ('ap4', ap4), ('ap5', ap5), ('c1', c1), ('c4', c4);
+END $$;
+
+CREATE TEMP TABLE il109_before AS
+SELECT (SELECT count(*) FROM item_links) AS links,
+       (SELECT COALESCE(MAX(chain_seq), 0) FROM audit_log) AS audit_seq,
+       (SELECT count(*) FROM item_links_migration_unplaced) AS unplaced;
+
+\set item_links_outer_txn 1
+\ir ../migrations/109_people_roles_and_asset_ownership.sql
+\unset item_links_outer_txn
+
+DO $$
+DECLARE
+  v_n bigint; v_audit audit_log; v_ok boolean; v_reason text; v_id uuid;
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = 'public' AND table_name = 'applications' AND column_name = 'owner_id'),
+    'T12: applications.owner_id was not dropped';
+
+  SELECT count(*) - (SELECT links FROM il109_before) INTO v_n FROM item_links;
+  ASSERT v_n = 1, format('T12: expected 1 new link, got %s', v_n);
+  ASSERT EXISTS (SELECT 1 FROM item_links
+                  WHERE a_type = 'application' AND a_id = il_v('ap1') AND b_type = 'contact'
+                    AND b_id = il_v('c1') AND role = 'application_owner'), 'T12: the owner did not become a link';
+  SELECT count(*) INTO v_n FROM item_links WHERE a_type = 'application' AND a_id = il_v('ap4');
+  ASSERT v_n = 1, format('T12: the already-linked owner now has %s links', v_n);
+
+  SELECT count(*) - (SELECT unplaced FROM il109_before) INTO v_n FROM item_links_migration_unplaced;
+  ASSERT v_n = 3, format('T12: expected 3 parked owners, got %s', v_n);
+  ASSERT EXISTS (SELECT 1 FROM item_links_migration_unplaced
+                  WHERE source_table = 'applications.owner_id' AND source_row->>'id' = il_v('ap2')::text
+                    AND reason LIKE '%no contact record%'), 'T12: the owner without a contact was not parked';
+  ASSERT EXISTS (SELECT 1 FROM item_links_migration_unplaced
+                  WHERE source_table = 'applications.owner_id' AND source_row->>'id' = il_v('ap3')::text
+                    AND reason LIKE '%shared by 2 user accounts%'), 'T12: the shared contact was not parked';
+  ASSERT EXISTS (SELECT 1 FROM item_links_migration_unplaced
+                  WHERE source_table = 'applications.owner_id' AND source_row->>'id' = il_v('ap5')::text
+                    AND reason LIKE '%already has another owner%'), 'T12: the conflicting owner was not parked';
+
+  SELECT count(*) INTO v_n FROM audit_log
+   WHERE chain_seq > (SELECT audit_seq FROM il109_before) AND action = 'item_link_added';
+  ASSERT v_n = 0, format('T12: the move wrote %s per-link audit rows', v_n);
+  SELECT * INTO v_audit FROM audit_log
+   WHERE chain_seq > (SELECT audit_seq FROM il109_before) AND action = 'item_links_migrated'
+     AND organization_id = il_v('org');
+  ASSERT v_audit.id IS NOT NULL, 'T12: the move was not audited';
+  ASSERT (v_audit.new_values->>'moved')::int = 1
+     AND (v_audit.new_values->>'already_linked')::int = 1
+     AND (v_audit.new_values->>'unplaced')::int = 3,
+    format('T12: wrong counts in the audit row: %s', v_audit.new_values);
+  SELECT ok, first_break_reason INTO v_ok, v_reason
+    FROM verify_audit_log_chain((SELECT audit_seq FROM il109_before) + 1);
+  ASSERT v_ok, format('T12: the move broke the audit chain: %s', v_reason);
+
+  v_id := il_insert(il_v('org'), 'application', il_v('ap2'), 'contact', il_v('c4'), 'sme');
+  ASSERT EXISTS (SELECT 1 FROM audit_log WHERE entity_id = v_id AND action = 'item_link_added'),
+    'T12: the audit trigger was left disabled';
+  RAISE NOTICE 'T12 passed (applications.owner_id moved: 1 link, 1 already linked, 3 parked)';
+END $$;
+
+-- ===========================================================================
+-- T13: asset ownership rules, and companies with credentials or owned
+--      assets cannot be deleted from under them.
+-- ===========================================================================
+DO $$
+DECLARE
+  v_asset uuid; v_co uuid; v_state text; v_con text; v_refused int := 0;
+BEGIN
+  INSERT INTO assets (organization_id, name) VALUES (il_v('org'), 'copier') RETURNING id INTO v_asset;
+  ASSERT (SELECT ownership FROM assets WHERE id = v_asset) = 'owned', 'T13: ownership does not default to owned';
+
+  INSERT INTO companies (organization_id, name, type) VALUES (il_v('org'), 'Lessor', 'vendor') RETURNING id INTO v_co;
+  UPDATE assets SET ownership = 'leased', owned_by_company_id = v_co, ownership_ends_on = '2028-06-30'
+   WHERE id = v_asset;
+
+  BEGIN UPDATE assets SET ownership = 'borrowed' WHERE id = v_asset;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
+  BEGIN UPDATE assets SET owned_by_company_id = NULL WHERE id = v_asset;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
+  BEGIN UPDATE assets SET ownership = 'owned' WHERE id = v_asset;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
+  BEGIN UPDATE assets SET ownership = 'owned', owned_by_company_id = NULL WHERE id = v_asset;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
+  ASSERT v_refused = 4, format('T13: %s of 4 bad ownership states refused', v_refused);
+
+  BEGIN
+    DELETE FROM companies WHERE id = v_co;
+    v_con := NULL;
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS v_con = CONSTRAINT_NAME;
+  END;
+  ASSERT v_con = 'assets_owned_by_company_id_fkey', format('T13: deleting the owner of a leased asset: %s', v_con);
+
+  INSERT INTO companies (organization_id, name) VALUES (il_v('org'), 'cred holder') RETURNING id INTO v_co;
+  INSERT INTO credentials (organization_id, name, company_id) VALUES (il_v('org'), 'held', v_co);
+  BEGIN
+    DELETE FROM companies WHERE id = v_co;
+    v_con := NULL;
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS v_con = CONSTRAINT_NAME;
+  END;
+  ASSERT v_con = 'credentials_company_id_fkey', format('T13: deleting a company with credentials: %s', v_con);
+  ASSERT (SELECT confdeltype FROM pg_constraint WHERE conname = 'credentials_company_id_fkey') = 'r',
+    'T13: credentials.company_id is not ON DELETE RESTRICT';
+  RAISE NOTICE 'T13 passed (asset ownership checked; companies cannot be deleted from under their records)';
 END $$;
 
 ROLLBACK;

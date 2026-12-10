@@ -4,6 +4,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
+import { ASSET_OWNERSHIPS, ASSET_OWNERSHIP_LABELS } from '@/lib/asset-schema'
 
 interface Option { id: string; name: string }
 
@@ -22,6 +23,7 @@ const inputClass =
 export const EMPTY_ASSET_FORM = {
   name: '', asset_tag: '', type_id: '', status: 'active', make: '', model: '', serial_number: '',
   hostname: '', company_id: '', contact_id: '', warranty_expire: '', notes: '',
+  ownership: 'owned', owned_by_company_id: '', ownership_ends_on: '',
 }
 export type AssetFormValues = typeof EMPTY_ASSET_FORM
 
@@ -67,6 +69,15 @@ export function AssetForm({
   const set = (key: keyof AssetFormValues) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
       setForm(prev => ({ ...prev, [key]: e.target.value }))
+
+  // Owned by the organization: no owning company and no end date to keep.
+  const setOwnership = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const ownership = e.target.value
+    setForm(prev => ownership === 'owned'
+      ? { ...prev, ownership, owned_by_company_id: '', ownership_ends_on: '' }
+      : { ...prev, ownership })
+  }
+  const notOwned = form.ownership !== 'owned'
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -140,6 +151,32 @@ export function AssetForm({
             {contacts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
+        <div>
+          <label htmlFor="asset-ownership" className="block text-sm font-medium text-slate-300 mb-1">Ownership</label>
+          <select id="asset-ownership" value={form.ownership} onChange={setOwnership} className={inputClass}>
+            {ASSET_OWNERSHIPS.map(o => <option key={o} value={o}>{ASSET_OWNERSHIP_LABELS[o]}</option>)}
+          </select>
+          <p className="text-xs text-slate-500 mt-1">
+            {notOwned ? 'Your organization uses it; another company owns it.' : 'Your organization owns it.'}
+          </p>
+        </div>
+        {notOwned && (
+          <div>
+            <label htmlFor="asset-owned-by" className="block text-sm font-medium text-slate-300 mb-1">Owned by *</label>
+            <select id="asset-owned-by" required value={form.owned_by_company_id} onChange={set('owned_by_company_id')} className={inputClass}>
+              <option value="">Choose the owning company</option>
+              {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+        )}
+        {notOwned && (
+          <div>
+            <label htmlFor="asset-ownership-ends" className="block text-sm font-medium text-slate-300 mb-1">
+              {form.ownership === 'vendor_owned' ? 'Vendor takes it back on' : 'Lease or rental ends'}
+            </label>
+            <input id="asset-ownership-ends" type="date" value={form.ownership_ends_on} onChange={set('ownership_ends_on')} className={inputClass} />
+          </div>
+        )}
         <div className="sm:col-span-2">
           <label htmlFor="asset-notes" className="block text-sm font-medium text-slate-300 mb-1">Notes</label>
           <textarea id="asset-notes" rows={3} value={form.notes} onChange={set('notes')} className={inputClass} />

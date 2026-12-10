@@ -1,11 +1,23 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }))
-vi.mock('@/lib/db', () => ({ pool: { query } }))
+const { query, client } = vi.hoisted(() => ({
+  query: vi.fn(),
+  client: { query: vi.fn(), release: vi.fn() },
+}))
+vi.mock('@/lib/db', () => ({ pool: { query, connect: async () => client } }))
 
 import {
   ITEM_TYPES,
+  PEOPLE_ROLES,
+  PEOPLE_ROLE_ITEM_TYPES,
+  PeopleRoleError,
   addLink,
+  addPerson,
+  applicationOwnerUserId,
+  assertRoleFits,
+  listPeople,
+  peopleRolesFor,
+  removePerson,
   canonicalPair,
   countLinkedItems,
   isItemType,
@@ -20,16 +32,33 @@ const LOW = '11111111-1111-4111-8111-111111111111'
 const HIGH = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const USER = '22222222-2222-4222-8222-222222222222'
 
+const CONTACT = '33333333-3333-4333-8333-333333333333'
+const OTHER_CONTACT = '44444444-4444-4444-8444-444444444444'
+
 beforeEach(() => {
   query.mockReset()
   query.mockResolvedValue({ rows: [], rowCount: 0 })
+  client.query.mockReset()
+  client.query.mockResolvedValue({ rows: [], rowCount: 0 })
+  client.release.mockReset()
 })
 
+/** The newest migration that redefines a constraint or function, as text. */
+async function latestMigrationWith(marker: string): Promise<string> {
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const dir = join(__dirname, '..', 'database', 'migrations')
+  const files = readdirSync(dir).filter(f => f.endsWith('.sql')).sort().reverse()
+  for (const f of files) {
+    const sql = readFileSync(join(dir, f), 'utf8')
+    if (sql.includes(marker)) return sql
+  }
+  throw new Error(`no migration contains ${marker}`)
+}
+
 describe('item types', () => {
-  it('matches the CHECK constraint in migration 107', async () => {
-    const { readFileSync } = await import('node:fs')
-    const { join } = await import('node:path')
-    const sql = readFileSync(join(__dirname, '..', 'database', 'migrations', '107_item_links.sql'), 'utf8')
+  it('matches the CHECK constraint in the newest migration that sets it (109)', async () => {
+    const sql = await latestMigrationWith('item_links_a_type_check CHECK')
     const check = sql.match(/item_links_a_type_check CHECK \(a_type IN \(([\s\S]*?)\)\)/)
     expect(check).not.toBeNull()
     const inSql = [...check![1].matchAll(/'([a-z_]+)'/g)].map(m => m[1])
@@ -199,5 +228,113 @@ describe('removeAllLinksOf', () => {
     expect(await removeAllLinksOf(client, 'contact', [LOW])).toBe(4)
     expect(client.query).toHaveBeenCalledWith(expect.stringContaining('OR (b_type = $1'), ['contact', [LOW]])
     expect(query).not.toHaveBeenCalled()
+  })
+})
+
+describe('people roles', () => {
+  it('fit the same item types as item_link_people_role_types() in migration 109', async () => {
+    const sql = await latestMigrationWith('item_link_people_role_types(p_role text)')
+    const inSql = Object.fromEntries(
+      [...sql.matchAll(/WHEN '([a-z_]+)' THEN ARRAY\[([^\]]*)\]/g)].map(m => [
+        m[1], [...m[2].matchAll(/'([a-z_]+)'/g)].map(x => x[1]).sort(),
+      ]),
+    )
+    expect(Object.keys(inSql).sort()).toEqual([...PEOPLE_ROLES].sort())
+    for (const role of PEOPLE_ROLES) expect(inSql[role]).toEqual([...PEOPLE_ROLE_ITEM_TYPES[role]].sort())
+  })
+
+  it('lists the roles an item type can have', () => {
+    expect(peopleRolesFor('asset')).toEqual(['owner', 'sme'])
+    expect(peopleRolesFor('application')).toEqual(['owner', 'sme', 'application_owner'])
+    expect(peopleRolesFor('location')).toEqual(['site_contact'])
+    expect(peopleRolesFor('company')).toEqual(['vendor_contact'])
+    expect(peopleRolesFor('ticket')).toEqual([])
+  })
+
+  it('refuses a people role on a pair it does not fit, and leaves other roles free text', () => {
+    expect(() => assertRoleFits('owner', 'asset', 'contact')).not.toThrow()
+    expect(() => assertRoleFits('site_contact', 'contact', 'location')).not.toThrow()
+    expect(() => assertRoleFits('owner', 'contact', 'ticket')).toThrow(/owner role/)
+    expect(() => assertRoleFits('sme', 'asset', 'application')).toThrow()
+    expect(() => assertRoleFits('vendor_contact', 'asset', 'contact')).toThrow()
+    expect(() => assertRoleFits('caused_by', 'asset', 'ticket')).not.toThrow()
+    expect(() => assertRoleFits(null, 'asset', 'ticket')).not.toThrow()
+  })
+
+  it('addLink refuses a misplaced people role before touching the database', async () => {
+    await expect(addLink({
+      orgId: ORG, from: { type: 'ticket', id: LOW }, to: { type: 'contact', id: CONTACT }, role: 'owner',
+    })).rejects.toThrow(/owner role/)
+    expect(query).not.toHaveBeenCalled()
+  })
+
+  it('lists people with departed contacts marked former', async () => {
+    query.mockResolvedValueOnce({
+      rows: [
+        { id: 'l1', role: 'owner', contact_id: CONTACT, name: 'Ada Lovelace', email: 'ada@x.example', company_name: null, former: false },
+        { id: 'l2', role: 'sme', contact_id: OTHER_CONTACT, name: null, email: 'gone@x.example', company_name: 'Vendor', former: true },
+      ],
+      rowCount: 2,
+    })
+    const people = await listPeople({ orgId: ORG, item: { type: 'asset', id: LOW } })
+    expect(people).toEqual([
+      { linkId: 'l1', role: 'owner', contactId: CONTACT, name: 'Ada Lovelace', email: 'ada@x.example', companyName: null, former: false },
+      { linkId: 'l2', role: 'sme', contactId: OTHER_CONTACT, name: 'gone@x.example', email: 'gone@x.example', companyName: 'Vendor', former: true },
+    ])
+    const [sql, params] = query.mock.calls[0]
+    expect(sql).not.toContain('is_deleted = false') // departed people stay listed
+    expect(params).toEqual([ORG, 'asset', LOW, [...PEOPLE_ROLES]])
+  })
+
+  it('adds a role the item can have, and refuses one it cannot', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: 'new' }], rowCount: 1 })
+    expect(await addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'sme' })).toBe(true)
+    expect(query.mock.calls[0][1].slice(3, 8)).toEqual(['asset', LOW, 'contact', CONTACT, 'sme'])
+
+    await expect(addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'site_contact' }))
+      .rejects.toBeInstanceOf(PeopleRoleError)
+    await expect(addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'boss' }))
+      .rejects.toThrow(/Unknown role/)
+  })
+
+  it('replaces the application owner in one transaction', async () => {
+    client.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('JOIN contacts c')) {
+        return { rows: [{ id: 'old', role: 'application_owner', contact_id: OTHER_CONTACT, name: 'Old', email: null, company_name: null, former: false }], rowCount: 1 }
+      }
+      if (sql.includes('INSERT INTO item_links')) return { rows: [{ id: 'new' }], rowCount: 1 }
+      return { rows: [], rowCount: 1 }
+    })
+    const added = await addPerson({
+      orgId: ORG, item: { type: 'application', id: LOW }, contactId: CONTACT, role: 'application_owner',
+    })
+    expect(added).toBe(true)
+    const sqls = client.query.mock.calls.map(c => String(c[0]).trim().split(/\s+/).slice(0, 3).join(' '))
+    expect(sqls[0]).toBe('BEGIN')
+    expect(client.query.mock.calls.some(c => String(c[0]).includes('DELETE FROM item_links')
+      && (c[1] as unknown[]).includes(OTHER_CONTACT))).toBe(true)
+    expect(client.query.mock.calls.some(c => String(c[0]).includes('INSERT INTO item_links')
+      && (c[1] as unknown[]).includes(CONTACT))).toBe(true)
+    expect(sqls[sqls.length - 1]).toBe('COMMIT')
+    expect(client.release).toHaveBeenCalled()
+    expect(query).not.toHaveBeenCalled()
+  })
+
+  it('removes a role and says whether anything was removed', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 1 })
+    expect(await removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' })).toBe(true)
+    expect(query.mock.calls[0][1].slice(2)).toEqual([ORG, 'contact', CONTACT, 'location', LOW, false, 'site_contact'])
+    expect(await removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' })).toBe(false)
+  })
+
+  it('resolves the application owner to a user account', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: USER }], rowCount: 1 })
+    expect(await applicationOwnerUserId(ORG, LOW)).toBe(USER)
+    const [sql, params] = query.mock.calls[0]
+    expect(sql).toContain("il.role = 'application_owner'")
+    expect(sql).toContain('u.contact_id = il.b_id')
+    expect(params).toEqual([ORG, LOW])
+    expect(await applicationOwnerUserId(ORG, LOW)).toBeNull()
+    expect(await applicationOwnerUserId(ORG, 'not-a-uuid')).toBeNull()
   })
 })

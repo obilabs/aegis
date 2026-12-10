@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { PeoplePanel } from '@/components/items/PeoplePanel'
 
 interface Application {
   id: string
@@ -14,8 +15,9 @@ interface Application {
   cost_per_license: number | null
   license_type: string | null
   is_active: boolean
-  owner_id: string | null
+  owner_contact_id: string | null
   owner_name: string | null
+  owner_is_former: boolean | null
   vendor_id: string | null
   vendor_name: string | null
   created_at: string
@@ -221,7 +223,7 @@ export default function ApplicationsSettingsPage() {
                     {app.cost_per_license ? `$${app.cost_per_license}/license` : '—'}
                   </td>
                   <td className="p-4 text-sm text-slate-300">
-                    {app.owner_name || '—'}
+                    {app.owner_name ? `${app.owner_name}${app.owner_is_former ? ' (former)' : ''}` : '—'}
                   </td>
                   <td className="p-4">
                     <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${
@@ -352,10 +354,20 @@ export default function ApplicationsSettingsPage() {
                   placeholder="Instructions for IT staff when provisioning this application"
                 />
               </div>
+              {editing ? (
+                <PeoplePanel
+                  itemType="application"
+                  itemId={editing.id}
+                  roles={['application_owner', 'sme']}
+                  title="People"
+                />
+              ) : (
+                <p className="text-xs text-slate-500">Add the application first, then choose its owner and experts.</p>
+              )}
             </div>
             <div className="p-6 border-t border-slate-700 flex justify-end gap-3">
               <button
-                onClick={() => setShowModal(false)}
+                onClick={() => { setShowModal(false); fetchApplications() }}
                 className="px-4 py-2 text-slate-400 hover:text-slate-200 text-sm"
               >
                 Cancel

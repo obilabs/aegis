@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
+import { PeoplePanel } from '@/components/items/PeoplePanel'
+import { ASSET_OWNERSHIP_LABELS, type AssetOwnership } from '@/lib/asset-schema'
 
 interface Asset {
   id: string
@@ -28,6 +30,10 @@ interface Asset {
   contact_phone: string | null
   company_id: string | null
   company_name: string | null
+  ownership: AssetOwnership
+  owned_by_company_id: string | null
+  owned_by_company_name: string | null
+  ownership_ends_on: string | null
   location_id: string | null
   location_name: string | null
   location_address: string | null
@@ -58,6 +64,10 @@ function getStatusColor(status: string) {
 
 function formatDate(d: string | null) {
   if (!d) return '—'
+  // Date columns arrive as midnight UTC; read the calendar day, not the
+  // instant, or a browser west of UTC shows the day before.
+  const day = /^(\d{4})-(\d{2})-(\d{2})T00:00:00(\.000)?Z$/.exec(d)
+  if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toLocaleDateString()
   return new Date(d).toLocaleDateString()
 }
 
@@ -227,6 +237,25 @@ export default function AssetDetailPage() {
                   <DetailField label="Purchase Date" value={formatDate(asset.purchase_date)} />
                   <DetailField label="Install Date" value={formatDate(asset.install_date)} />
                   <DetailField label="Warranty Expiry" value={formatDate(asset.warranty_expire)} />
+                  <DetailField label="Ownership" value={ASSET_OWNERSHIP_LABELS[asset.ownership] ?? asset.ownership} />
+                  {asset.ownership !== 'owned' && (
+                    <>
+                      <div>
+                        <label className="text-xs text-slate-500 uppercase tracking-wider">Owned By</label>
+                        <p className="mt-1">
+                          {asset.owned_by_company_id ? (
+                            <Link href={`/portal/companies/${asset.owned_by_company_id}`} className="text-slate-200 hover:text-brand-400">
+                              {asset.owned_by_company_name}
+                            </Link>
+                          ) : '—'}
+                        </p>
+                      </div>
+                      <DetailField
+                        label={asset.ownership === 'vendor_owned' ? 'Vendor Takes It Back' : 'Lease or Rental Ends'}
+                        value={formatDate(asset.ownership_ends_on)}
+                      />
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -343,6 +372,8 @@ export default function AssetDetailPage() {
               )}
             </div>
           </div>
+
+          <PeoplePanel itemType="asset" itemId={asset.id} />
 
           <div className="bg-slate-800 rounded-lg border border-slate-700">
             <div className="p-4 border-b border-slate-700">

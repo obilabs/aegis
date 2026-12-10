@@ -16,28 +16,26 @@
  */
 
 import { pool } from '@/lib/db'
+import {
+  ITEM_TYPES,
+  PEOPLE_ROLES,
+  PEOPLE_ROLE_ITEM_TYPES,
+  PEOPLE_ROLE_LABELS,
+  SINGLE_HOLDER_ROLES,
+  assertRoleFits,
+  isItemType,
+  isPeopleRole,
+  peopleRolesFor,
+  type ItemType,
+  type PeopleRole,
+} from '@/lib/item-types'
 
-/** Every item type a link may join. Same list as the CHECK in migration 107. */
-export const ITEM_TYPES = [
-  'asset',
-  'credential',
-  'contact',
-  'kb_article',
-  'document',
-  'domain',
-  'website',
-  'certificate',
-  'software',
-  'network',
-  'location',
-  'system',
-  'ticket',
-  'recurring_ticket',
-  'project',
-  'company',
-] as const
-
-export type ItemType = (typeof ITEM_TYPES)[number]
+// Re-exported so callers keep one import for links.
+export {
+  ITEM_TYPES, PEOPLE_ROLES, PEOPLE_ROLE_ITEM_TYPES, PEOPLE_ROLE_LABELS,
+  assertRoleFits, isItemType, isPeopleRole, peopleRolesFor,
+}
+export type { ItemType, PeopleRole }
 
 export interface ItemRef {
   type: ItemType
@@ -67,10 +65,6 @@ export interface Queryable {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_ROLE_LENGTH = 50
-
-export function isItemType(value: unknown): value is ItemType {
-  return typeof value === 'string' && (ITEM_TYPES as readonly string[]).includes(value)
-}
 
 function checkRef(ref: ItemRef): ItemRef {
   if (!isItemType(ref.type)) throw new Error(`Unknown item type: ${String(ref.type)}`)
@@ -134,6 +128,7 @@ export async function addLink(
   db: Queryable = pool,
 ): Promise<string | null> {
   const { a, b } = canonicalPair(input.from, input.to)
+  assertRoleFits(normalizeRole(input.role), a.type, b.type)
   const note = input.note?.trim() ? input.note.trim() : null
   const res = await db.query(
     `WITH ${ACTOR_CTE}
@@ -251,4 +246,152 @@ export async function removeAllLinksOf(
     [itemType, itemIds],
   )
   return res.rowCount ?? 0
+}
+
+/** Answer to a request that still sends applications.owner_id (dropped in migration 109). */
+export const OWNER_MOVED =
+  'owner_id is no longer stored on the application. Set the application owner with POST /api/portal/items/application/<id>/people and { "contactId": ..., "role": "application_owner" }.'
+
+/** A person holding a people role for an item, as shown on the item. */
+export interface ItemPerson {
+  /** item_links.id */
+  linkId: string
+  role: PeopleRole
+  contactId: string
+  name: string
+  email: string | null
+  companyName: string | null
+  /** The contact was deleted (soft): they held the role and have left. */
+  former: boolean
+}
+
+/**
+ * The people roles of one item, departed people included (shown as former).
+ * Ordered by role, then name.
+ */
+export async function listPeople(
+  input: { orgId: string; item: ItemRef },
+  db: Queryable = pool,
+): Promise<ItemPerson[]> {
+  const item = checkRef(input.item)
+  if (item.type === 'contact') throw new Error('A contact has no people roles of its own')
+  const res = await db.query(
+    `SELECT l.id, l.role, c.id AS contact_id,
+            NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS name,
+            c.email, co.name AS company_name, COALESCE(c.is_deleted, false) AS former
+       FROM (
+         SELECT id, b_id AS contact_id, role FROM item_links
+          WHERE organization_id = $1 AND a_type = $2 AND a_id = $3 AND b_type = 'contact'
+         UNION ALL
+         SELECT id, a_id, role FROM item_links
+          WHERE organization_id = $1 AND b_type = $2 AND b_id = $3 AND a_type = 'contact'
+       ) l
+       JOIN contacts c ON c.id = l.contact_id
+       LEFT JOIN companies co ON co.id = c.company_id
+      WHERE l.role = ANY($4::text[])
+      ORDER BY array_position($4::text[], l.role), c.is_deleted, name, l.id`,
+    [input.orgId, item.type, item.id, [...PEOPLE_ROLES]],
+  )
+  return res.rows.map((r: any) => ({
+    linkId: r.id,
+    role: r.role,
+    contactId: r.contact_id,
+    name: r.name ?? r.email ?? 'Unnamed contact',
+    email: r.email,
+    companyName: r.company_name,
+    former: r.former === true,
+  }))
+}
+
+/** Thrown for a people-role request the item cannot take; the message is for the user. */
+export class PeopleRoleError extends Error {}
+
+function checkPeopleRole(item: ItemRef, role: unknown): PeopleRole {
+  if (!isPeopleRole(role)) throw new PeopleRoleError(`Unknown role. Use one of: ${PEOPLE_ROLES.join(', ')}`)
+  if (!PEOPLE_ROLE_ITEM_TYPES[role].includes(item.type)) {
+    throw new PeopleRoleError(`A ${item.type} cannot have a ${PEOPLE_ROLE_LABELS[role].toLowerCase()}`)
+  }
+  return role
+}
+
+/**
+ * Give a contact a people role on an item. For a role one person holds at a
+ * time (application owner) the previous holder is replaced, in one
+ * transaction. Returns false when the contact already holds the role.
+ */
+export async function addPerson(input: {
+  orgId: string
+  item: ItemRef
+  contactId: string
+  role: unknown
+  actor?: LinkActor
+}): Promise<boolean> {
+  const item = checkRef(input.item)
+  const role = checkPeopleRole(item, input.role)
+  const contact: ItemRef = { type: 'contact', id: input.contactId }
+  if (!SINGLE_HOLDER_ROLES.includes(role)) {
+    return (await addLink({ orgId: input.orgId, from: item, to: contact, role, actor: input.actor })) !== null
+  }
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const current = await listPeople({ orgId: input.orgId, item }, client)
+    const holders = current.filter(p => p.role === role)
+    if (holders.some(p => p.contactId === contact.id.toLowerCase())) {
+      await client.query('ROLLBACK')
+      return false
+    }
+    for (const p of holders) {
+      await removeLinks({ orgId: input.orgId, from: item, to: { type: 'contact', id: p.contactId }, role, actor: input.actor }, client)
+    }
+    const id = await addLink({ orgId: input.orgId, from: item, to: contact, role, actor: input.actor }, client)
+    await client.query('COMMIT')
+    return id !== null
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
+}
+
+/** Take a people role away from a contact. Returns whether a link was removed. */
+export async function removePerson(input: {
+  orgId: string
+  item: ItemRef
+  contactId: string
+  role: unknown
+  actor?: LinkActor
+}): Promise<boolean> {
+  const item = checkRef(input.item)
+  const role = checkPeopleRole(item, input.role)
+  const n = await removeLinks({
+    orgId: input.orgId, from: item, to: { type: 'contact', id: input.contactId }, role, actor: input.actor,
+  })
+  return n > 0
+}
+
+/**
+ * The user account of an application's owner: the application_owner link's
+ * contact, through users.contact_id. Null when the application has no owner
+ * or the owner has no account. Requests for the application are routed here
+ * (lib/fulfillment.ts); a departed owner still resolves, as owner_id did.
+ */
+export async function applicationOwnerUserId(
+  orgId: string,
+  applicationId: string,
+  db: Queryable = pool,
+): Promise<string | null> {
+  if (!UUID_RE.test(applicationId)) return null
+  const res = await db.query(
+    `SELECT u.id
+       FROM item_links il
+       JOIN users u ON u.contact_id = il.b_id AND u.organization_id = il.organization_id
+      WHERE il.organization_id = $1 AND il.a_type = 'application' AND il.a_id = $2
+        AND il.b_type = 'contact' AND il.role = 'application_owner'
+      ORDER BY u.created_at, u.id
+      LIMIT 1`,
+    [orgId, applicationId],
+  )
+  return res.rows[0]?.id ?? null
 }

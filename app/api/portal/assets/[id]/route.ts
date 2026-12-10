@@ -4,7 +4,7 @@ import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
 import { getUserPermissions } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
-import { updateAssetSchema, UPDATABLE_ASSET_COLUMNS } from '@/lib/asset-schema'
+import { updateAssetSchema, UPDATABLE_ASSET_COLUMNS, ownershipProblem } from '@/lib/asset-schema'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
@@ -48,6 +48,10 @@ export async function GET(
         c.phone as contact_phone,
         a.company_id,
         co.name as company_name,
+        a.ownership,
+        a.owned_by_company_id,
+        oc.name as owned_by_company_name,
+        a.ownership_ends_on,
         a.location_id,
         COALESCE(l.name, a.physical_location) as location_name,
         l.address as location_address,
@@ -57,6 +61,7 @@ export async function GET(
       LEFT JOIN asset_types at ON a.type_id = at.id
       LEFT JOIN contacts c ON a.contact_id = c.id
       LEFT JOIN companies co ON a.company_id = co.id
+      LEFT JOIN companies oc ON a.owned_by_company_id = oc.id
       LEFT JOIN locations l ON a.location_id = l.id
       WHERE a.id = $1
         AND a.organization_id = $2
@@ -100,7 +105,8 @@ async function staffContext(request: NextRequest) {
 
 /**
  * PATCH /api/portal/assets/[id]: change the fields sent. Referenced type,
- * company and contact must belong to this organization.
+ * company, contact and owning company must belong to this organization, and
+ * the ownership fields must agree once merged with what is stored.
  */
 export async function PATCH(
   request: NextRequest,
@@ -123,10 +129,19 @@ export async function PATCH(
     )
     if (existing.rows.length === 0) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
 
+    // Back to owned: the owning company and end date go with it unless sent.
+    if (data.ownership === 'owned') {
+      if (!('owned_by_company_id' in data)) data.owned_by_company_id = null
+      if (!('ownership_ends_on' in data)) data.ownership_ends_on = null
+    }
+    const ownership = ownershipProblem({ ...existing.rows[0], ...data } as Parameters<typeof ownershipProblem>[0])
+    if (ownership) return NextResponse.json({ error: ownership }, { status: 400 })
+
     const refs: Array<[string, unknown, string]> = [
       ['asset_types', data.type_id, 'Asset type'],
       ['companies', data.company_id, 'Company'],
       ['contacts', data.contact_id, 'Contact'],
+      ['companies', data.owned_by_company_id, 'Owning company'],
     ]
     for (const [table, refId, label] of refs) {
       if (!refId) continue
@@ -140,7 +155,8 @@ export async function PATCH(
       if (!(col in data)) continue
       let v = data[col]
       if (col === 'notes') v = typeof v === 'string' && v.trim() ? v.trim() : null
-      if ((col === 'type_id' || col === 'company_id' || col === 'contact_id') && !v) v = null
+      if ((col === 'type_id' || col === 'company_id' || col === 'contact_id' ||
+           col === 'owned_by_company_id' || col === 'ownership_ends_on') && !v) v = null
       values.push(v)
       sets.push(`${col} = $${values.length}`)
     }
