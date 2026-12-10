@@ -38,7 +38,8 @@ the Settings screen.
 
 | BookStack | Result |
 |-----------|--------|
-| v0.29.3, v0.30.7 | Not supported: the API has no pages endpoint. The import refuses and asks for an upgrade. |
+| v0.29.3 | Not supported: the API has no pages endpoint. Check connection refuses with an upgrade message and no import starts (tested through the screen). |
+| v0.30.7 | Not supported: its API has books, chapters and shelves but no pages (checked against the API directly). |
 | v22.11.1 | 306 articles, 70 categories, 153 images (scaled and full-size copies are separate files). Every image loads; images are refused to anonymous requests. |
 | v24.12.1 | Same result. |
 | v26.12 | Same result. |
