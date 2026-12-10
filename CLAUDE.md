@@ -136,6 +136,16 @@ roles and shows as "(former)". `applications.owner_id` is gone: the owner is the
 `lib/item-types.ts` holds the types and roles without the database, for client
 components.
 
+Migration 110 adds the `catalog_item` type and the `catalog_item_owner` role
+(`catalog_items.owner_id` is gone the same way), and
+`applications.request_handling` (`owner_approves` default / `it_only` /
+`owner_handles`). Who approves a service request and who gets the fulfilment
+ticket is decided ONLY in `lib/request-routing.ts` (`ROUTING_JOIN`, `decide`,
+`fulfilmentAssignee`); approve/reject go through `lib/request-decisions.ts`,
+which records `request_approvals.decided_as` and audits an admin override.
+Every user account has a contact (setup creates it; 110 backfilled), and
+`service_requests.requester_id` is a contact.
+
 ## API Routes
 
 Two API layers:

@@ -1,0 +1,87 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import type { UserPermissions } from './permissions'
+import {
+  REQUEST_HANDLING,
+  approverOf,
+  decide,
+  fulfilmentAssignee,
+  routingFromRow,
+  type Routing,
+} from './request-routing'
+
+const OWNER = '22222222-2222-4222-8222-222222222222'
+const OTHER = '33333333-3333-4333-8333-333333333333'
+
+const endUser: UserPermissions = { capabilities: [], ticketAccess: 'own', adminAccess: false }
+const manager: UserPermissions = { capabilities: ['reports'], ticketAccess: 'team', adminAccess: false }
+const helpdesk: UserPermissions = { capabilities: ['triage'], ticketAccess: 'all', adminAccess: false }
+const admin: UserPermissions = { capabilities: [], ticketAccess: 'all', adminAccess: true }
+
+function routing(handling: Routing['handling'], owner: string | null = OWNER): Routing {
+  return { handling, applicationName: 'Slack', ownerUserId: owner, ownerName: owner ? 'Olive Owner' : null, ownerSource: owner ? 'application' : null }
+}
+
+describe('request handling', () => {
+  it('matches the CHECK in migration 110', () => {
+    const sql = readFileSync(join(__dirname, '..', 'database', 'migrations', '110_owner_approves_requests.sql'), 'utf8')
+    const check = sql.match(/CHECK \(request_handling IN \(([^)]*)\)\)/)
+    expect(check).not.toBeNull()
+    expect([...check![1].matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort()).toEqual([...REQUEST_HANDLING].sort())
+  })
+
+  it('defaults to owner_approves when the row has no application', () => {
+    expect(routingFromRow({ rr_handling: null }).handling).toBe('owner_approves')
+  })
+})
+
+describe('owner_approves (default)', () => {
+  const r = routing('owner_approves')
+  it('the owner approves', () => {
+    expect(approverOf(r)).toEqual({ kind: 'owner', userId: OWNER, name: 'Olive Owner' })
+    expect(decide(r, { userId: OWNER, perms: endUser })).toEqual({ allowed: true, as: 'owner' })
+  })
+  it('the fulfilment ticket goes to the IT queue', () => {
+    expect(fulfilmentAssignee(r)).toBeNull()
+  })
+  it('an administrator may decide in the owner\'s place, as an override', () => {
+    expect(decide(r, { userId: OTHER, perms: admin })).toEqual({ allowed: true, as: 'admin_override' })
+  })
+  it('triage, managers and others may not', () => {
+    for (const perms of [helpdesk, manager, endUser]) {
+      expect(decide(r, { userId: OTHER, perms }).allowed).toBe(false)
+    }
+  })
+  it('with no owner, IT decides', () => {
+    const none = routing('owner_approves', null)
+    expect(approverOf(none)).toEqual({ kind: 'it' })
+    expect(decide(none, { userId: OTHER, perms: helpdesk })).toEqual({ allowed: true, as: 'it' })
+    expect(decide(none, { userId: OTHER, perms: admin })).toEqual({ allowed: true, as: 'it' })
+    expect(decide(none, { userId: OTHER, perms: manager }).allowed).toBe(false)
+  })
+})
+
+describe('it_only', () => {
+  const r = routing('it_only')
+  it('IT approves and fulfils; the owner is not involved', () => {
+    expect(approverOf(r)).toEqual({ kind: 'it' })
+    expect(fulfilmentAssignee(r)).toBeNull()
+    expect(decide(r, { userId: OWNER, perms: endUser }).allowed).toBe(false)
+    expect(decide(r, { userId: OTHER, perms: helpdesk })).toEqual({ allowed: true, as: 'it' })
+    expect(decide(r, { userId: OTHER, perms: admin })).toEqual({ allowed: true, as: 'it' })
+  })
+})
+
+describe('owner_handles', () => {
+  const r = routing('owner_handles')
+  it('the owner approves and the ticket is assigned to them', () => {
+    expect(decide(r, { userId: OWNER, perms: endUser })).toEqual({ allowed: true, as: 'owner' })
+    expect(fulfilmentAssignee(r)).toBe(OWNER)
+  })
+  it('with no owner, IT approves and the ticket stays in the IT queue', () => {
+    const none = routing('owner_handles', null)
+    expect(approverOf(none)).toEqual({ kind: 'it' })
+    expect(fulfilmentAssignee(none)).toBeNull()
+  })
+})

@@ -23,6 +23,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     articles: [
       'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
+      'aegis-request-approvals',
     ],
   },
   {
@@ -87,7 +88,11 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // Bumped to 23 (2026-12-10) for `aegis-people-and-ownership`, added with
 // people roles (owner, expert, site contact, application owner, vendor
 // contact) and asset ownership (migration 109).
-export const CONTENT_VERSION = 23
+// Bumped to 24 (2026-12-10) for `aegis-request-approvals`, added when service
+// requests went to the owner for approval and to IT for the work (migration
+// 110); `aegis-people-and-ownership` describes the application owner's part
+// and the catalog item owner.
+export const CONTENT_VERSION = 24
 
 interface SystemArticle {
   slug: string
@@ -1835,7 +1840,8 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <ul>
 <li><strong>Owner</strong> (assets, applications, software, knowledge base articles): the person accountable for it. They approve changes, decide when it is replaced, and answer for it in an audit.</li>
 <li><strong>Subject matter expert</strong> (the same items): the person who knows how it works. Often not the owner: the finance director owns the accounting system, the vendor's engineer knows it. An item can have several experts.</li>
-<li><strong>Application owner</strong> (applications): the one person service requests for that application are sent to. Approve a request for access to it and the fulfilment ticket is assigned to this person's account. There is one at a time; choosing a new one replaces the old.</li>
+<li><strong>Application owner</strong> (applications): the one person who approves service requests for that application. IT does the work unless the application says the owner does; see <a href="/portal/kb/aegis-request-approvals">Who approves a service request</a>. There is one at a time; choosing a new one replaces the old.</li>
+<li><strong>Catalog item owner</strong> (service catalog items): the same, for one catalog item, when it is not the application's owner who should decide.</li>
 <li><strong>Site contact</strong> (locations): who to call to get into a building or a comms room.</li>
 <li><strong>Vendor contact</strong> (companies): your contact at a vendor or partner.</li>
 </ul>
@@ -1845,6 +1851,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <ul>
 <li><strong>Assets</strong>: the <em>People</em> panel on the asset's page. Staff can add and remove people.</li>
 <li><strong>Applications</strong>: <em>Settings &gt; Applications</em>, then <em>Edit</em>. Only admins can change them, as for the rest of the application's settings.</li>
+<li><strong>Catalog items</strong>: <em>Settings &gt; Service Catalog</em>, then <em>Edit</em> (admins).</li>
 </ul>
 <p>Every added or removed role is in the activity log with who made the change.</p>
 
@@ -1866,7 +1873,48 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-contacts-users">Understanding Contacts &amp; Users</a></li>
 <li><a href="/portal/kb/aegis-companies">Company Management</a></li>
 </ul>`,
-    contentPlain: `Who Is Responsible: People Roles and Asset Ownership. Aegis records who is responsible for an item as people roles on the item. Owner (assets, applications, software, KB articles): accountable, approves changes, answers in an audit. Subject matter expert (same items): knows how it works; may be at a vendor; several allowed. Application owner (applications): the one person service requests for the application go to; one at a time, a new one replaces the old. Site contact (locations): who to call to get into a site. Vendor contact (companies): your contact at a vendor or partner. Roles are contacts, so people at other companies can hold them without a login; each role fits only its item types and other combinations are refused. Set them in the People panel on an asset page (staff) and in Settings > Applications > Edit (admins). Every change is in the activity log. A contact who has left (soft-deleted) keeps the roles they held, shown as (former), because an empty field hides the gap and loses the audit trail; add the new person and remove the former one. A former contact cannot get new roles; only permanent deletion removes their roles. Asset ownership: Owned (default), Leased, Rented or Vendor-owned. When not owned, choose the owning company (required) and optionally when the lease or rental ends or the vendor takes it back. You do not dispose of or repair equipment you do not own without the owner, and an unnoticed lease end costs money. A company that owns one of your assets cannot be deleted until the asset is changed.`,
+    contentPlain: `Who Is Responsible: People Roles and Asset Ownership. Aegis records who is responsible for an item as people roles on the item. Owner (assets, applications, software, KB articles): accountable, approves changes, answers in an audit. Subject matter expert (same items): knows how it works; may be at a vendor; several allowed. Application owner (applications): the one person who approves service requests for the application; IT does the work unless the application says the owner does (see Who approves a service request); one at a time, a new one replaces the old. Catalog item owner (catalog items): the same for one catalog item. Site contact (locations): who to call to get into a site. Vendor contact (companies): your contact at a vendor or partner. Roles are contacts, so people at other companies can hold them without a login; each role fits only its item types and other combinations are refused. Set them in the People panel on an asset page (staff) and in Settings > Applications > Edit (admins). Every change is in the activity log. A contact who has left (soft-deleted) keeps the roles they held, shown as (former), because an empty field hides the gap and loses the audit trail; add the new person and remove the former one. A former contact cannot get new roles; only permanent deletion removes their roles. Asset ownership: Owned (default), Leased, Rented or Vendor-owned. When not owned, choose the owning company (required) and optionally when the lease or rental ends or the vendor takes it back. You do not dispose of or repair equipment you do not own without the owner, and an unnoticed lease end costs money. A company that owns one of your assets cannot be deleted until the asset is changed.`,
+  },
+  {
+    slug: 'aegis-request-approvals',
+    title: 'Who Approves a Service Request',
+    summary: 'The owner decides who gets access, IT does the work: the three choices per application, what happens with no owner, and the audited administrator override.',
+    visibility: 'authenticated',
+    content: `<h2>Who Approves a Service Request</h2>
+<p>When someone asks for access to an application through the service catalog, two different questions need answering: <em>should this person have it?</em> and <em>who sets it up?</em> Aegis gives them to different people by default.</p>
+<ul>
+<li><strong>The owner decides.</strong> The application owner knows what the application holds and who should see it. The finance director, not the help desk, should say whether someone gets into the accounting system.</li>
+<li><strong>IT does the work.</strong> Creating the account, assigning the licence and checking it works is IT's job, and IT has the access to do it. The owner should not need admin rights to every system they are responsible for.</li>
+</ul>
+<p>Separating the two is also what an auditor looks for: the person granting access is not the person who approved it, and both are recorded.</p>
+
+<h3>The three choices</h3>
+<p>Each application has a setting, <em>Who approves and who does the work</em>, in <em>Settings &gt; Applications &gt; Edit</em> (admins):</p>
+<ul>
+<li><strong>Owner approves, IT fulfils</strong> (the default). The request waits for the owner. Once approved, the work ticket goes to the IT queue, unassigned, for whoever picks it up.</li>
+<li><strong>IT approves and fulfils.</strong> For applications everyone gets, or where IT is the right judge. The owner is not asked.</li>
+<li><strong>Owner approves and fulfils.</strong> For a system the owner administers themselves (a department's own tool). The owner approves and the work ticket is assigned to them.</li>
+</ul>
+<p>A catalog item can also have an <strong>owner of its own</strong> (<em>Settings &gt; Service Catalog &gt; Edit</em>), for when someone other than the application owner should decide that particular request. That person then takes the owner's part; the application's choice still applies. A catalog item with no application follows the default.</p>
+
+<h3>When there is no owner</h3>
+<p>If no owner is set, or the owner has left (their contact was deleted, or their account is disabled), the request does not get stuck: IT approves it. IT here means administrators and roles with the <em>triage</em> capability (Helpdesk Admin by default). Set a new owner to put the decision back with the business.</p>
+
+<h3>Where requests wait</h3>
+<p>Requests waiting for your decision are under <em>Requests &gt; Approvals</em> (the button appears on the Requests page when something is waiting); staff also see the count on the dashboard. You do not need to be IT staff to be an owner: an owner sees the requests they decide, and only those. Approving needs no reason; rejecting does, and the requester sees it.</p>
+<p>Aegis does not send an email when a request is waiting. Owners see it the next time they open Aegis.</p>
+
+<h3>When an administrator decides instead</h3>
+<p>Owners go on holiday. An administrator can see requests waiting on an owner (in <em>Waiting for an owner</em> on the same page) and approve or reject one in the owner's place. That is an <strong>override</strong>: Aegis asks for a reason, records the decision as made by an administrator in place of the owner, and writes it to the audit log with the reason, the owner it was waiting for and who decided. The request's history shows it too. Use it to keep work moving, not as the normal path: if an owner is often away, change the owner.</p>
+<p>Other roles, including managers, do not approve requests that wait on an owner.</p>
+
+<h3>Related articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible: People Roles and Asset Ownership</a></li>
+<li><a href="/portal/kb/aegis-roles-permissions">Roles and Permissions</a></li>
+<li><a href="/portal/kb/aegis-activity-log">The Activity Log</a></li>
+</ul>`,
+    contentPlain: `Who Approves a Service Request. Two questions: should this person have access, and who sets it up. By default the owner decides and IT does the work. The application owner knows what the application holds and who should see it; IT has the access to create accounts and assign licences, and owners should not need admin rights to every system. Separating approval from fulfilment is what an auditor looks for. Three choices per application (Settings > Applications > Edit, admins): Owner approves, IT fulfils (default) - the request waits for the owner, then the work ticket goes to the IT queue unassigned. IT approves and fulfils - the owner is not asked. Owner approves and fulfils - the owner approves and the work ticket is assigned to them. A catalog item can have an owner of its own (Settings > Service Catalog > Edit) who takes the owner's part for that item; the application's choice still applies; an item with no application follows the default. With no owner, or an owner who has left or whose account is disabled, IT approves: administrators and roles with the triage capability (Helpdesk Admin). Requests waiting for you are under Requests > Approvals (a button on the Requests page when something is waiting; staff also see the count on the dashboard); owners need not be IT staff and see only the requests they decide. Rejecting needs a reason. Aegis does not email owners when a request is waiting. Administrator override: an administrator can approve or reject a request waiting on an owner, from Waiting for an owner on the Approvals page; Aegis asks for a reason and records it in the audit log as an administrator override with the reason, the owner and who decided. Use it to keep work moving; if an owner is often away, change the owner. Managers and other roles do not approve requests that wait on an owner.`,
   },
   {
     slug: 'aegis-kb-categories',

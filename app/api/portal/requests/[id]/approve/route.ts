@@ -1,61 +1,42 @@
-import { pool } from '@/lib/db'
-import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { requireUser } from '@/lib/access'
+import { getClientIp } from '@/lib/audit'
+import { decideRequest } from '@/lib/request-decisions'
 import { NextRequest, NextResponse } from 'next/server'
 
+/**
+ * Approve a service request. Decided by the request's owner, by IT when the
+ * application says so or there is no owner, or by an administrator in the
+ * owner's place with a reason (audited as an override). See
+ * lib/request-routing.ts.
+ */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const ctx = await getAuthContext(request)
-    if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const { userId, orgId } = ctx
-
-    // Authorization (audit 2026-07-23): approving a service request is a
-    // triage/workflow action. Without this any authenticated user could
-    // approve any pending request — including their own.
-    if (!(await hasCapabilityOrAdmin(userId, 'triage'))) {
-      return NextResponse.json({ error: 'Requires triage capability' }, { status: 403 })
-    }
+    const ctx = await requireUser(request)
+    if (ctx instanceof NextResponse) return ctx
 
     const { id } = await params
+    const body = await request.json().catch(() => ({}))
 
-    // Verify request exists and is pending approval
-    const reqResult = await pool.query(
-      `SELECT id, status FROM service_requests
-       WHERE id = $1 AND organization_id = $2`,
-      [id, orgId]
-    )
+    const result = await decideRequest({
+      actor: { ...ctx, ip: getClientIp(request.headers) },
+      requestId: id,
+      decision: 'approve',
+      reason: body?.reason,
+    })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
-    if (reqResult.rows.length === 0) {
-      return NextResponse.json({ error: 'Request not found' }, { status: 404 })
-    }
-
-    if (reqResult.rows[0].status !== 'pending_approval') {
-      return NextResponse.json({ error: 'Request is not pending approval' }, { status: 400 })
-    }
-
-    // Approve the request
-    await pool.query(
-      `UPDATE service_requests
-       SET status = 'approved', approved_by = $3, approved_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND organization_id = $2`,
-      [id, orgId, userId]
-    )
-
-    // Create fulfillment ticket
+    // The fulfilment ticket; its assignee follows the same rules.
     try {
       const { createFulfillmentTicket } = await import('@/lib/fulfillment')
-      await createFulfillmentTicket(id, orgId)
+      await createFulfillmentTicket(id, ctx.orgId)
     } catch (err) {
       console.error('Error creating fulfillment ticket:', err)
     }
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, decided_as: result.decidedAs })
   } catch (error) {
     console.error('Error approving request:', error)
     return NextResponse.json({ error: 'Failed to approve request' }, { status: 500 })

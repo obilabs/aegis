@@ -131,10 +131,6 @@
     "rawButton": 1,
     "adhocPill": 0
   },
-  "app/portal/requests/approvals/page.tsx": {
-    "rawButton": 4,
-    "adhocPill": 0
-  },
   "app/portal/requests/catalog/page.tsx": {
     "rawButton": 2,
     "adhocPill": 1
@@ -168,7 +164,7 @@
     "adhocPill": 3
   },
   "app/portal/settings/applications/page.tsx": {
-    "rawButton": 7,
+    "rawButton": 4,
     "adhocPill": 0
   },
   "app/portal/settings/approval-workflows/page.tsx": {
@@ -180,7 +176,7 @@
     "adhocPill": 1
   },
   "app/portal/settings/catalog/page.tsx": {
-    "rawButton": 10,
+    "rawButton": 7,
     "adhocPill": 0
   },
   "app/portal/settings/categories/page.tsx": {

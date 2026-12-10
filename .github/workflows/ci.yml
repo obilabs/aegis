@@ -170,3 +170,10 @@ jobs:
         # link across organizations or client companies, and that every added
         # or removed link reaches the audit log.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/item-links.integration.test.sql
+
+      - name: The owner approves, IT does the work
+        # Migration 110: request handling per application, catalog item
+        # owners as people-role links, a contact for every user, and the
+        # requester key on contacts. Runs the migration on sample rows shaped
+        # like a 109 database and checks every row is accounted for.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/owner-approves.integration.test.sql

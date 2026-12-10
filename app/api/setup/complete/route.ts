@@ -89,20 +89,38 @@ export async function POST(request: NextRequest) {
     // `INSERT INTO users (id, …) VALUES ($1::uuid, …)` with the Better
     // Auth id, which raises `invalid input syntax for type uuid`. The
     // fix is to let `users.id` auto-generate and keep the email link.
+    //
+    // The user gets a contact record too, as every account created in
+    // Settings > Users does: a person holds roles (application owner,
+    // catalog item owner) as a contact, so without one the first
+    // administrator could not own anything (migration 110 backfilled
+    // existing installs). This grants nothing; the role is set below.
+    const firstName = session.user.name?.split(' ')[0] || 'Admin'
+    const lastName = session.user.name?.split(' ').slice(1).join(' ') || ''
+    const existingUser = await pool.query(
+      `SELECT contact_id FROM users WHERE organization_id = $1 AND email = $2`,
+      [orgId, session.user.email]
+    )
+    let adminContactId: string | null = existingUser.rows[0]?.contact_id ?? null
+    if (!adminContactId) {
+      const contact = await pool.query(
+        `INSERT INTO contacts (organization_id, first_name, last_name, email, contact_type, has_portal_access)
+         VALUES ($1, $2, $3, $4, 'employee', true)
+         RETURNING id`,
+        [orgId, firstName, lastName || null, session.user.email]
+      )
+      adminContactId = contact.rows[0].id
+    }
     await pool.query(
-      `INSERT INTO users (organization_id, email, first_name, last_name, status, email_verified)
-       VALUES ($1, $2, $3, $4, 'active', true)
+      `INSERT INTO users (organization_id, email, first_name, last_name, status, email_verified, contact_id)
+       VALUES ($1, $2, $3, $4, 'active', true, $5)
        ON CONFLICT (organization_id, email) DO UPDATE SET
          first_name = EXCLUDED.first_name,
          last_name = EXCLUDED.last_name,
          status = 'active',
-         email_verified = true`,
-      [
-        orgId,
-        session.user.email,
-        session.user.name?.split(' ')[0] || 'Admin',
-        session.user.name?.split(' ').slice(1).join(' ') || '',
-      ]
+         email_verified = true,
+         contact_id = COALESCE(users.contact_id, EXCLUDED.contact_id)`,
+      [orgId, session.user.email, firstName, lastName, adminContactId]
     )
 
     // Initialize ticket statuses from templates (migration 025)

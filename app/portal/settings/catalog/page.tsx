@@ -3,6 +3,9 @@
 import { useState, useEffect } from 'react'
 import DynamicFormRenderer from '@/components/features/DynamicFormRenderer'
 import type { FormField } from '@/components/features/DynamicFormRenderer'
+import { PeoplePanel } from '@/components/items/PeoplePanel'
+import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
 
 interface CatalogItem {
   id: string
@@ -20,15 +23,25 @@ interface CatalogItem {
   auto_category: string | null
   auto_subcategory: string | null
   application_id: string | null
-  owner_id: string | null
+  application_name: string | null
+  category_id: string | null
   category_name: string | null
+  /** The catalog item's own owner (a catalog_item_owner link, migration 110). */
   owner_name: string | null
+  owner_is_former: boolean | null
   created_at: string
 }
 
 interface Category {
   id: string
   name: string
+}
+
+interface ApplicationOption {
+  id: string
+  name: string
+  is_active: boolean
+  owner_name: string | null
 }
 
 const fieldTypes = [
@@ -65,17 +78,20 @@ const emptyForm = {
   estimated_fulfillment_days: '',
   fulfillment_instructions: '',
   auto_category: '',
+  application_id: '',
   display_order: '0',
 }
 
 export default function CatalogSettingsPage() {
   const [items, setItems] = useState<CatalogItem[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [applications, setApplications] = useState<ApplicationOption[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<CatalogItem | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [showInactive, setShowInactive] = useState(false)
   const [previewMode, setPreviewMode] = useState(false)
 
@@ -91,6 +107,8 @@ export default function CatalogSettingsPage() {
         setItems(data.items || [])
         setCategories(data.categories || [])
       }
+      const apps = await fetch('/api/portal/settings/applications')
+      if (apps.ok) setApplications((await apps.json()).applications || [])
     } catch {
       // silent
     } finally {
@@ -108,6 +126,7 @@ export default function CatalogSettingsPage() {
   function openAdd() {
     setEditing(null)
     setForm(emptyForm)
+    setSaveError('')
     setPreviewMode(false)
     setShowModal(true)
   }
@@ -120,14 +139,16 @@ export default function CatalogSettingsPage() {
       short_description: item.short_description || '',
       description: item.description || '',
       icon: item.icon || '',
-      category_id: '', // Would need category_id from item
+      category_id: item.category_id || '',
       requires_approval: item.requires_approval,
       request_form: parseFormFields(item.request_form),
       estimated_fulfillment_days: item.estimated_fulfillment_days?.toString() || '',
       fulfillment_instructions: item.fulfillment_instructions || '',
       auto_category: item.auto_category || '',
+      application_id: item.application_id || '',
       display_order: item.display_order?.toString() || '0',
     })
+    setSaveError('')
     setPreviewMode(false)
     setShowModal(true)
   }
@@ -147,26 +168,25 @@ export default function CatalogSettingsPage() {
         fulfillment_instructions: form.fulfillment_instructions || null,
         auto_category: form.auto_category || null,
         category_id: form.category_id || null,
+        application_id: form.application_id || null,
       }
 
-      if (editing) {
-        await fetch(`/api/portal/settings/catalog/${editing.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-      } else {
-        await fetch('/api/portal/settings/catalog', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
+      setSaveError('')
+      const res = await fetch(editing ? `/api/portal/settings/catalog/${editing.id}` : '/api/portal/settings/catalog', {
+        method: editing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setSaveError(data.error || 'The catalog item did not save')
+        return
       }
 
       setShowModal(false)
       fetchItems()
     } catch {
-      // silent
+      setSaveError('The catalog item did not save')
     } finally {
       setSaving(false)
     }
@@ -232,12 +252,7 @@ export default function CatalogSettingsPage() {
           <h1 className="text-2xl font-bold text-slate-100">Service Catalog</h1>
           <p className="text-slate-400 mt-1">Manage catalog items available for service requests</p>
         </div>
-        <button
-          onClick={openAdd}
-          className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-medium"
-        >
-          Add Catalog Item
-        </button>
+        <Button onClick={openAdd}>Add Catalog Item</Button>
       </div>
 
       <div className="flex items-center gap-3">
@@ -260,6 +275,7 @@ export default function CatalogSettingsPage() {
               <th className="text-left p-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Name</th>
               <th className="text-left p-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Category</th>
               <th className="text-left p-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Approval</th>
+              <th className="text-left p-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Application / Owner</th>
               <th className="text-left p-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Form Fields</th>
               <th className="text-left p-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Status</th>
               <th className="text-right p-4 text-xs font-medium text-slate-400 uppercase tracking-wider">Actions</th>
@@ -268,7 +284,7 @@ export default function CatalogSettingsPage() {
           <tbody className="divide-y divide-slate-700">
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-500">
+                <td colSpan={7} className="p-8 text-center text-slate-500">
                   No catalog items yet. Add your first item to get started.
                 </td>
               </tr>
@@ -294,6 +310,14 @@ export default function CatalogSettingsPage() {
                         <span className="text-amber-400">Required</span>
                       ) : (
                         <span className="text-slate-500">None</span>
+                      )}
+                    </td>
+                    <td className="p-4 text-sm text-slate-300">
+                      <p>{item.application_name || '—'}</p>
+                      {item.owner_name && (
+                        <p className="text-xs text-slate-500">
+                          Owner: {item.owner_name}{item.owner_is_former ? ' (former)' : ''}
+                        </p>
                       )}
                     </td>
                     <td className="p-4 text-sm text-slate-300">
@@ -333,9 +357,7 @@ export default function CatalogSettingsPage() {
       </div>
 
       {/* Add/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-800 rounded-lg border border-slate-700 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+      <Modal open={showModal} onClose={() => { setShowModal(false); fetchItems() }} size="xl">
             <div className="p-6 border-b border-slate-700 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-slate-100">
                 {editing ? 'Edit Catalog Item' : 'Add Catalog Item'}
@@ -452,6 +474,25 @@ export default function CatalogSettingsPage() {
                   </div>
                 </div>
 
+                <div>
+                  <label htmlFor="catalog-application" className="block text-sm font-medium text-slate-300 mb-1">Application</label>
+                  <select
+                    id="catalog-application"
+                    value={form.application_id}
+                    onChange={(e) => setForm({ ...form, application_id: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-slate-200 focus:border-brand-500 focus:outline-none"
+                  >
+                    <option value="">None</option>
+                    {applications.filter(a => a.is_active || a.id === form.application_id).map(a => (
+                      <option key={a.id} value={a.id}>{a.name}{a.owner_name ? ` (owner: ${a.owner_name})` : ''}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Requests for an application are approved by its owner and done by IT, unless the
+                    application says otherwise (Settings &gt; Applications).
+                  </p>
+                </div>
+
                 <div className="flex items-center gap-4">
                   <label className="flex items-center gap-2 text-sm text-slate-300">
                     <input
@@ -474,6 +515,19 @@ export default function CatalogSettingsPage() {
                     placeholder="Instructions for IT staff when fulfilling this request"
                   />
                 </div>
+
+                {editing ? (
+                  <PeoplePanel
+                    itemType="catalog_item"
+                    itemId={editing.id}
+                    roles={['catalog_item_owner']}
+                    title="Owner of this item"
+                  />
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Add the item first to give it an owner of its own. Without one, the application&apos;s owner decides.
+                  </p>
+                )}
 
                 {/* Form Fields Editor */}
                 <div className="border-t border-slate-700 pt-4">
@@ -609,24 +663,16 @@ export default function CatalogSettingsPage() {
               </div>
             )}
 
-            <div className="p-6 border-t border-slate-700 flex justify-end gap-3">
-              <button
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 text-slate-400 hover:text-slate-200 text-sm"
-              >
+            <Modal.Footer>
+              {saveError && <p role="alert" className="text-sm text-red-400 mr-auto">{saveError}</p>}
+              <Button variant="ghost" onClick={() => { setShowModal(false); fetchItems() }}>
                 Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || !form.name.trim()}
-                className="px-4 py-2 bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white rounded-lg text-sm font-medium"
-              >
+              </Button>
+              <Button onClick={handleSave} disabled={saving || !form.name.trim()} isLoading={saving}>
                 {saving ? 'Saving...' : editing ? 'Save Changes' : 'Add Item'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              </Button>
+            </Modal.Footer>
+      </Modal>
     </div>
   )
 }

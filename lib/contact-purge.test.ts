@@ -87,9 +87,10 @@ describe('contact link classification', () => {
     for (const c of CONTACT_ERASURE_STAMPED_COLUMNS) {
       expect(c.disposition, `${c.table}.${c.column} is stamped but not detached`).toBe('detach')
     }
-    // And it is exactly the five that used to block the purge, so a sixth added
-    // without a decision does not slip in unnoticed.
-    expect(CONTACT_ERASURE_STAMPED_COLUMNS).toHaveLength(5)
+    // And it is exactly the five that used to block the purge plus the catalog
+    // request (migration 110), so another added without a decision does not
+    // slip in unnoticed.
+    expect(CONTACT_ERASURE_STAMPED_COLUMNS).toHaveLength(6)
   })
 
   it('gives every column a reason, because the next person has to decide too', () => {

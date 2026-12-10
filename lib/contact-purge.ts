@@ -137,6 +137,13 @@ export const CONTACT_LINK_COLUMNS: readonly ContactLinkColumn[] = [
   { table: 'offboarding_requests', column: 'contact_id', disposition: 'detach',
     erasedAtColumn: 'contact_erased_at',
     why: 'termination dates and the retrieval tasks hanging off this row are what was actually done; the person is erased' },
+
+  // ---- detach, by the same decision, in migration 110 ------------------------
+  // service_requests.requester_id referred to users until 110; it is a contact
+  // now, and a catalog request is the same kind of record as an access request.
+  { table: 'service_requests', column: 'requester_id', disposition: 'detach',
+    erasedAtColumn: 'requester_erased_at',
+    why: 'the request and its approval decision are a record of work done; who asked is erased' },
 ]
 
 /**
@@ -178,7 +185,8 @@ export async function purgeContactLinkRows(
 
 /**
  * The `detach` columns that carry an `*_erased_at` stamp — the five that used
- * to make a contact undeletable. Derived, never hand-maintained.
+ * to make a contact undeletable, and the catalog request's requester (110).
+ * Derived, never hand-maintained.
  */
 export const CONTACT_ERASURE_STAMPED_COLUMNS: readonly ContactLinkColumn[] =
   CONTACT_LINK_COLUMNS.filter(c => c.erasedAtColumn !== undefined)

@@ -4,6 +4,7 @@ import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
 import { NextRequest, NextResponse } from 'next/server'
+import { CATALOG_OWNER_MOVED, isOrgApplication } from '@/lib/item-links'
 
 /**
  * GET all catalog items for admin management (including inactive).
@@ -25,13 +26,25 @@ export async function GET(request: NextRequest) {
         ci.id, ci.name, ci.slug, ci.short_description, ci.description,
         ci.icon, ci.display_order, ci.is_active, ci.requires_approval,
         ci.request_form, ci.estimated_fulfillment_days, ci.fulfillment_instructions,
-        ci.auto_category, ci.auto_subcategory, ci.application_id, ci.owner_id,
+        ci.auto_category, ci.auto_subcategory, ci.application_id, ci.category_id,
         ci.created_at,
         sc.name as category_name,
-        CONCAT(u.name) as owner_name
+        app.name as application_name,
+        o.name as owner_name,
+        o.former as owner_is_former
       FROM catalog_items ci
       LEFT JOIN service_categories sc ON ci.category_id = sc.id
-      LEFT JOIN "user" u ON ci.owner_id::text = u.id
+      LEFT JOIN applications app ON app.id = ci.application_id AND app.organization_id = ci.organization_id
+      -- The item's own owner is a catalog_item_owner link to a contact (migration 110).
+      LEFT JOIN LATERAL (
+        SELECT NULLIF(btrim(concat_ws(' ', oc.first_name, oc.last_name)), '') as name,
+               COALESCE(oc.is_deleted, false) as former
+          FROM item_links il
+          JOIN contacts oc ON oc.id = il.b_id
+         WHERE il.organization_id = ci.organization_id AND il.a_type = 'catalog_item'
+           AND il.a_id = ci.id AND il.b_type = 'contact' AND il.role = 'catalog_item_owner'
+         LIMIT 1
+      ) o ON true
       WHERE ci.organization_id = $1
       ORDER BY ci.display_order ASC, ci.name ASC
     `, [orgId])
@@ -64,12 +77,16 @@ export async function POST(request: NextRequest) {
       name, slug, short_description, description, icon,
       category_id, requires_approval, request_form,
       estimated_fulfillment_days, fulfillment_instructions,
-      auto_category, auto_subcategory, application_id, owner_id,
+      auto_category, auto_subcategory, application_id,
       display_order,
     } = body
 
     if (!name?.trim()) {
       return NextResponse.json({ error: 'Name is required' }, { status: 400 })
+    }
+    if (body.owner_id !== undefined) return NextResponse.json({ error: CATALOG_OWNER_MOVED }, { status: 400 })
+    if (application_id && !(await isOrgApplication(orgId, application_id))) {
+      return NextResponse.json({ error: 'Application not found' }, { status: 400 })
     }
 
     // Generate slug if not provided
@@ -89,9 +106,9 @@ export async function POST(request: NextRequest) {
         organization_id, name, slug, short_description, description, icon,
         category_id, requires_approval, request_form,
         estimated_fulfillment_days, fulfillment_instructions,
-        auto_category, auto_subcategory, application_id, owner_id,
-        display_order, is_active
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, true)
+        auto_category, auto_subcategory, application_id,
+        display_order, is_active, item_type
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, true, $16)
       RETURNING id
     `, [
       orgId, name.trim(), itemSlug,
@@ -100,8 +117,9 @@ export async function POST(request: NextRequest) {
       JSON.stringify(request_form || []),
       estimated_fulfillment_days || null, fulfillment_instructions || null,
       auto_category || null, auto_subcategory || null,
-      application_id || null, owner_id || null,
+      application_id || null,
       display_order ?? 0,
+      'service_request',
     ])
 
     return NextResponse.json({ id: result.rows[0].id }, { status: 201 })
