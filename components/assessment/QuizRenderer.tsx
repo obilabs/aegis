@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { ParsedAssessment, scoreAssessment } from '@/lib/assessment-parser'
+import { Button } from '@/components/ui/Button'
 import QuestionCard from './QuestionCard'
 import QuizResults from './QuizResults'
 
@@ -15,6 +16,7 @@ export default function QuizRenderer({ assessment, articleSlug, onComplete }: Qu
   const [currentQuestion, setCurrentQuestion] = useState(0)
   const [answers, setAnswers] = useState<Record<number, string[]>>({})
   const [submitted, setSubmitted] = useState<Record<number, boolean>>({})
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [showResults, setShowResults] = useState(false)
   const [saving, setSaving] = useState(false)
   const startTime = useRef(Date.now())
@@ -58,6 +60,7 @@ export default function QuizRenderer({ assessment, articleSlug, onComplete }: Qu
 
     setShowResults(true)
     setSaving(true)
+    setSaveError(null)
 
     try {
       const res = await fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/complete-training`, {
@@ -71,9 +74,13 @@ export default function QuizRenderer({ assessment, articleSlug, onComplete }: Qu
 
       if (res.ok) {
         onComplete?.(result.score, result.passed)
+      } else {
+        const body = await res.json().catch(() => ({}))
+        setSaveError(body?.error || `The server answered ${res.status}`)
       }
     } catch (error) {
       console.error('Failed to save training completion:', error)
+      setSaveError('Could not reach the server')
     } finally {
       setSaving(false)
     }
@@ -94,6 +101,12 @@ export default function QuizRenderer({ assessment, articleSlug, onComplete }: Qu
         <h3 className="text-lg font-semibold text-slate-100 mb-4">Knowledge Check Results</h3>
         {saving && (
           <p className="text-xs text-slate-500 mb-4">Saving results...</p>
+        )}
+        {saveError && !saving && (
+          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+            <span>Your result was not saved: {saveError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void handleFinish()}>Try again</Button>
+          </div>
         )}
         <QuizResults
           score={result.score}
