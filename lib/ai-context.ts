@@ -195,7 +195,7 @@ export async function buildAIContext(params: ContextParams): Promise<AIContext> 
  * Format search results into a system prompt context block.
  * Distributes token budget weighted by rank (higher-ranked results get more tokens).
  */
-function formatContextBlock(
+export function formatContextBlock(
   results: SearchResult[],
   sourcesOut: AIContextSource[],
   maxTokens: number

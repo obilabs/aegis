@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { ChatAnswer } from '@/components/ChatAnswer'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { FeatureGate } from '@/components/features/FeatureGate'
 import { AIChatDisclaimer } from '@/components/AIChatDisclaimer'
@@ -719,7 +720,15 @@ export default function AIChatPage() {
                         : 'bg-slate-800 text-slate-200'
                     }`}
                   >
-                    <div className="whitespace-pre-wrap">{message.content}</div>
+                    {message.role === 'assistant' ? (
+                      <ChatAnswer
+                        className="whitespace-pre-wrap"
+                        text={message.content}
+                        cited={(message.sources || []).map((s) => s.url)}
+                      />
+                    ) : (
+                      <div className="whitespace-pre-wrap">{message.content}</div>
+                    )}
                     <div
                       className={`text-xs mt-2 ${
                         message.role === 'user' ? 'text-brand-200' : 'text-slate-500'

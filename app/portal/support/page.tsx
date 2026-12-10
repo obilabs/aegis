@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import { useSession } from '@/lib/auth-client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { ChatAnswer } from '@/components/ChatAnswer'
 import { AIChatDisclaimer } from '@/components/AIChatDisclaimer'
 
 interface Message {
@@ -403,9 +404,11 @@ export default function SupportPage() {
                         <span className="text-sm text-slate-400">Thinking...</span>
                       </div>
                     ) : (
-                      <div className="whitespace-pre-wrap text-sm">
-                        {msg.content}
-                      </div>
+                      msg.role === 'model' ? (
+                        <ChatAnswer className="whitespace-pre-wrap text-sm" text={msg.content} />
+                      ) : (
+                        <div className="whitespace-pre-wrap text-sm">{msg.content}</div>
+                      )
                     )}
                   </div>
                   {msg.role === 'user' && (

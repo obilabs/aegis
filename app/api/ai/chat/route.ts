@@ -4,7 +4,7 @@ import { headers } from 'next/headers'
 import { query, queryOne } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
 import { getPromptInstructions } from '@/lib/ai-prompts-store'
-import { generateTitlePrompt, getStrictnessPrompt, getUserContextBlock } from '@/lib/support-prompt'
+import { buildSupportCorePrompt, generateTitlePrompt } from '@/lib/support-prompt'
 import { getUserPermissions } from '@/lib/permissions'
 import { buildAIContext } from '@/lib/ai-context'
 import {
@@ -276,16 +276,19 @@ export async function POST(request: NextRequest) {
     }
 
     // Build system prompt: base → user context → security context → strictness mode → KB articles context
-    const basePrompt = await getPromptInstructions('support_chat')
     const permissions = await getUserPermissions(userId)
-    const userContext = getUserContextBlock(accessContext, permissions.capabilities, permissions.ticketAccess)
-    const securityContext = getSecurityContextMessage(accessContext)
-    const strictnessPrompt = getStrictnessPrompt(responseMode, accessContext)
 
     // Phase 7.2: Token limit truncation
     // Estimate tokens (rough: 1 token ≈ 4 chars) and truncate KB context if needed
     const MAX_SYSTEM_PROMPT_TOKENS = 6000
-    const corePrompt = basePrompt + '\n' + userContext + '\n' + securityContext + '\n' + strictnessPrompt
+    const corePrompt = buildSupportCorePrompt({
+      instructions: await getPromptInstructions('support_chat'),
+      accessContext,
+      capabilities: permissions.capabilities,
+      ticketAccess: permissions.ticketAccess,
+      responseMode,
+      securityContext: getSecurityContextMessage(accessContext),
+    })
     const coreTokenEstimate = Math.ceil(corePrompt.length / 4)
     const remainingTokenBudget = MAX_SYSTEM_PROMPT_TOKENS - coreTokenEstimate
 
