@@ -53,7 +53,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     slug: 'aegis-guide-assets-credentials',
     name: 'Assets and credentials',
     description: 'The asset inventory, the credential vault, domains, certificates and networks, and the activity log.',
-    articles: ['aegis-assets-and-vault', 'aegis-domains-certs-networks', 'aegis-activity-log'],
+    articles: ['aegis-assets-and-vault', 'aegis-people-and-ownership', 'aegis-domains-certs-networks', 'aegis-activity-log'],
   },
 ]
 // Bump when article content (not just the article set) changes. Rows
@@ -84,7 +84,10 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // became editable, versioned and resettable to our default.
 // Bumped to 22 (2026-12-10): `aegis-ai-prompts` describes the support chat's
 // two standing rules and the clickable paths in chat answers.
-export const CONTENT_VERSION = 22
+// Bumped to 23 (2026-12-10) for `aegis-people-and-ownership`, added with
+// people roles (owner, expert, site contact, application owner, vendor
+// contact) and asset ownership (migration 109).
+export const CONTENT_VERSION = 23
 
 interface SystemArticle {
   slug: string
@@ -1820,6 +1823,50 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Expiry</h3>
 <p>Give a credential an expiry date and the vault marks it <em>Expiring</em> 30 days before and <em>Expired</em> after. The counters at the top of the vault filter the list.</p>`,
     contentPlain: `Assets and the Credential Vault. Staff keep equipment and software in Assets and their logins in the Credential Vault; end users see only assets assigned to them. Assets: add from Assets > New Asset (name required; type, serial, hostname, warranty, company and assignee optional). Edit from the asset page; only changed fields are saved and old and new values are audited. Delete from the asset page after a confirmation; the asset leaves every list but tickets keep pointing at it. Credential Vault: needs the credentials permission (admins always). Passwords, one-time-code secrets and notes are encrypted; every view, copy, change and deletion is logged. Add Credential: name, category, username, address, and a typed or generated password (Generate makes a random 24-character password in the browser). Edit changes name, category, username, address, description and expiry, not the password. Change password is separate on purpose. Delete is inside Edit after a confirmation. Why Change password shows Used on first: one password is often used in several places; changing it for one breaks the others. Change password lists every linked asset and person, and when it is used in more than one place you must confirm you are changing it on all of them; otherwise make a new credential for the one place. Expiry: a credential with an expiry date shows Expiring 30 days before and Expired after; the counters filter the list.`,
+  },
+  {
+    slug: 'aegis-people-and-ownership',
+    title: 'Who Is Responsible: People Roles and Asset Ownership',
+    summary: 'Owners, subject matter experts, site and vendor contacts, application owners, and equipment your organization uses but does not own.',
+    content: `<h2>Who Is Responsible: People Roles and Asset Ownership</h2>
+<p>When something breaks, the first question is usually not <em>what</em> but <em>who</em>: who decides about this, who knows how it works, who do we call at the site or at the vendor. Aegis records that as <strong>people roles</strong> on the item itself, so the answer is on the page you are already looking at.</p>
+
+<h3>The roles</h3>
+<ul>
+<li><strong>Owner</strong> (assets, applications, software, knowledge base articles): the person accountable for it. They approve changes, decide when it is replaced, and answer for it in an audit.</li>
+<li><strong>Subject matter expert</strong> (the same items): the person who knows how it works. Often not the owner: the finance director owns the accounting system, the vendor's engineer knows it. An item can have several experts.</li>
+<li><strong>Application owner</strong> (applications): the one person service requests for that application are sent to. Approve a request for access to it and the fulfilment ticket is assigned to this person's account. There is one at a time; choosing a new one replaces the old.</li>
+<li><strong>Site contact</strong> (locations): who to call to get into a building or a comms room.</li>
+<li><strong>Vendor contact</strong> (companies): your contact at a vendor or partner.</li>
+</ul>
+<p>Every role is a person from <em>Contacts</em>, so people at other companies (a vendor's engineer, a landlord's facilities manager) can hold one without a login. Each role fits only the items listed: an asset has no site contact and a location has no owner, and Aegis refuses those combinations rather than store something nobody will look for.</p>
+
+<h3>Where to set them</h3>
+<ul>
+<li><strong>Assets</strong>: the <em>People</em> panel on the asset's page. Staff can add and remove people.</li>
+<li><strong>Applications</strong>: <em>Settings &gt; Applications</em>, then <em>Edit</em>. Only admins can change them, as for the rest of the application's settings.</li>
+</ul>
+<p>Every added or removed role is in the activity log with who made the change.</p>
+
+<h3>Why someone who has left still shows</h3>
+<p>Deleting a contact in Aegis is a soft delete: the record stays so history still reads correctly. A role they held stays too, shown with <strong>(former)</strong> after their name. That is on purpose. An empty owner field looks like "nobody was ever responsible"; a former owner says "this was Jordan's, and Jordan has gone", which is the gap you need to fill, and the trail an auditor will ask for. Replace them by adding the new person and removing the former one. A former contact cannot be given new roles. Only a permanent deletion (see <a href="/portal/kb/contact-permanent-deletion">What permanent deletion of a contact actually removes</a>) removes their roles.</p>
+
+<h3>Equipment you use but do not own</h3>
+<p>Aegis keeps your organization's records, not other companies' inventories. But you often depend on equipment someone else owns: a leased copier, an imaging device the vendor installs and services, the router your internet provider put in. Those are still your assets to track, because your people use them and raise tickets about them.</p>
+<p>On the asset form, <strong>Ownership</strong> says which it is:</p>
+<ul>
+<li><strong>Owned</strong> (the default): your organization owns it.</li>
+<li><strong>Leased</strong>, <strong>Rented</strong> or <strong>Vendor-owned</strong>: another company owns it. Choose that company under <em>Owned by</em> (required), and optionally the date the lease or rental ends or the vendor takes it back.</li>
+</ul>
+<p>Why it matters: you do not dispose of, repair or reimage equipment you do not own without the owner, and a lease that ends unnoticed becomes a penalty or a missing device. A company that owns one of your assets cannot be deleted until the asset is changed, so the record of who owns it cannot quietly disappear.</p>
+
+<h3>Related articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-assets-and-vault">Assets and the Credential Vault</a></li>
+<li><a href="/portal/kb/aegis-contacts-users">Understanding Contacts &amp; Users</a></li>
+<li><a href="/portal/kb/aegis-companies">Company Management</a></li>
+</ul>`,
+    contentPlain: `Who Is Responsible: People Roles and Asset Ownership. Aegis records who is responsible for an item as people roles on the item. Owner (assets, applications, software, KB articles): accountable, approves changes, answers in an audit. Subject matter expert (same items): knows how it works; may be at a vendor; several allowed. Application owner (applications): the one person service requests for the application go to; one at a time, a new one replaces the old. Site contact (locations): who to call to get into a site. Vendor contact (companies): your contact at a vendor or partner. Roles are contacts, so people at other companies can hold them without a login; each role fits only its item types and other combinations are refused. Set them in the People panel on an asset page (staff) and in Settings > Applications > Edit (admins). Every change is in the activity log. A contact who has left (soft-deleted) keeps the roles they held, shown as (former), because an empty field hides the gap and loses the audit trail; add the new person and remove the former one. A former contact cannot get new roles; only permanent deletion removes their roles. Asset ownership: Owned (default), Leased, Rented or Vendor-owned. When not owned, choose the owning company (required) and optionally when the lease or rental ends or the vendor takes it back. You do not dispose of or repair equipment you do not own without the owner, and an unnoticed lease end costs money. A company that owns one of your assets cannot be deleted until the asset is changed.`,
   },
   {
     slug: 'aegis-kb-categories',

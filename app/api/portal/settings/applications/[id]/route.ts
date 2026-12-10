@@ -3,6 +3,7 @@ import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
 import { NextRequest, NextResponse } from 'next/server'
+import { OWNER_MOVED } from '@/lib/item-links'
 
 export async function PATCH(
   request: NextRequest,
@@ -20,7 +21,9 @@ export async function PATCH(
     const values: any[] = []
     let paramIndex = 1
 
-    const fields = ['name', 'description', 'icon_url', 'owner_id', 'provisioning_notes',
+    if (body.owner_id !== undefined) return NextResponse.json({ error: OWNER_MOVED }, { status: 400 })
+
+    const fields = ['name', 'description', 'icon_url', 'provisioning_notes',
                     'cost_per_license', 'license_type', 'vendor_id', 'requires_approval',
                     'approval_levels', 'is_active']
 

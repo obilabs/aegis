@@ -1,4 +1,5 @@
 import { pool } from './db'
+import { applicationOwnerUserId } from './item-links'
 
 /**
  * Create a fulfillment ticket when a service request is approved.
@@ -85,12 +86,10 @@ export async function createFulfillmentTicket(requestId: string, orgId: string):
     // Find assignee: item owner > application owner > service owner > null (IT team)
     let assignedTo = req.item_owner_id || null
 
+    // The application owner is an application_owner link to a contact
+    // (migration 109); requests go to that contact's user account.
     if (!assignedTo && req.application_id) {
-      const appResult = await pool.query(
-        `SELECT owner_id FROM applications WHERE id = $1`,
-        [req.application_id]
-      )
-      assignedTo = appResult.rows[0]?.owner_id || null
+      assignedTo = await applicationOwnerUserId(orgId, req.application_id)
     }
 
     // Create the fulfillment ticket

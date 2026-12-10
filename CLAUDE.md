@@ -125,6 +125,17 @@ per-pair join table. Design: `docs/design/related-items.md`. Migration 108 moved
 `asset_tickets` in too; a ticket's assets (ticket page, MTP `related_assets`) are
 read through `lib/ticket-links.ts`.
 
+Migration 109 adds **people roles**: `owner`, `sme`, `site_contact`,
+`application_owner`, `vendor_contact`, a fixed list (`PEOPLE_ROLES` in
+`lib/item-types.ts`, mirrored by `item_link_people_role_types()`), each allowed
+only between a contact and the item types listed there; every other role stays
+free text. Use `listPeople` / `addPerson` / `removePerson` (API:
+`/api/portal/items/[type]/[id]/people`). A soft-deleted contact keeps their
+roles and shows as "(former)". `applications.owner_id` is gone: the owner is the
+`application_owner` link, resolved to a user by `applicationOwnerUserId()`.
+`lib/item-types.ts` holds the types and roles without the database, for client
+components.
+
 ## API Routes
 
 Two API layers:

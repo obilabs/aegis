@@ -5,14 +5,15 @@ import { getOrgId, getAuthContext } from '@/lib/org'
 import { getUserPermissions } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { NextRequest, NextResponse } from 'next/server'
-import { createAssetSchema } from '@/lib/asset-schema'
+import { createAssetSchema, ownershipProblem } from '@/lib/asset-schema'
 
 /**
  * POST /api/portal/assets: create an asset.
  *
  * Staff only (a role with admin access or team/all ticket access); end users
- * with "own" access cannot add inventory. Referenced type, company and contact
- * must belong to this organization.
+ * with "own" access cannot add inventory. Referenced type, company, contact
+ * and owning company must belong to this organization; a leased, rented or
+ * vendor-owned asset names the company that owns it.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -29,11 +30,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 })
     }
     const data = parsed.data
+    const ownership = ownershipProblem(data)
+    if (ownership) return NextResponse.json({ error: ownership }, { status: 400 })
 
     const refs: Array<[string, string | null | undefined, string]> = [
       ['asset_types', data.type_id, 'Asset type'],
       ['companies', data.company_id, 'Company'],
       ['contacts', data.contact_id, 'Contact'],
+      ['companies', data.owned_by_company_id, 'Owning company'],
     ]
     for (const [table, id, label] of refs) {
       if (!id) continue
@@ -46,13 +50,15 @@ export async function POST(request: NextRequest) {
     const result = await pool.query(
       `INSERT INTO assets (
          organization_id, name, asset_tag, type_id, make, model, serial_number,
-         hostname, status, company_id, contact_id, warranty_expire, notes
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         hostname, status, company_id, contact_id, warranty_expire, notes,
+         ownership, owned_by_company_id, ownership_ends_on
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
        RETURNING id, name, asset_tag, status, created_at`,
       [
         ctx.orgId, data.name, data.asset_tag, data.type_id || null, data.make, data.model,
         data.serial_number, data.hostname, data.status, data.company_id || null,
         data.contact_id || null, data.warranty_expire || null, data.notes?.trim() || null,
+        data.ownership, data.owned_by_company_id || null, data.ownership_ends_on || null,
       ],
     )
     const asset = result.rows[0]
