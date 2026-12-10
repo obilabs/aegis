@@ -1,14 +1,16 @@
 /**
  * Serves a knowledge-base image (kb_images) to someone who may read at least
- * one article that shows it. Images in public articles therefore work on the
- * public site; images in internal articles stay internal.
+ * one article that shows it: the image has exactly its article's permission.
+ * Images in public articles work on the public site; images in internal or
+ * private articles stay with that audience; images in drafts or archived
+ * articles are only for knowledge-base staff, as the articles are.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
 import { downloadFile } from '@/lib/storage'
-import { kbVisibilityPredicate, resolveKbViewer } from '@/lib/kb-visibility'
+import { isKbStaff, kbVisibilityPredicate, resolveKbViewer } from '@/lib/kb-visibility'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     `SELECT 1 FROM kb_articles a
       WHERE a.organization_id = $1 AND a.is_deleted = false
         AND strpos(a.content, $2) > 0 AND ${visibility.sql}
+        AND (a.status = 'published' OR ${isKbStaff(viewer) ? 'TRUE' : 'FALSE'})
       LIMIT 1`,
     [orgId, `/api/kb/images/${id}`, ...visibility.params],
   )
