@@ -3,9 +3,10 @@
 import { SafeHtml } from '@/components/SafeHtml'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState, use } from 'react'
+import { useEffect, useRef, useState, use } from 'react'
 import QuizRenderer from '@/components/assessment/QuizRenderer'
 import { BackToTop } from '@/components/BackToTop'
+import { useFollowScroll } from '@/components/useFollowScroll'
 import { helpfulText } from '@/lib/kb-helpful'
 import type { ParsedAssessment } from '@/lib/assessment-parser'
 
@@ -41,6 +42,8 @@ interface RelatedArticle {
 export default function KBArticlePage({ params }: { params: Promise<{ slug: string; articleSlug: string }> }) {
   const { slug, articleSlug } = use(params)
   const [article, setArticle] = useState<KBArticle | null>(null)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  useFollowScroll(sidebarRef, article)
   const [relatedArticles, setRelatedArticles] = useState<RelatedArticle[]>([])
   const [loading, setLoading] = useState(true)
   const [feedbackSent, setFeedbackSent] = useState<'helpful' | 'not_helpful' | null>(null)
@@ -428,7 +431,7 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
       </div>
 
       {/* Sidebar: stays in view while a long article scrolls (wide screens only). */}
-      <div className="hidden lg:block w-72 flex-shrink-0 space-y-6 self-start sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+      <div ref={sidebarRef} className="hidden lg:block w-72 flex-shrink-0 space-y-6 self-start">
         {/* Article Stats */}
         <div className="bg-slate-900 rounded-xl border border-slate-800 p-4">
           <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Article Info</h3>
