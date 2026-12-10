@@ -4,6 +4,9 @@ import { SafeHtml } from '@/components/SafeHtml'
 import { useState, useEffect, use, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
+import { LinkedItemsSummary, RelatedPanel } from '@/components/items/RelatedPanel'
 
 interface DocumentDetail {
   id: string
@@ -64,6 +67,7 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
   const [versions, setVersions] = useState<Version[]>([])
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [loading, setLoading] = useState(true)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -121,7 +125,6 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
   }
 
   async function handleDelete() {
-    if (!confirm('Are you sure you want to delete this document?')) return
     try {
       const res = await fetch(`/api/portal/documents/${id}`, { method: 'DELETE' })
       if (res.ok) {
@@ -216,12 +219,7 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
               >
                 Edit
               </button>
-              <button
-                onClick={handleDelete}
-                className="px-4 py-2 text-sm bg-slate-800 text-red-400 rounded-lg border border-slate-700 hover:border-red-500/50 transition-colors"
-              >
-                Delete
-              </button>
+              <Button variant="secondary" onClick={() => setConfirmDelete(true)}>Delete</Button>
             </>
           ) : (
             <>
@@ -446,6 +444,8 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
             </dl>
           </div>
 
+          <RelatedPanel itemType="document" itemId={doc.id} />
+
           {/* Version History */}
           <div className="bg-slate-800 rounded-lg border border-slate-700 p-4">
             <h3 className="text-sm font-semibold text-slate-200 mb-3">Version History</h3>
@@ -472,6 +472,24 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
           </div>
         </div>
       </div>
+
+      <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} size="sm">
+        <Modal.Header>
+          <h2 className="text-lg font-semibold text-slate-100">Delete this document?</h2>
+        </Modal.Header>
+        <Modal.Body className="space-y-3">
+          <p className="text-sm text-slate-300">{doc.title} moves to the deleted items.</p>
+          <LinkedItemsSummary
+            itemType="document"
+            itemId={doc.id}
+            heading={n => `Linked to ${n} item${n === 1 ? '' : 's'}. The links stay and show it as removed:`}
+          />
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+          <Button variant="danger" onClick={handleDelete}>Delete</Button>
+        </Modal.Footer>
+      </Modal>
     </div>
   )
 }

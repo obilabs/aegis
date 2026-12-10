@@ -54,7 +54,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     slug: 'aegis-guide-assets-credentials',
     name: 'Assets and credentials',
     description: 'The asset inventory, the credential vault, domains, certificates and networks, and the activity log.',
-    articles: ['aegis-assets-and-vault', 'aegis-people-and-ownership', 'aegis-domains-certs-networks', 'aegis-activity-log'],
+    articles: ['aegis-assets-and-vault', 'aegis-people-and-ownership', 'aegis-related-items', 'aegis-domains-certs-networks', 'aegis-activity-log'],
   },
 ]
 // Bump when article content (not just the article set) changes. Rows
@@ -92,7 +92,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // requests went to the owner for approval and to IT for the work (migration
 // 110); `aegis-people-and-ownership` describes the application owner's part
 // and the catalog item owner.
-export const CONTENT_VERSION = 24
+// Bumped to 25 (2026-12-10) for `aegis-related-items`, added with the Related
+// panel; `aegis-assets-and-vault` now says "Used on" counts every linked item.
+export const CONTENT_VERSION = 25
 
 interface SystemArticle {
   slug: string
@@ -1823,11 +1825,11 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 
 <h3>Why changing a password shows "Used on" first</h3>
 <p>One password is often used in several places: an admin account on three servers, a service login on two applications. Change it for the one you are working on and the others stop working, usually at a bad moment and with nothing pointing at the cause.</p>
-<p>So <em>Change password</em> first lists every asset and person the credential is linked to. When it is used in more than one place you must tick a box saying you are changing it on all of them before it saves. If that is not what you want, make a new credential for the one place instead.</p>
+<p>So <em>Change password</em> first lists everything the credential is linked to: assets, people, articles, documents, domains (see <a href="/portal/kb/aegis-related-items">Related items</a>). When it is used in more than one place you must tick a box saying you are changing it on all of them before it saves. If that is not what you want, make a new credential for the one place instead.</p>
 
 <h3>Expiry</h3>
 <p>Give a credential an expiry date and the vault marks it <em>Expiring</em> 30 days before and <em>Expired</em> after. The counters at the top of the vault filter the list.</p>`,
-    contentPlain: `Assets and the Credential Vault. Staff keep equipment and software in Assets and their logins in the Credential Vault; end users see only assets assigned to them. Assets: add from Assets > New Asset (name required; type, serial, hostname, warranty, company and assignee optional). Edit from the asset page; only changed fields are saved and old and new values are audited. Delete from the asset page after a confirmation; the asset leaves every list but tickets keep pointing at it. Credential Vault: needs the credentials permission (admins always). Passwords, one-time-code secrets and notes are encrypted; every view, copy, change and deletion is logged. Add Credential: name, category, username, address, and a typed or generated password (Generate makes a random 24-character password in the browser). Edit changes name, category, username, address, description and expiry, not the password. Change password is separate on purpose. Delete is inside Edit after a confirmation. Why Change password shows Used on first: one password is often used in several places; changing it for one breaks the others. Change password lists every linked asset and person, and when it is used in more than one place you must confirm you are changing it on all of them; otherwise make a new credential for the one place. Expiry: a credential with an expiry date shows Expiring 30 days before and Expired after; the counters filter the list.`,
+    contentPlain: `Assets and the Credential Vault. Staff keep equipment and software in Assets and their logins in the Credential Vault; end users see only assets assigned to them. Assets: add from Assets > New Asset (name required; type, serial, hostname, warranty, company and assignee optional). Edit from the asset page; only changed fields are saved and old and new values are audited. Delete from the asset page after a confirmation; the asset leaves every list but tickets keep pointing at it. Credential Vault: needs the credentials permission (admins always). Passwords, one-time-code secrets and notes are encrypted; every view, copy, change and deletion is logged. Add Credential: name, category, username, address, and a typed or generated password (Generate makes a random 24-character password in the browser). Edit changes name, category, username, address, description and expiry, not the password. Change password is separate on purpose. Delete is inside Edit after a confirmation. Why Change password shows Used on first: one password is often used in several places; changing it for one breaks the others. Change password lists every item the credential is linked to (assets, people, articles, documents, domains), and when it is used in more than one place you must confirm you are changing it on all of them; otherwise make a new credential for the one place. Expiry: a credential with an expiry date shows Expiring 30 days before and Expired after; the counters filter the list.`,
   },
   {
     slug: 'aegis-people-and-ownership',
@@ -1915,6 +1917,51 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-activity-log">The Activity Log</a></li>
 </ul>`,
     contentPlain: `Who Approves a Service Request. Two questions: should this person have access, and who sets it up. By default the owner decides and IT does the work. The application owner knows what the application holds and who should see it; IT has the access to create accounts and assign licences, and owners should not need admin rights to every system. Separating approval from fulfilment is what an auditor looks for. Three choices per application (Settings > Applications > Edit, admins): Owner approves, IT fulfils (default) - the request waits for the owner, then the work ticket goes to the IT queue unassigned. IT approves and fulfils - the owner is not asked. Owner approves and fulfils - the owner approves and the work ticket is assigned to them. A catalog item can have an owner of its own (Settings > Service Catalog > Edit) who takes the owner's part for that item; the application's choice still applies; an item with no application follows the default. With no owner, or an owner who has left or whose account is disabled, IT approves: administrators and roles with the triage capability (Helpdesk Admin). Requests waiting for you are under Requests > Approvals (a button on the Requests page when something is waiting; staff also see the count on the dashboard); owners need not be IT staff and see only the requests they decide. Rejecting needs a reason. Aegis does not email owners when a request is waiting. Administrator override: an administrator can approve or reject a request waiting on an owner, from Waiting for an owner on the Approvals page; Aegis asks for a reason and records it in the audit log as an administrator override with the reason, the owner and who decided. Use it to keep work moving; if an owner is often away, change the owner. Managers and other roles do not approve requests that wait on an owner.`,
+  },
+  {
+    slug: 'aegis-related-items',
+    title: 'Related Items: Linking Assets, Passwords, People and Articles',
+    summary: 'Link an article to the server it describes, a password to everything it is used on, and see those links from both sides.',
+    // End users meet the panel too (documents, articles) and its hidden count.
+    visibility: 'authenticated',
+    content: `<h2>Related Items</h2>
+<p>A runbook about a server is most useful when the server's record, its passwords, the person in charge and the domain it answers on are one click away. A password is safest to change when you can see everything else that uses it. <strong>Related items</strong> are those links.</p>
+
+<h3>Where you see them</h3>
+<p>The <strong>Related</strong> panel is on the pages of assets, credentials (where it is called <strong>Used on</strong>), contacts, documents, domains and knowledge base articles. Links are grouped by type (Assets, Credentials, People, Knowledge base articles, Documents, Domains...) with a count, and each entry opens the item. A link can carry a role, such as <em>Admin login</em>, <em>Runs on</em> or <em>Owner</em>, and a short note.</p>
+<p>The public knowledge base never shows the panel. It appears only to people signed in to the portal.</p>
+
+<h3>Why a link shows on both sides</h3>
+<p>A link is stored once, between two items, and read from either end. Link a knowledge base article to an asset and the asset's page lists the article, and the article lists the asset. Remove it from either page and it is gone from both. There is no second copy that can drift, so the asset never claims a runbook the runbook has forgotten.</p>
+
+<h3>Why some show as "you cannot open"</h3>
+<p>You see a link only if you may open <strong>both</strong> items, each judged by its own rule: an article by its visibility, a credential by the vault permission, a ticket by your ticket access, a document by staff access and its folder, and assets, contacts and domains by staff access. A credential linked to an article shows its name only to people with vault access, and never shows a secret.</p>
+<p>Links you cannot open are still counted, without names: <em>"2 related items you cannot open"</em>. That keeps the number honest. If a password is used on five servers and you can see three, you should still know it is five before you change it.</p>
+
+<h3>Adding a link</h3>
+<ol>
+<li>Open either item and choose <strong>Add link</strong> in the Related panel.</li>
+<li>Choose the type, then search by name and pick the item. Items already linked are left out.</li>
+<li>Optionally choose a role from the list offered for that pair (for example <em>Admin login</em> between a credential and an asset, or <em>Owner</em> and <em>Subject matter expert</em> between a person and an article) and add a note.</li>
+</ol>
+<p>You need the right to change <strong>both</strong> items: staff for assets, contacts, documents and domains, the vault permission for credentials, and for an article, its author or someone with the Settings permission. Removing a link asks for confirmation and changes neither item.</p>
+
+<h3>People roles</h3>
+<p>Assets, applications, catalog items, locations and companies have their own <strong>People</strong> section for owners, experts and contacts (see <a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible</a>). Those roles show there and are not repeated in Related. On other items, such as an article, the owner and experts are added and shown in Related.</p>
+
+<h3>Before you delete or remove something</h3>
+<p>Deleting an asset, credential, contact, document or article, or removing a domain, certificate or network, first lists what it is linked to. The links stay, and the item shows as removed (a contact as former) on the other side, so history still reads correctly.</p>
+
+<h3>Audit</h3>
+<p>Every link added or removed is written to the activity log with who did it, from where and when (actions <em>item_link_added</em> and <em>item_link_removed</em>).</p>
+
+<h3>Related articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-assets-and-vault">Assets and the Credential Vault</a></li>
+<li><a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible: People Roles and Asset Ownership</a></li>
+<li><a href="/portal/kb/aegis-domains-certs-networks">Domains, certificates and networks</a></li>
+</ul>`,
+    contentPlain: `Related Items: linking assets, passwords, people and articles. The Related panel (called Used on for credentials) is on the pages of assets, credentials, contacts, documents, domains and knowledge base articles; links are grouped by type with counts, each entry opens the item, and a link can carry a role (Admin login, Runs on, Owner) and a note. The public knowledge base never shows it. A link is stored once and read from both sides: link an article to an asset and both pages list it; removing it from either page removes it from both. You see a link only if you may open both items, each by its own rule (article visibility, vault permission for credentials, ticket access, staff and folder for documents, staff for assets, contacts and domains); credentials show only a name, never a secret. Links you cannot open are counted without names (N related items you cannot open) so the count stays honest, for example before changing a shared password. To add one: Add link, choose the type, search by name, pick the item, optionally a role from the list for that pair and a note. You need the right to change both items. Removing asks for confirmation and changes neither item. People roles on assets, applications, catalog items, locations and companies show in their People section, not in Related; on other items such as articles the owner and experts are shown in Related. Deleting or removing an item first lists what it is linked to; the links stay and show it as removed (a contact as former). Every link added or removed is in the activity log as item_link_added or item_link_removed with who, where and when.`,
   },
   {
     slug: 'aegis-kb-categories',

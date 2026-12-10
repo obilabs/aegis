@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { InlineCreateDropdown } from '@/components/InlineCreateDropdown'
 import DeleteContactDialog from '@/components/contacts/DeleteContactDialog'
+import { RelatedPanel } from '@/components/items/RelatedPanel'
 
 interface ContactDetail {
   id: string
@@ -510,6 +511,8 @@ export default function ContactDetailPage() {
           </div>
 
           <div className="space-y-6">
+            <RelatedPanel itemType="contact" itemId={contact.id} />
+
             <div className="bg-slate-900 rounded-xl border border-slate-800 p-6">
               <h3 className="text-sm font-medium text-slate-200 mb-4">Status</h3>
               <div className="space-y-3 text-sm">

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { query } from '@/lib/db'
-import { countLinkedItems } from '@/lib/item-links'
+import { countRelatedItems } from '@/lib/item-links'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { encrypt } from '@/lib/encryption'
@@ -53,10 +53,8 @@ export async function GET(request: NextRequest) {
     )
 
     const credentialIds = rows.map((r: any) => r.id)
-    const [contactCounts, assetCounts] = await Promise.all([
-      countLinkedItems({ orgId, itemType: 'credential', itemIds: credentialIds, otherType: 'contact' }),
-      countLinkedItems({ orgId, itemType: 'credential', itemIds: credentialIds, otherType: 'asset' }),
-    ])
+    // "Used on (N)": every linked item, the same count as the Related panel's total.
+    const usedOn = await countRelatedItems({ orgId, itemType: 'credential', itemIds: credentialIds })
 
     const now = new Date()
     const thirtyDays = 30 * 24 * 60 * 60 * 1000
@@ -80,8 +78,7 @@ export async function GET(request: NextRequest) {
         tags: r.tags || [],
         companyId: r.company_id,
         companyName: r.company_name,
-        contactCount: contactCounts.get(r.id) ?? 0,
-        assetCount: assetCounts.get(r.id) ?? 0,
+        usedOnCount: usedOn.get(r.id) ?? 0,
         isExpiring,
         isExpired,
         createdAt: r.created_at,

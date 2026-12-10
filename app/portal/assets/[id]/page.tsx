@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
 import { PeoplePanel } from '@/components/items/PeoplePanel'
+import { LinkedItemsSummary, RelatedPanel } from '@/components/items/RelatedPanel'
 import { ASSET_OWNERSHIP_LABELS, type AssetOwnership } from '@/lib/asset-schema'
 
 interface Asset {
@@ -194,6 +195,13 @@ export default function AssetDetailPage() {
           )}
         </div>
       </div>
+      {confirmDelete && (
+        <LinkedItemsSummary
+          itemType="asset"
+          itemId={asset.id}
+          heading={n => `Linked to ${n} item${n === 1 ? '' : 's'}. The links stay and show it as removed:`}
+        />
+      )}
       {deleteError && <p role="alert" className="text-sm text-red-400">{deleteError}</p>}
 
       {/* Tabs */}
@@ -374,6 +382,8 @@ export default function AssetDetailPage() {
           </div>
 
           <PeoplePanel itemType="asset" itemId={asset.id} />
+
+          <RelatedPanel itemType="asset" itemId={asset.id} />
 
           <div className="bg-slate-800 rounded-lg border border-slate-700">
             <div className="p-4 border-b border-slate-700">

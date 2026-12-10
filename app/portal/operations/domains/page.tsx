@@ -157,7 +157,7 @@ export default function DomainsPage() {
                 <tr key={domain.id} className="hover:bg-slate-700/50 transition-colors">
                   <td className="p-4">
                     <div className="flex items-center gap-2">
-                      <p className="font-medium text-slate-200">{domain.name}</p>
+                      <Link href={`/portal/operations/domains/${domain.id}`} className="font-medium text-slate-200 hover:text-brand-400">{domain.name}</Link>
                       {domain.is_important && (
                         <span className="px-1.5 py-0.5 text-[10px] bg-yellow-500/20 text-yellow-400 rounded">Important</span>
                       )}

@@ -146,6 +146,16 @@ which records `request_approvals.decided_as` and audits an admin override.
 Every user account has a contact (setup creates it; 110 backfilled), and
 `service_requests.requester_id` is a contact.
 
+The **Related panel** (`components/items/RelatedPanel.tsx`, API
+`/api/portal/items/[type]/[id]/related`) shows an item's links grouped by type.
+Who may see and change each type is decided once, in `lib/related-items.ts`,
+with that type's own rule (KB visibility predicate, vault capability, folder
+access, ticket access, staff); a link to anything the viewer cannot open is only
+counted (`hidden`). People roles of items with a People section (asset,
+application, catalog item, location, company) stay out of Related. A credential's "Used on
+(N)" is the panel's `total` (list: `countRelatedItems`); delete and remove
+confirmations use `LinkedItemsSummary`. Never add a second count.
+
 ## API Routes
 
 Two API layers:

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import {
   KeyIcon,
   PlusIcon,
@@ -12,7 +13,6 @@ import {
   ExclamationTriangleIcon,
   CheckCircleIcon,
   ClockIcon,
-  UserIcon,
   ComputerDesktopIcon,
   GlobeAltIcon,
   ShieldCheckIcon,
@@ -35,8 +35,8 @@ interface Credential {
   expiresAt?: string
   isExpiring: boolean
   isExpired: boolean
-  contactCount: number
-  assetCount: number
+  /** Linked items, the same number as the credential's Related panel. */
+  usedOnCount: number
   tags: string[]
   createdAt: string
   updatedAt: string
@@ -338,7 +338,7 @@ export default function CredentialsPage() {
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Name</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Username</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Category</th>
-                <th className="text-left p-4 text-sm font-medium text-slate-400">Linked</th>
+                <th className="text-left p-4 text-sm font-medium text-slate-400">Used on</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Last Rotated</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Status</th>
                 <th className="text-right p-4 text-sm font-medium text-slate-400">Actions</th>
@@ -355,7 +355,7 @@ export default function CredentialsPage() {
                           <CategoryIcon className={`h-5 w-5 ${getCategoryColor(cred.category).split(' ')[1]}`} />
                         </div>
                         <div>
-                          <p className="font-medium text-slate-200">{cred.name}</p>
+                          <Link href={`/portal/credentials/${cred.id}`} className="font-medium text-slate-200 hover:text-brand-400">{cred.name}</Link>
                           <p className="text-sm text-slate-500">{cred.description}</p>
                         </div>
                       </div>
@@ -385,23 +385,13 @@ export default function CredentialsPage() {
                       </span>
                     </td>
                     <td className="p-4">
-                      <div className="flex items-center gap-2">
-                        {cred.contactCount > 0 && (
-                          <span className="flex items-center gap-1 text-xs text-slate-400">
-                            <UserIcon className="h-3 w-3" />
-                            {cred.contactCount}
-                          </span>
-                        )}
-                        {cred.assetCount > 0 && (
-                          <span className="flex items-center gap-1 text-xs text-slate-400">
-                            <ComputerDesktopIcon className="h-3 w-3" />
-                            {cred.assetCount}
-                          </span>
-                        )}
-                        {cred.contactCount === 0 && cred.assetCount === 0 && (
-                          <span className="text-xs text-slate-500">-</span>
-                        )}
-                      </div>
+                      {cred.usedOnCount > 0 ? (
+                        <Link href={`/portal/credentials/${cred.id}`} className="text-xs text-slate-300 hover:text-brand-400">
+                          Used on ({cred.usedOnCount})
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-slate-500">-</span>
+                      )}
                     </td>
                     <td className="p-4">
                       <p className="text-sm text-slate-300">
@@ -496,7 +486,7 @@ export default function CredentialsPage() {
                       <CategoryIcon className={`h-5 w-5 ${getCategoryColor(cred.category).split(' ')[1]}`} />
                     </div>
                     <div>
-                      <p className="font-medium text-slate-200">{cred.name}</p>
+                      <Link href={`/portal/credentials/${cred.id}`} className="font-medium text-slate-200 hover:text-brand-400">{cred.name}</Link>
                       <p className="text-xs text-slate-500">{cred.description}</p>
                     </div>
                   </div>
@@ -549,21 +539,8 @@ export default function CredentialsPage() {
                   </div>
                 </div>
 
-                {(cred.contactCount > 0 || cred.assetCount > 0) && (
-                  <div className="flex items-center gap-2 mb-4 text-xs text-slate-500">
-                    {cred.contactCount > 0 && (
-                      <span className="flex items-center gap-1">
-                        <UserIcon className="h-3 w-3" />
-                        {cred.contactCount} contacts
-                      </span>
-                    )}
-                    {cred.assetCount > 0 && (
-                      <span className="flex items-center gap-1">
-                        <ComputerDesktopIcon className="h-3 w-3" />
-                        {cred.assetCount} assets
-                      </span>
-                    )}
-                  </div>
+                {cred.usedOnCount > 0 && (
+                  <p className="mb-4 text-xs text-slate-500">Used on ({cred.usedOnCount})</p>
                 )}
 
                 <div className="flex items-center justify-between pt-3 border-t border-slate-700">

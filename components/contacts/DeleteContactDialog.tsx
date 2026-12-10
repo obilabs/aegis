@@ -3,6 +3,7 @@
 import { Fragment, useState, useEffect } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
+import { LinkedItemsSummary } from '@/components/items/RelatedPanel'
 
 interface Impact {
   open_tickets: number
@@ -143,6 +144,17 @@ export default function DeleteContactDialog({
                     <p className="text-sm text-slate-400">This contact has no associated resources.</p>
                   )}
                 </div>
+
+                {/* Related items (item_links): the links stay and show the contact as former */}
+                {isOpen && (
+                  <div className="mt-4">
+                    <LinkedItemsSummary
+                      itemType="contact"
+                      itemId={contactId}
+                      heading={n => `Linked to ${n} item${n === 1 ? '' : 's'}. The links stay and show the contact as former:`}
+                    />
+                  </div>
+                )}
 
                 {/* Reason */}
                 <div className="mt-4">

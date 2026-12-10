@@ -19,6 +19,7 @@ import { pool } from '@/lib/db'
 import {
   ITEM_TYPES,
   PEOPLE_ROLES,
+  PEOPLE_SECTION_TYPES,
   PEOPLE_ROLE_ITEM_TYPES,
   PEOPLE_ROLE_LABELS,
   SINGLE_HOLDER_ROLES,
@@ -223,6 +224,36 @@ export async function countLinkedItems(
         WHERE organization_id = $1 AND b_type = $2 AND b_id = ANY($3::uuid[]) AND a_type = $4
      ) l GROUP BY item_id`,
     [input.orgId, input.itemType, input.itemIds, input.otherType],
+  )
+  for (const r of res.rows) counts.set(r.item_id, r.n)
+  return counts
+}
+
+/**
+ * For each of several items of one type, how many distinct items it is linked
+ * to, of any type: the "Used on (N)" and Related panel count. Leaves out the
+ * people roles that the item's People section shows instead (see
+ * isShownInPeople), so the number matches the Related panel's total.
+ */
+export async function countRelatedItems(
+  input: { orgId: string; itemType: ItemType; itemIds: string[] },
+  db: Queryable = pool,
+): Promise<Map<string, number>> {
+  if (!isItemType(input.itemType)) throw new Error('Unknown item type')
+  const counts = new Map<string, number>()
+  if (input.itemIds.length === 0) return counts
+  const skipRoles = PEOPLE_SECTION_TYPES.includes(input.itemType) ? [...PEOPLE_ROLES] : []
+  const res = await db.query(
+    `SELECT item_id, count(DISTINCT (other_type, other_id))::int AS n FROM (
+       SELECT a_id AS item_id, b_type AS other_type, b_id AS other_id, role FROM item_links
+        WHERE organization_id = $1 AND a_type = $2 AND a_id = ANY($3::uuid[])
+       UNION ALL
+       SELECT b_id, a_type, a_id, role FROM item_links
+        WHERE organization_id = $1 AND b_type = $2 AND b_id = ANY($3::uuid[])
+     ) l
+     WHERE NOT (COALESCE(role, '') = ANY($4::text[]))
+     GROUP BY item_id`,
+    [input.orgId, input.itemType, input.itemIds, skipRoles],
   )
   for (const r of res.rows) counts.set(r.item_id, r.n)
   return counts
