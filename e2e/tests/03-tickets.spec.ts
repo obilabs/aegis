@@ -72,6 +72,9 @@ test('a technician raises a ticket (with an attachment) and replies with hostile
   const sent = page.waitForResponse((r) => r.url().endsWith(`/api/portal/tickets/${id}/replies`) && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Send Reply' }).click()
   expect((await sent).status()).toBe(201)
+  // Sending clears the editor. Wait for that first: until it happens the text is
+  // on the page twice (the editor and the posted reply) and getByText is ambiguous.
+  await expect(editor).toHaveText('')
   await expect(page.getByText('Can you try a hard reset?')).toBeVisible()
 
   // Hostile rich text, posted straight to the API the editor uses (an attacker
