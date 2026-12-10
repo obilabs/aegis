@@ -10,7 +10,9 @@ import {
   ServerIcon,
   MapPinIcon,
   ArrowLeftIcon,
+  PencilSquareIcon,
 } from '@heroicons/react/24/outline'
+import { RecordDialog } from '@/components/operations/RecordDialog'
 
 interface Network {
   id: string
@@ -33,6 +35,9 @@ interface Network {
 
 export default function NetworksPage() {
   const [networks, setNetworks] = useState<Network[]>([])
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editing, setEditing] = useState<Network | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
@@ -50,7 +55,7 @@ export default function NetworksPage() {
       }
     }
     load()
-  }, [])
+  }, [reloadKey])
 
   const filtered = networks.filter(n =>
     n.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -79,7 +84,7 @@ export default function NetworksPage() {
           </h1>
           <p className="text-slate-400 mt-1">Manage network documentation</p>
         </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors">
+        <button onClick={() => { setEditing(null); setDialogOpen(true) }} className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors">
           <PlusIcon className="h-4 w-4" />
           Add Network
         </button>
@@ -136,6 +141,7 @@ export default function NetworksPage() {
                 <th className="text-left p-4 text-sm font-medium text-slate-400">VLAN</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">DHCP</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Location</th>
+                <th className="p-4"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-700">
@@ -175,12 +181,26 @@ export default function NetworksPage() {
                       <span className="text-sm text-slate-500">-</span>
                     )}
                   </td>
+                  <td className="p-4 text-right">
+                    <button type="button" onClick={() => { setEditing(net); setDialogOpen(true) }} title="Edit" aria-label={`Edit ${net.name}`}
+                      className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded">
+                      <PencilSquareIcon className="h-4 w-4" />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      <RecordDialog
+        kind="networks"
+        open={dialogOpen}
+        record={editing as unknown as (Record<string, unknown> & { id: string }) | null}
+        onClose={() => setDialogOpen(false)}
+        onSaved={() => setReloadKey(k => k + 1)}
+      />
     </div>
   )
 }

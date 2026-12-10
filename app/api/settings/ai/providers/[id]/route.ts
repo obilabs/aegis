@@ -24,6 +24,12 @@ export async function PATCH(
   try {
     const { id } = await params
     const body = await request.json()
+    // The edit form sends a new key as `api_key`, blank meaning "keep the
+    // current one". It is stored the same way as when the provider is added.
+    if (typeof body.api_key === 'string') {
+      if (body.api_key.trim() !== '') body.api_key_encrypted = body.api_key.trim()
+      delete body.api_key
+    }
 
     // Verify provider belongs to this organization
     const existing = await query<{ embedding_model: string | null }>(

@@ -1,25 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createRecord } from '@/lib/operations-records-api'
 import { requireStaff } from '@/lib/access'
 import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { z } from 'zod'
-
-const createSchema = z.object({
-  name: z.string().min(1).max(255),
-  domainName: z.string().max(255).optional(),
-  sanDomains: z.array(z.string()).optional(),
-  issuer: z.string().max(255).optional(),
-  issuedAt: z.string().optional(),
-  expiresAt: z.string().optional(),
-  serialNumber: z.string().max(255).optional(),
-  certType: z.string().max(50).optional(),
-  isWildcard: z.boolean().optional(),
-  autoRenew: z.boolean().optional(),
-  domainId: z.string().uuid().optional(),
-  companyId: z.string().uuid().optional(),
-  notes: z.string().optional(),
-})
 
 export async function GET(request: NextRequest) {
   const guard = await requireStaff(request)
@@ -45,7 +29,7 @@ export async function GET(request: NextRequest) {
       FROM certificates c
       LEFT JOIN domains d ON c.domain_id = d.id
       LEFT JOIN companies co ON c.company_id = co.id
-      WHERE c.organization_id = $1
+      WHERE c.organization_id = $1 AND c.is_active = true
       ORDER BY c.expires_at ASC NULLS LAST`,
       [orgId]
     )
@@ -76,41 +60,5 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const guard = await requireStaff(request)
   if (guard instanceof NextResponse) return guard
-  const session = await auth.api.getSession({ headers: request.headers })
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-
-  const orgId = await getOrgId()
-  const body = await request.json()
-  const parsed = createSchema.safeParse(body)
-
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 })
-  }
-
-  const d = parsed.data
-
-  try {
-    const result = await query(
-      `INSERT INTO certificates (
-        organization_id, name, domain_name, san_domains, issuer,
-        issued_at, expires_at, serial_number, cert_type,
-        is_wildcard, auto_renew, domain_id, company_id, notes
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-      RETURNING id, name, created_at`,
-      [
-        orgId, d.name, d.domainName || null, d.sanDomains || [],
-        d.issuer || null, d.issuedAt || null, d.expiresAt || null,
-        d.serialNumber || null, d.certType || null,
-        d.isWildcard || false, d.autoRenew || false,
-        d.domainId || null, d.companyId || null, d.notes || null,
-      ]
-    )
-
-    return NextResponse.json({ certificate: result[0] }, { status: 201 })
-  } catch (error) {
-    console.error('Failed to create certificate:', error)
-    return NextResponse.json({ error: 'Failed to create certificate' }, { status: 500 })
-  }
+  return createRecord(request, 'certificates')
 }

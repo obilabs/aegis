@@ -80,19 +80,14 @@ const baseStatusInfo: Record<BaseStatus, { label: string; icon: React.ReactNode;
   },
 }
 
-// Default statuses used when API is not yet available (setup wizard hasn't run)
-const defaultStatuses: TicketStatus[] = [
-  { id: '1', name: 'New', color: '#3b82f6', icon: 'inbox', description: 'Newly created ticket, not yet triaged', base_status: 'open', sla_paused: false, is_default: true, is_system: true, is_enabled: true, sort_order: 10 },
-  { id: '2', name: 'In Progress', color: '#eab308', icon: 'play', description: 'Actively being worked on', base_status: 'open', sla_paused: false, is_default: false, is_system: true, is_enabled: true, sort_order: 20 },
-  { id: '3', name: 'Pending User', color: '#8b5cf6', icon: 'user-clock', description: 'Waiting for customer response', base_status: 'pending', sla_paused: true, is_default: false, is_system: true, is_enabled: true, sort_order: 30 },
-  { id: '4', name: 'Resolved', color: '#22c55e', icon: 'check-circle', description: 'Issue resolved, awaiting confirmation', base_status: 'closed', sla_paused: false, is_default: false, is_system: true, is_enabled: true, sort_order: 70 },
-  { id: '5', name: 'Closed', color: '#64748b', icon: 'check', description: 'Ticket complete', base_status: 'closed', sla_paused: false, is_default: false, is_system: true, is_enabled: true, sort_order: 80 },
-]
-
 export default function TicketStatusesPage() {
   const [statuses, setStatuses] = useState<TicketStatus[]>([])
   const [loading, setLoading] = useState(true)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [showAddForm, setShowAddForm] = useState(false)
   const [newStatus, setNewStatus] = useState<Partial<TicketStatus>>({
     name: '',
@@ -108,53 +103,57 @@ export default function TicketStatusesPage() {
     async function fetchStatuses() {
       try {
         const res = await fetch('/api/portal/ticket-statuses')
-        if (res.ok) {
-          const data = await res.json()
-          setStatuses(data.statuses || [])
-        } else {
-          setStatuses(defaultStatuses)
-        }
+        if (!res.ok) throw new Error(String(res.status))
+        const data = await res.json()
+        setStatuses(data.statuses || [])
+        setLoadError(null)
       } catch {
-        setStatuses(defaultStatuses)
+        setLoadError('Could not load ticket statuses.')
       } finally {
         setLoading(false)
       }
     }
     fetchStatuses()
-  }, [])
+  }, [reloadKey])
 
-  const toggleEnabled = (id: string) => {
-    setStatuses(statuses.map(s => 
-      s.id === id ? { ...s, is_enabled: !s.is_enabled } : s
-    ))
-  }
-
-  const setAsDefault = (id: string) => {
-    setStatuses(statuses.map(s => ({
-      ...s,
-      is_default: s.id === id,
-    })))
-  }
-
-  const handleAddStatus = () => {
-    if (!newStatus.name?.trim()) return
-    
-    const status: TicketStatus = {
-      id: String(statuses.length + 1),
-      name: newStatus.name!,
-      color: newStatus.color!,
-      icon: newStatus.icon!,
-      description: newStatus.description || '',
-      base_status: newStatus.base_status!,
-      sla_paused: newStatus.base_status === 'pending',
-      is_default: false,
-      is_system: false,
-      is_enabled: true,
-      sort_order: Math.max(...statuses.map(s => s.sort_order)) + 10,
+  /** Every change goes to the server; the list is then reloaded from it. */
+  const send = async (url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) => {
+    setActionError(null)
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        const fieldErrors = data?.details?.fieldErrors as Record<string, string[]> | undefined
+        const first = fieldErrors && Object.values(fieldErrors)[0]?.[0]
+        setActionError(first || data?.error || `Could not save (${res.status})`)
+        return false
+      }
+      setReloadKey(k => k + 1)
+      return true
+    } catch {
+      setActionError('Could not reach the server')
+      return false
     }
-    
-    setStatuses([...statuses, status])
+  }
+
+  const toggleEnabled = (status: TicketStatus) =>
+    send(`/api/portal/ticket-statuses/${status.id}`, 'PATCH', { is_enabled: !status.is_enabled })
+
+  const setAsDefault = (id: string) =>
+    send(`/api/portal/ticket-statuses/${id}`, 'PATCH', { is_default: true })
+
+  const deleteStatus = async (id: string) => {
+    setConfirmDeleteId(null)
+    await send(`/api/portal/ticket-statuses/${id}`, 'DELETE')
+  }
+
+  const closeForm = () => {
     setShowAddForm(false)
+    setEditingId(null)
     setNewStatus({
       name: '',
       color: '#6366f1',
@@ -164,6 +163,29 @@ export default function TicketStatusesPage() {
       sla_paused: false,
       is_enabled: true,
     })
+  }
+
+  const startEdit = (status: TicketStatus) => {
+    setEditingId(status.id)
+    setNewStatus({ ...status, description: status.description || '' })
+    setShowAddForm(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleAddStatus = async () => {
+    if (!newStatus.name?.trim()) return
+    const fields = {
+      name: newStatus.name.trim(),
+      description: newStatus.description || null,
+      color: newStatus.color,
+      icon: newStatus.icon,
+      base_status: newStatus.base_status,
+      sla_paused: newStatus.sla_paused ?? newStatus.base_status === 'pending',
+    }
+    const ok = editingId
+      ? await send(`/api/portal/ticket-statuses/${editingId}`, 'PATCH', fields)
+      : await send('/api/portal/ticket-statuses', 'POST', fields)
+    if (ok) closeForm()
   }
 
   const groupedStatuses = {
@@ -199,7 +221,7 @@ export default function TicketStatusesPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowAddForm(true)}
+          onClick={() => { closeForm(); setShowAddForm(true) }}
           className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors"
         >
           <PlusIcon className="h-4 w-4" />
@@ -228,10 +250,16 @@ export default function TicketStatusesPage() {
         </div>
       </div>
 
+      {(loadError || actionError) && (
+        <div role="alert" className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-sm text-red-300">
+          {loadError || actionError}
+        </div>
+      )}
+
       {/* Add Status Form */}
       {showAddForm && (
         <div className="bg-slate-800 rounded-lg border border-brand-500/50 p-4">
-          <h3 className="text-lg font-semibold text-slate-100 mb-4">Add New Status</h3>
+          <h3 className="text-lg font-semibold text-slate-100 mb-4">{editingId ? `Edit status: ${statuses.find(x => x.id === editingId)?.name ?? ''}` : 'Add New Status'}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm text-slate-400 mb-1">Name</label>
@@ -311,7 +339,7 @@ export default function TicketStatusesPage() {
           </div>
           <div className="flex items-center justify-end gap-2 mt-4">
             <button
-              onClick={() => setShowAddForm(false)}
+              onClick={closeForm}
               className="px-4 py-2 text-slate-400 hover:text-slate-200 transition-colors"
             >
               Cancel
@@ -322,7 +350,7 @@ export default function TicketStatusesPage() {
               className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               <CheckIcon className="h-4 w-4" />
-              Add Status
+              {editingId ? 'Save' : 'Add Status'}
             </button>
           </div>
         </div>
@@ -398,7 +426,7 @@ export default function TicketStatusesPage() {
                       </button>
                     )}
                     <button
-                      onClick={() => toggleEnabled(status.id)}
+                      onClick={() => toggleEnabled(status)}
                       className={`p-2 rounded-lg transition-colors ${
                         status.is_enabled 
                           ? 'text-brand-400 hover:bg-brand-500/20' 
@@ -413,18 +441,29 @@ export default function TicketStatusesPage() {
                       )}
                     </button>
                     <button
+                      onClick={() => startEdit(status)}
                       className="p-2 text-slate-500 hover:text-slate-300 hover:bg-slate-700 rounded-lg transition-colors"
                       title="Edit"
+                      aria-label={`Edit ${status.name}`}
                     >
                       <PencilIcon className="h-4 w-4" />
                     </button>
-                    {!status.is_system && (
+                    {!status.is_system && confirmDeleteId !== status.id && (
                       <button
+                        onClick={() => setConfirmDeleteId(status.id)}
                         className="p-2 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
                         title="Delete"
+                        aria-label={`Delete ${status.name}`}
                       >
                         <TrashIcon className="h-4 w-4" />
                       </button>
+                    )}
+                    {confirmDeleteId === status.id && (
+                      <span className="flex items-center gap-1 text-xs text-slate-300">
+                        Delete?
+                        <button onClick={() => deleteStatus(status.id)} className="px-2 py-1 text-red-400 hover:bg-red-500/10 rounded">Yes, delete</button>
+                        <button onClick={() => setConfirmDeleteId(null)} className="px-2 py-1 text-slate-400 hover:bg-slate-700 rounded">No</button>
+                      </span>
                     )}
                   </div>
                 </div>

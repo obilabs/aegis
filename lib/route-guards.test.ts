@@ -196,6 +196,17 @@ describe('API route access checks', () => {
     expect(all.length).toBeGreaterThan(150)
   })
 
+  it('declares every handler in a form this test can read', () => {
+    // `export const { GET } = makeRoutes()` or `export { GET } from ...` would
+    // skip the access check above without anyone noticing.
+    const hidden = routeFiles(API).filter((f) =>
+      /export\s+(const|let|var)\s+(\{[^}]*\b(GET|POST|PUT|PATCH|DELETE)\b|(GET|POST|PUT|PATCH|DELETE)\s*=)|export\s*\{[^}]*\b(GET|POST|PUT|PATCH|DELETE)\b/.test(readFileSync(f, 'utf8')))
+    // Better Auth mounts its own handler this way; it is in ALLOWED above with its reason.
+    const exempt = new Set(['auth/[...all]/route.ts'])
+    const names = hidden.map((f) => relative(API, f).split(sep).join('/')).filter((n) => !exempt.has(n))
+    expect(names, 'write handlers as `export async function METHOD(...)`').toEqual([])
+  })
+
   it('every handler checks access or is allowed with a reason', () => {
     const missing = all.filter((h) => !h.guarded && !(h.key in ALLOWED)).map((h) => h.key)
     expect(missing, 'add a guard from lib/access.ts, or an ALLOWED entry with a reason').toEqual([])

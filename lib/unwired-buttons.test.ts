@@ -17,14 +17,7 @@ import path from 'node:path'
 const ROOT = path.resolve(__dirname, '..')
 
 const KNOWN: Record<string, number> = {
-  'app/portal/activity/page.tsx': 1, // Export Log
-  'app/portal/providers/page.tsx': 2, // Add Provider, Revoke Access
-  'app/portal/settings/statuses/page.tsx': 2, // Edit, Delete
-  'app/portal/settings/ai/page.tsx': 1, // provider Edit
   'app/portal/settings/ai/prompts/page.tsx': 1, // prompt Delete
-  'app/portal/operations/domains/page.tsx': 1, // Add Domain
-  'app/portal/operations/certificates/page.tsx': 1, // Add Certificate
-  'app/portal/operations/networks/page.tsx': 1, // Add Network
 }
 
 function walk(dir: string, out: string[] = []): string[] {

@@ -29,7 +29,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     slug: 'aegis-guide-tickets-msps',
     name: 'Tickets and MSPs',
     description: 'Ticket types, who sees which tickets, and working with an MSP.',
-    articles: ['aegis-ticket-types', 'aegis-ticket-visibility', 'aegis-msp-pairing-visibility', 'msp-write-access-to-your-tickets'],
+    articles: ['aegis-ticket-types', 'aegis-ticket-statuses', 'aegis-ticket-visibility', 'aegis-msp-pairing-visibility', 'msp-write-access-to-your-tickets'],
   },
   {
     slug: 'aegis-guide-kb-ai',
@@ -52,8 +52,8 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
   {
     slug: 'aegis-guide-assets-credentials',
     name: 'Assets and credentials',
-    description: 'The asset inventory and the credential vault.',
-    articles: ['aegis-assets-and-vault'],
+    description: 'The asset inventory, the credential vault, domains, certificates and networks, and the activity log.',
+    articles: ['aegis-assets-and-vault', 'aegis-domains-certs-networks', 'aegis-activity-log'],
   },
 ]
 // Bump when article content (not just the article set) changes. Rows
@@ -75,7 +75,10 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // BookStack import in Settings > Knowledge Base.
 // Bumped to 18 (2026-12-10) for `aegis-assets-and-vault`, added when asset
 // edit/delete and the vault's add, edit and change-password were wired up.
-export const CONTENT_VERSION = 18
+// Bumped to 19 (2026-12-10) for `aegis-domains-certs-networks`,
+// `aegis-ticket-statuses` and `aegis-activity-log`, added when those pages'
+// add, edit, delete and export buttons were wired up.
+export const CONTENT_VERSION = 19
 
 interface SystemArticle {
   slug: string
@@ -1647,6 +1650,65 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Checking the result</h3>
 <p>Each import is listed under the form with what it added and updated, and any notes: images that could not be copied, links that point outside what was imported, and pages left alone because they were edited here. Every import is also recorded in the audit log.</p>`,
     contentPlain: `Importing a Knowledge Base from BookStack. Settings > Knowledge Base > Import from BookStack copies BookStack documentation into the knowledge base; needs the Settings permission. Requirements: BookStack v22.11 or later (older versions have no pages API; upgrade BookStack first), and an API token from a BookStack user with Access system API who can see everything to bring over. Shelves become top-level categories, books categories under their shelf, chapters categories under their book; a book on no shelf is top-level; a book on several shelves goes under the first by name. Pages become published articles; Markdown pages stay Markdown; tags carry over; drafts are skipped. Images are copied and shown only to readers who may read an article that shows them. Links between pages point at the imported articles; others are listed in the notes. You choose who can read imported articles: staff only (default), anyone signed in, or everyone. BookStack is only read, never changed; the token is not saved. Running it again adds new pages, updates changed ones, leaves unchanged ones, and never overwrites an article edited in Aegis since the import. Each import lists what it added, updated and any notes, and is recorded in the audit log.`,
+  },
+  {
+    slug: 'aegis-domains-certs-networks',
+    title: 'Domains, Certificates and Networks',
+    summary: 'Keep a record of your domains, TLS certificates and networks, with expiry warnings, under Operations.',
+    content: `<h2>Domains, Certificates and Networks</h2>
+<p>Under <strong>Operations</strong>, staff keep a record of the domains you own, the TLS certificates you use and the networks at each site. The point is that the answer to "when does this expire?" and "what range is the office LAN?" is written down once, where the whole team can find it, rather than in one person's head.</p>
+
+<h3>Adding and editing</h3>
+<ul>
+<li><strong>Add</strong> with the button at the top of each page. Only the name is required (and, for a network, its range in CIDR form such as <code>192.168.1.0/24</code>).</li>
+<li><strong>Edit</strong> with the pencil at the end of a row. Lists such as name servers, DNS servers and other names on a certificate are typed separated by commas.</li>
+<li><strong>Remove</strong> is inside Edit, after a confirmation. The record leaves the list but is kept, so anything that pointed at it still reads correctly. Every add, change and removal is in the activity log with the old and new values.</li>
+</ul>
+<p>Domains need the <code>settings</code> permission, because a domain is part of how your email and website work. Certificates and networks can be changed by any staff member.</p>
+
+<h3>Expiry</h3>
+<p>Give a domain or certificate an expiry date and the list marks it <em>Expiring</em> 30 days before and <em>Expired</em> after, with counters at the top. Aegis does not yet look these dates up for you: they are what you enter. Tick <em>Renews automatically</em> when the registrar or certificate authority renews it, so the team knows which warnings need action.</p>
+
+<h3>Related articles</h3>
+<p>See <em>Assets and the Credential Vault</em> (aegis-assets-and-vault) for the equipment and logins these records sit alongside.</p>`,
+    contentPlain: `Domains, Certificates and Networks. Under Operations, staff record domains, TLS certificates and networks so expiry dates and address ranges are written down once for the whole team. Add with the button at the top of each page; only the name is required (and a network's range in CIDR form such as 192.168.1.0/24). Edit with the pencil at the end of a row; lists such as name servers are separated by commas. Remove is inside Edit after a confirmation; the record leaves the list but is kept, and every change is in the activity log with old and new values. Domains need the settings permission; certificates and networks can be changed by any staff member. Expiry: a domain or certificate with an expiry date is marked Expiring 30 days before and Expired after. Aegis does not yet look the dates up; they are what you enter. Tick Renews automatically when it renews by itself.`,
+  },
+  {
+    slug: 'aegis-activity-log',
+    title: 'The Activity Log and Exporting It',
+    summary: 'What the activity log records, who can see it, and how to export a period of it as CSV for an auditor.',
+    content: `<h2>The Activity Log and Exporting It</h2>
+<p><strong>Activity Log</strong> (under Admin) lists what has been done in Aegis: who signed in, what was created, changed, viewed or deleted, from which address, and whether it worked. Actions taken by an MSP through its pairing key appear in the same list, marked as provider actions. Entries cannot be edited or deleted, by anyone.</p>
+<p>Seeing it needs the <code>reports</code> permission, because it shows people's addresses and the values that changed.</p>
+
+<h3>Exporting</h3>
+<p><strong>Export Log</strong> downloads every entry in the period chosen on the page (the last 24 hours, 7, 30 or 90 days) as a CSV file you can open in a spreadsheet or hand to an auditor. It includes everything in that period, not only the entries the page has loaded, up to 50,000 rows per file; choose a shorter period if you need more.</p>
+<p>The export itself is recorded in the log, so you can always see who took a copy and when. Values that a spreadsheet would treat as a formula are written with a leading apostrophe, so opening the file never runs anything.</p>`,
+    contentPlain: `The Activity Log and Exporting It. The Activity Log under Admin lists what has been done in Aegis: sign-ins, creates, changes, views and deletions, by whom, from which address, and whether it worked. MSP actions through a pairing key appear in the same list. Entries cannot be edited or deleted. Seeing it needs the reports permission. Export Log downloads every entry in the chosen period (24 hours, 7, 30 or 90 days) as CSV, not only the entries the page has loaded, up to 50,000 rows per file. The export is itself recorded in the log. Values a spreadsheet would treat as a formula get a leading apostrophe so opening the file never runs anything.`,
+  },
+  {
+    slug: 'aegis-ticket-statuses',
+    title: 'Ticket Statuses',
+    summary: 'Add, edit, disable and delete ticket statuses, choose the default, and how each one affects the SLA clock.',
+    content: `<h2>Ticket Statuses</h2>
+<p>Every status in <em>Settings &gt; Ticket Statuses</em> belongs to one of three base statuses, and the base status is what Aegis acts on:</p>
+<ul>
+<li><strong>Open</strong>: someone should be working on it; the SLA clock runs.</li>
+<li><strong>Pending</strong>: waiting on someone outside the team (the user, a vendor, a delivery); the SLA clock pauses.</li>
+<li><strong>Closed</strong>: done; the clock stops.</li>
+</ul>
+<p>So you can name statuses the way your team talks ("Waiting on parts", "With the landlord") without changing how SLAs are measured.</p>
+
+<h3>Changing statuses</h3>
+<ul>
+<li><strong>Add Status</strong>: a name, a base status, a colour and an icon.</li>
+<li><strong>Edit</strong> (the pencil) changes any of those. Changing the base status changes how the SLA clock treats tickets in that status from then on.</li>
+<li><strong>Set Default</strong> chooses the status new tickets start in. There is always exactly one, and it cannot be turned off.</li>
+<li><strong>Turn off</strong> (the tick) hides a status from the status menu without touching tickets already in it.</li>
+<li><strong>Delete</strong> is only for a status nothing has used. Built-in statuses, the default, and any status a ticket has ever had are kept so ticket history still reads correctly; turn those off instead.</li>
+</ul>
+<p>You need the <code>settings</code> permission. Every change is in the activity log.</p>`,
+    contentPlain: `Ticket Statuses. Each status in Settings > Ticket Statuses belongs to a base status: Open (SLA clock runs), Pending (waiting on someone outside the team; clock pauses) or Closed (clock stops). Name statuses the way your team talks without changing how SLAs are measured. Add Status: name, base status, colour, icon. Edit changes any of those; changing the base status changes SLA handling from then on. Set Default chooses the status new tickets start in; there is always one and it cannot be turned off. Turn off hides a status from the menu without touching tickets in it. Delete only works for a status nothing has used; built-in statuses, the default and any status a ticket has had are kept, so turn them off instead. Needs the settings permission; every change is in the activity log.`,
   },
   {
     slug: 'aegis-assets-and-vault',

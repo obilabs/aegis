@@ -12,7 +12,9 @@ import {
   ArrowLeftIcon,
   DocumentTextIcon,
   ShieldCheckIcon,
+  PencilSquareIcon,
 } from '@heroicons/react/24/outline'
+import { RecordDialog } from '@/components/operations/RecordDialog'
 
 interface Domain {
   id: string
@@ -36,6 +38,9 @@ interface Domain {
 
 export default function DomainsPage() {
   const [domains, setDomains] = useState<Domain[]>([])
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editing, setEditing] = useState<Domain | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
@@ -53,7 +58,7 @@ export default function DomainsPage() {
       }
     }
     load()
-  }, [])
+  }, [reloadKey])
 
   const filtered = domains.filter(d =>
     d.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -88,7 +93,7 @@ export default function DomainsPage() {
           </h1>
           <p className="text-slate-400 mt-1">Manage domain registrations and DNS</p>
         </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors">
+        <button onClick={() => { setEditing(null); setDialogOpen(true) }} className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors">
           <PlusIcon className="h-4 w-4" />
           Add Domain
         </button>
@@ -144,6 +149,7 @@ export default function DomainsPage() {
                 <th className="text-left p-4 text-sm font-medium text-slate-400">DNS Records</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Certs</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Status</th>
+                <th className="p-4"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-700">
@@ -190,12 +196,26 @@ export default function DomainsPage() {
                       </span>
                     )}
                   </td>
+                  <td className="p-4 text-right">
+                    <button type="button" onClick={() => { setEditing(domain); setDialogOpen(true) }} title="Edit" aria-label={`Edit ${domain.name}`}
+                      className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded">
+                      <PencilSquareIcon className="h-4 w-4" />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      <RecordDialog
+        kind="domains"
+        open={dialogOpen}
+        record={editing as unknown as (Record<string, unknown> & { id: string }) | null}
+        onClose={() => setDialogOpen(false)}
+        onSaved={() => setReloadKey(k => k + 1)}
+      />
     </div>
   )
 }
