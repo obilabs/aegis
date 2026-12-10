@@ -35,7 +35,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     slug: 'aegis-guide-kb-ai',
     name: 'Knowledge base and AI',
     description: 'Writing and organising articles, importing documents, and the AI assistant.',
-    articles: ['aegis-kb-management', 'aegis-kb-categories', 'aegis-doc-import', 'aegis-ai-search', 'aegis-ai-setup', 'aegis-ai-provider-setup'],
+    articles: ['aegis-kb-management', 'aegis-kb-categories', 'aegis-doc-import', 'aegis-kb-import-bookstack', 'aegis-ai-search', 'aegis-ai-setup', 'aegis-ai-provider-setup'],
   },
   {
     slug: 'aegis-guide-policies-compliance',
@@ -65,7 +65,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // Bumped to 16 (2026-12-09): guide articles now load by themselves at startup
 // (instrumentation.ts, lib/kb-builtin.ts); the KB management and policy
 // articles describe that, the templates button, and that edits are kept.
-export const CONTENT_VERSION = 16
+// Bumped to 17 (2026-12-09) for `aegis-kb-import-bookstack`, added with the
+// BookStack import in Settings > Knowledge Base.
+export const CONTENT_VERSION = 17
 
 interface SystemArticle {
   slug: string
@@ -1605,6 +1607,38 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Automatic purges</h3>
 <p>If you have set a retention policy to <em>auto purge</em>, the same rules apply on a schedule, with the same audit entry written in the same transaction. The actor is recorded as the system rather than a person, because no human asked for that particular deletion &mdash; the policy did.</p>`,
     contentPlain: `What permanent deletion of a contact actually removes. Deleting a contact happens in two stages. A soft delete marks the person deleted and hides them from active lists; everything is still there and it can be undone. A permanent delete (a purge) destroys the contact record and cannot be undone. Only a soft-deleted contact can be purged, and only an admin can do it. The three things a purge can do with a linked record: Removed with the person - rows that mean nothing without them: group and team memberships, tags, credential links, file attachments, email preferences, service ownerships, KB permissions. A membership of nobody is not history, it is residue, and residue is what an erasure request asks you to remove. Kept, with the person removed from it - records of things that happened and outlive whoever was involved: tickets and their history, assets and assignments, projects, AI chat transcripts, access requests, asset requests, offboarding requests. The record stays and its link to the person is cleared. Refused - a contact under legal hold cannot be purged at all, by an admin or by the retention schedule. That is the deliberate switch for "this person's records must be kept": litigation hold, regulatory retention, open investigation. Nothing else refuses a purge. "Kept, with the person removed" is not a blank field: on access requests, asset requests and offboarding requests the record also carries the date its link was erased, so a blank requester is never ambiguous - either it was always blank, or it says when that person was erased from it. What survives is the decision, not the person: what was requested, who approved it, when it was fulfilled, and for an offboarding the termination dates and the equipment retrieved. Destroying the approval chain for a laptop because the person who asked has left would remove the asset's provenance, which nobody asked you to erase. Where the record of the deletion lives: every purge appends a contact_purged entry to the audit log inside the same transaction as the deletion, so the two cannot disagree - if the entry cannot be written the deletion does not happen and you get an error saying nothing was deleted. The entry names the admin who asked, their IP, the contact, and counts of what went with them: linked rows destroyed, and records kept with the person removed. The audit log is append-only and hash-chained. The audit entry necessarily retains the purged contact's name and email, because a deletion record that cannot say who was deleted is not a deletion record; it is governed by your audit retention policy, not by the purge. If a purge fails nothing is partially deleted: the whole operation is one transaction, so a bulk purge of fifty contacts removes and records all fifty or none. Automatic purges: a retention policy set to auto purge applies the same rules on a schedule with the same audit entry in the same transaction, with the actor recorded as the system rather than a person, because no human asked for that deletion - the policy did.`,
+  },
+  {
+    slug: 'aegis-kb-import-bookstack',
+    title: 'Importing a Knowledge Base from BookStack',
+    summary: 'Bring shelves, books, chapters and pages from BookStack into the knowledge base, and run it again to pick up changes.',
+    content: `<h2>Importing a Knowledge Base from BookStack</h2>
+<p>If your documentation lives in BookStack, you can copy it into the Aegis knowledge base in <strong>Settings &gt; Knowledge Base &gt; Import from BookStack</strong>. You need the Settings permission, the same one that lets you edit any article.</p>
+
+<h3>What you need from BookStack</h3>
+<ul>
+<li><strong>BookStack v22.11 or later.</strong> Older versions have no API for pages. Upgrade BookStack first with its own upgrade steps (ideally on a copy), then import.</li>
+<li><strong>An API token.</strong> In BookStack, open your profile, then <em>API Tokens</em>, and create one. The user it belongs to needs the <em>Access system API</em> permission and must be able to see everything you want to bring over: the import copies only what that user can read.</li>
+</ul>
+
+<h3>What happens</h3>
+<ul>
+<li>Each <strong>shelf</strong> becomes a top-level category, each <strong>book</strong> a category under its shelf, and each <strong>chapter</strong> a category under its book. That is the three levels a category tree allows (see <a href="/portal/kb/aegis-guide-kb-ai/aegis-kb-categories">Managing Knowledge Base Categories</a>). A book on no shelf becomes a top-level category. A book on several shelves goes under the first one by name, and the import notes the others.</li>
+<li>Each <strong>page</strong> becomes a published article in its chapter, or in its book when it has no chapter. Pages written in BookStack's Markdown editor stay Markdown; the rest stay HTML. BookStack tags become article tags. Drafts are not imported.</li>
+<li><strong>Images</strong> stored in BookStack are copied into Aegis. Readers see an image only if they may read an article that shows it, so a network diagram in a staff-only article stays staff-only.</li>
+<li><strong>Links between pages</strong> are pointed at the imported articles. A link to something that was not imported is left as it was and listed in the import's notes.</li>
+</ul>
+<p>You choose who can read the imported articles: staff only (the default, and the safe choice for internal documentation), anyone signed in, or everyone. You can change any single article afterwards.</p>
+
+<h3>BookStack is only read</h3>
+<p>Aegis sends BookStack nothing but read requests. Nothing there is changed or deleted, so you can keep using it until you are ready to switch. The token is used for that import only; Aegis does not save it. Delete it in BookStack when you are done.</p>
+
+<h3>Running it again</h3>
+<p>Aegis remembers what each BookStack item became. A second import from the same address adds pages that are new, updates pages that changed in BookStack, and leaves unchanged pages alone. An article that someone <strong>edited in Aegis</strong> after it was imported is never overwritten: the import lists it in its notes so you can compare by hand. Categories made by an earlier import are reused, even if you renamed or moved them.</p>
+
+<h3>Checking the result</h3>
+<p>Each import is listed under the form with what it added and updated, and any notes: images that could not be copied, links that point outside what was imported, and pages left alone because they were edited here. Every import is also recorded in the audit log.</p>`,
+    contentPlain: `Importing a Knowledge Base from BookStack. Settings > Knowledge Base > Import from BookStack copies BookStack documentation into the knowledge base; needs the Settings permission. Requirements: BookStack v22.11 or later (older versions have no pages API; upgrade BookStack first), and an API token from a BookStack user with Access system API who can see everything to bring over. Shelves become top-level categories, books categories under their shelf, chapters categories under their book; a book on no shelf is top-level; a book on several shelves goes under the first by name. Pages become published articles; Markdown pages stay Markdown; tags carry over; drafts are skipped. Images are copied and shown only to readers who may read an article that shows them. Links between pages point at the imported articles; others are listed in the notes. You choose who can read imported articles: staff only (default), anyone signed in, or everyone. BookStack is only read, never changed; the token is not saved. Running it again adds new pages, updates changed ones, leaves unchanged ones, and never overwrites an article edited in Aegis since the import. Each import lists what it added, updated and any notes, and is recorded in the audit log.`,
   },
   {
     slug: 'aegis-kb-categories',
