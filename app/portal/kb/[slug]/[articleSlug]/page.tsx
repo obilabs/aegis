@@ -9,6 +9,8 @@ import { BackToTop } from '@/components/BackToTop'
 import { useFollowScroll } from '@/components/useFollowScroll'
 import { helpfulText } from '@/lib/kb-helpful'
 import type { ParsedAssessment } from '@/lib/assessment-parser'
+import { Button } from '@/components/ui/Button'
+import { HandThumbUpIcon, HandThumbDownIcon } from '@heroicons/react/24/outline'
 
 interface KBArticle {
   id: string
@@ -46,7 +48,9 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
   useFollowScroll(sidebarRef, article)
   const [relatedArticles, setRelatedArticles] = useState<RelatedArticle[]>([])
   const [loading, setLoading] = useState(true)
-  const [feedbackSent, setFeedbackSent] = useState<'helpful' | 'not_helpful' | null>(null)
+  const [myVote, setMyVote] = useState<boolean | null>(null)
+  const [voteRefusal, setVoteRefusal] = useState<string | null>(null)
+  const [voteError, setVoteError] = useState<string | null>(null)
   const [feedbackLoading, setFeedbackLoading] = useState(false)
   const [ackStatus, setAckStatus] = useState<{
     requires_acknowledgment: boolean
@@ -139,20 +143,34 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
     }
   }
 
+  // The signed-in person's own vote (one per person, changeable).
+  useEffect(() => {
+    if (!articleSlug) return
+    fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/feedback`)
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (data) { setMyVote(data.vote); setVoteRefusal(data.refusal) } })
+      .catch(() => {})
+  }, [articleSlug])
+
   const handleFeedback = async (isHelpful: boolean) => {
-    if (feedbackSent || feedbackLoading) return
+    if (feedbackLoading || myVote === isHelpful) return
     setFeedbackLoading(true)
+    setVoteError(null)
     try {
-      const res = await fetch(`/api/kb/public/article/${encodeURIComponent(articleSlug)}/feedback`, {
+      const res = await fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_helpful: isHelpful }),
       })
-      if (res.ok || res.status === 409) {
-        setFeedbackSent(isHelpful ? 'helpful' : 'not_helpful')
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setMyVote(data.vote)
+        setArticle(prev => prev ? { ...prev, helpful_count: data.helpful_count, not_helpful_count: data.not_helpful_count } : prev)
+      } else {
+        setVoteError(data.error || 'Your vote was not saved.')
       }
-    } catch (error) {
-      console.error('Feedback error:', error)
+    } catch {
+      setVoteError('Your vote was not saved: could not reach the server.')
     } finally {
       setFeedbackLoading(false)
     }
@@ -365,44 +383,39 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
 
         {/* Feedback Section */}
         <div className="border-t border-slate-800 pt-6">
-          {feedbackSent ? (
-            <div className="text-center py-4">
-              <p className="text-sm text-brand-400 font-medium">
-                Thanks for your feedback!
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                {feedbackSent === 'helpful'
-                  ? 'Glad this article was helpful.'
-                  : 'We\'ll work on improving this article.'}
-              </p>
-            </div>
-          ) : (
-            <div className="text-center py-4">
-              <p className="text-sm text-slate-300 mb-3">Was this article helpful?</p>
-              <div className="flex items-center justify-center gap-3">
-                <button
-                  onClick={() => handleFeedback(true)}
-                  disabled={feedbackLoading}
-                  className="flex items-center gap-2 px-4 py-2 text-sm bg-slate-800 hover:bg-brand-500/20 hover:text-brand-400 text-slate-300 rounded-lg border border-slate-700 hover:border-brand-500/50 transition-colors disabled:opacity-50"
-                >
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6.633 10.25c.806 0 1.533-.446 2.031-1.08a9.041 9.041 0 0 1 2.861-2.4c.723-.384 1.35-.956 1.653-1.715a4.498 4.498 0 0 0 .322-1.672V2.75a.75.75 0 0 1 .75-.75 2.25 2.25 0 0 1 2.25 2.25c0 1.152-.26 2.243-.723 3.218-.266.558.107 1.282.725 1.282m0 0h3.126c1.026 0 1.945.694 2.054 1.715.045.422.068.85.068 1.285a11.95 11.95 0 0 1-2.649 7.521c-.388.482-.987.729-1.605.729H13.48c-.483 0-.964-.078-1.423-.23l-3.114-1.04a4.501 4.501 0 0 0-1.423-.23H5.904m10.598-9.75H14.25M5.904 18.5c.083.205.173.405.27.602.197.4-.078.898-.523.898h-.908c-.889 0-1.713-.518-1.972-1.368a12 12 0 0 1-.521-3.507c0-1.553.295-3.036.831-4.398C3.387 9.953 4.167 9.5 5 9.5h1.053c.472 0 .745.556.5.96a8.958 8.958 0 0 0-1.302 4.665c0 1.194.232 2.333.654 3.375Z" />
-                  </svg>
-                  Yes, helpful
-                </button>
-                <button
-                  onClick={() => handleFeedback(false)}
-                  disabled={feedbackLoading}
-                  className="flex items-center gap-2 px-4 py-2 text-sm bg-slate-800 hover:bg-red-500/20 hover:text-red-400 text-slate-300 rounded-lg border border-slate-700 hover:border-red-500/50 transition-colors disabled:opacity-50"
-                >
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M7.498 15.25H4.372c-1.026 0-1.945-.694-2.054-1.715A12.137 12.137 0 0 1 2.25 12c0-2.848.992-5.464 2.649-7.521C5.287 3.997 5.886 3.75 6.504 3.75h4.016a4.5 4.5 0 0 1 1.423.23l3.114 1.04a4.5 4.5 0 0 0 1.423.23h1.294M7.498 15.25c.618 0 .991.724.725 1.282A7.471 7.471 0 0 0 7.5 19.75 2.25 2.25 0 0 0 9.75 22a.75.75 0 0 0 .75-.75v-.633c0-.573.11-1.14.322-1.672.304-.76.93-1.33 1.653-1.715a9.04 9.04 0 0 0 2.86-2.4c.498-.634 1.226-1.08 2.032-1.08h.384m-10.253 1.5H9.7m8.075-9.75c.01.05.027.1.05.148.593 1.2.925 2.55.925 3.977 0 1.487-.36 2.89-.999 4.125m.023-8.25c-.076-.365.183-.75.575-.75h.908c.889 0 1.713.518 1.972 1.368.339 1.11.521 2.287.521 3.507 0 1.553-.295 3.036-.831 4.398-.306.774-1.086 1.227-1.918 1.227h-1.053c-.472 0-.745-.556-.5-.96a8.95 8.95 0 0 0 .303-.54" />
-                  </svg>
-                  Not helpful
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="text-center py-4">
+            <p className="text-sm text-slate-300 mb-3">Was this article helpful?</p>
+            {voteRefusal ? (
+              <p className="text-xs text-slate-500">{voteRefusal}</p>
+            ) : (
+              <>
+                <div className="flex items-center justify-center gap-3">
+                  <Button
+                    variant={myVote === true ? 'primary' : 'secondary'}
+                    aria-pressed={myVote === true}
+                    onClick={() => handleFeedback(true)}
+                    disabled={feedbackLoading}
+                    leftIcon={<HandThumbUpIcon className="h-4 w-4" />}
+                  >
+                    Yes, helpful
+                  </Button>
+                  <Button
+                    variant={myVote === false ? 'danger' : 'secondary'}
+                    aria-pressed={myVote === false}
+                    onClick={() => handleFeedback(false)}
+                    disabled={feedbackLoading}
+                    leftIcon={<HandThumbDownIcon className="h-4 w-4" />}
+                  >
+                    Not helpful
+                  </Button>
+                </div>
+                {myVote !== null && (
+                  <p className="text-xs text-slate-500 mt-2">Thanks, your vote is saved. You can change it at any time.</p>
+                )}
+                {voteError && <p role="alert" className="text-xs text-red-400 mt-2">{voteError}</p>}
+              </>
+            )}
+          </div>
         </div>
 
         {/* Still Need Help */}

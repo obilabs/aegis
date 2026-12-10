@@ -82,6 +82,8 @@ const ALLOWED: Record<string, Reason> = {
   'portal/kb/[slug]/acknowledge POST': 'caller acknowledges a policy for themselves',
   'portal/kb/[slug]/acknowledgment-status GET': "caller's own acknowledgment",
   'portal/kb/[slug]/complete-training POST': 'caller records their own training completion',
+  'portal/kb/[slug]/feedback GET': "caller's own vote on an article they may read",
+  'portal/kb/[slug]/feedback POST': 'caller casts their own vote on an article they may read',
   'portal/kb/[slug]/training-status GET': "caller's own training status",
   'portal/me/api-keys GET': "caller's own personal API keys",
   'portal/me/api-keys POST': 'issues a personal key capped to the caller (userMaxScopes)',

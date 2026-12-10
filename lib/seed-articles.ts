@@ -41,7 +41,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     slug: 'aegis-guide-policies-compliance',
     name: 'Policies and compliance',
     description: 'Policies, acknowledgments and compliance frameworks.',
-    articles: ['aegis-policy-management', 'aegis-acknowledgment-tracking', 'aegis-soc2-guide', 'aegis-framework-tags'],
+    articles: ['aegis-policy-management', 'aegis-acknowledgment-tracking', 'aegis-training-report', 'aegis-soc2-guide', 'aegis-framework-tags'],
   },
   {
     slug: 'aegis-guide-install-operations',
@@ -78,7 +78,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // Bumped to 19 (2026-12-10) for `aegis-domains-certs-networks`,
 // `aegis-ticket-statuses` and `aegis-activity-log`, added when those pages'
 // add, edit, delete and export buttons were wired up.
-export const CONTENT_VERSION = 19
+// Bumped to 20 (2026-12-10) for `aegis-training-report`, added with the
+// per-training drill-down and one helpful vote per signed-in person.
+export const CONTENT_VERSION = 20
 
 interface SystemArticle {
   slug: string
@@ -1685,6 +1687,30 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <p><strong>Export Log</strong> downloads every entry in the period chosen on the page (the last 24 hours, 7, 30 or 90 days) as a CSV file you can open in a spreadsheet or hand to an auditor. It includes everything in that period, not only the entries the page has loaded, up to 50,000 rows per file; choose a shorter period if you need more.</p>
 <p>The export itself is recorded in the log, so you can always see who took a copy and when. Values that a spreadsheet would treat as a formula are written with a leading apostrophe, so opening the file never runs anything.</p>`,
     contentPlain: `The Activity Log and Exporting It. The Activity Log under Admin lists what has been done in Aegis: sign-ins, creates, changes, views and deletions, by whom, from which address, and whether it worked. MSP actions through a pairing key appear in the same list. Entries cannot be edited or deleted. Seeing it needs the reports permission. Export Log downloads every entry in the chosen period (24 hours, 7, 30 or 90 days) as CSV, not only the entries the page has loaded, up to 50,000 rows per file. The export is itself recorded in the log. Values a spreadsheet would treat as a formula get a leading apostrophe so opening the file never runs anything.`,
+  },
+  {
+    slug: 'aegis-training-report',
+    title: 'Training Results and Article Votes',
+    summary: 'Who must take a training quiz, who has, and how they did; where people see what they still owe; and how "Was this article helpful?" is counted.',
+    content: `<h2>Training Results and Article Votes</h2>
+<p>A training article with a quiz is required for the people chosen under <strong>Acknowledgment Audience</strong> when you edit it: all employees, a specific audience (roles, departments, job titles and so on), or nobody. "All employees" means users linked to an employee contact, so an admin account with no contact does not count.</p>
+
+<h3>Where people see what they still owe</h3>
+<p>Everyone sees their own required trainings on the <strong>Dashboard</strong>, in the training card: what they have passed, what they still owe, and anything they need to retake because the quiz changed. The card is hidden when nothing is required of them.</p>
+
+<h3>Reports &gt; Training &amp; Quizzes</h3>
+<p>The overview shows, across all quizzes and for each one:</p>
+<ul>
+<li><strong>Completion</strong>: of the people who must take it, how many have taken the current version, pass or fail.</li>
+<li><strong>Pass rate</strong>: of the people who must take it, how many have passed the current version.</li>
+<li><strong>Average score</strong>: each person's best score on the current version, averaged.</li>
+</ul>
+<p>Click a training to see it person by person: status (passed, not passed yet, needs retake, not started), best score, number of attempts, when the best attempt was made and how long it took, and the last attempt. <strong>Still owe it</strong> filters to the people who have not passed. People who took a quiz they were not required to take are listed as "Not required" and do not change the rates.</p>
+<p><strong>Only attempts on the current version count.</strong> Editing a quiz's questions makes it a new version, and everyone must take it again; earlier passes show as "needs retake". Every completed attempt is also recorded in the Activity Log.</p>
+
+<h3>"Was this article helpful?"</h3>
+<p>Each signed-in person has one vote per article, and can change it at any time; the article shows their current vote. The author of an article cannot vote on it. Votes from the public knowledge base, where nobody is signed in, are counted separately.</p>`,
+    contentPlain: `Training Results and Article Votes. A training quiz is required for the people chosen under Acknowledgment Audience when editing the article: all employees (users linked to an employee contact), a specific audience, or nobody. Everyone sees their own required trainings in the Dashboard training card: passed, still owed, or needing a retake; the card is hidden when nothing is required. Reports > Training & Quizzes shows completion (took the current version), pass rate and average best score, overall and per quiz. Click a training for each person's status, best score, attempts, best attempt date and time taken, and last attempt; Still owe it lists those who have not passed. People not required are listed but do not change the rates. Only attempts on the current version count; editing the questions means everyone retakes. Every attempt is in the Activity Log. Was this article helpful: one vote per signed-in person per article, changeable; authors cannot vote on their own article; public anonymous votes are counted separately.`,
   },
   {
     slug: 'aegis-ticket-statuses',

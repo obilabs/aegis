@@ -88,7 +88,7 @@
     "adhocPill": 1
   },
   "app/portal/kb/[slug]/[articleSlug]/page.tsx": {
-    "rawButton": 4,
+    "rawButton": 2,
     "adhocPill": 0
   },
   "app/portal/layout.tsx": {
