@@ -8,7 +8,7 @@
     "adhocPill": 0
   },
   "app/portal/activity/page.tsx": {
-    "rawButton": 1,
+    "rawButton": 0,
     "adhocPill": 1
   },
   "app/portal/admin/contacts/trash/page.tsx": {
@@ -104,16 +104,12 @@
     "adhocPill": 0
   },
   "app/portal/operations/certificates/page.tsx": {
-    "rawButton": 1,
+    "rawButton": 0,
     "adhocPill": 1
   },
   "app/portal/operations/domains/page.tsx": {
-    "rawButton": 1,
+    "rawButton": 0,
     "adhocPill": 1
-  },
-  "app/portal/operations/networks/page.tsx": {
-    "rawButton": 1,
-    "adhocPill": 0
   },
   "app/portal/operations/page.tsx": {
     "rawButton": 10,
@@ -124,7 +120,7 @@
     "adhocPill": 2
   },
   "app/portal/providers/page.tsx": {
-    "rawButton": 3,
+    "rawButton": 1,
     "adhocPill": 0
   },
   "app/portal/queue/page.tsx": {
@@ -240,8 +236,8 @@
     "adhocPill": 0
   },
   "app/portal/settings/knowledge-base/page.tsx": {
-    "rawButton": 9,
-    "adhocPill": 2
+    "rawButton": 2,
+    "adhocPill": 0
   },
   "app/portal/settings/master-data/page.tsx": {
     "rawButton": 2,

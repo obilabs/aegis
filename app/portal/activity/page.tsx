@@ -31,9 +31,11 @@ export default function ActivityLogPage() {
   const [entityFilter, setEntityFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [dateRange, setDateRange] = useState('7d')
+  // '24h' is one day; '7d', '30d', '90d' are that many days.
+  const periodDays = dateRange === '24h' ? 1 : Number.parseInt(dateRange, 10)
 
   useEffect(() => {
-    fetch(`/api/portal/activity?days=${dateRange.replace('d', '')}`)
+    fetch(`/api/portal/activity?days=${periodDays}`)
       .then(res => res.json())
       .then(data => setEntries(data.entries || []))
       .catch(() => {})
@@ -134,12 +136,19 @@ export default function ActivityLogPage() {
           <h1 className="text-2xl font-bold text-white">Activity Log</h1>
           <p className="text-slate-400 mt-1">Audit trail of all system activity</p>
         </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-medium transition-colors">
+        {/* A plain download link: the server builds the CSV for the chosen period,
+            not just the rows this page has loaded. */}
+        <a
+          href={`/api/portal/activity/export?days=${periodDays}`}
+          download
+          title="Download every entry in the selected period as CSV"
+          className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-medium transition-colors"
+        >
           <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" />
           </svg>
           Export Log
-        </button>
+        </a>
       </div>
 
       {/* Stats */}

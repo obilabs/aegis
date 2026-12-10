@@ -11,7 +11,10 @@ import {
   ClockIcon,
   ArrowLeftIcon,
   ServerIcon,
+  PencilSquareIcon,
 } from '@heroicons/react/24/outline'
+import { RecordDialog } from '@/components/operations/RecordDialog'
+import { Button } from '@/components/ui/Button'
 
 interface Certificate {
   id: string
@@ -36,6 +39,9 @@ interface Certificate {
 
 export default function CertificatesPage() {
   const [certificates, setCertificates] = useState<Certificate[]>([])
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editing, setEditing] = useState<Certificate | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
@@ -53,7 +59,7 @@ export default function CertificatesPage() {
       }
     }
     load()
-  }, [])
+  }, [reloadKey])
 
   const filtered = certificates.filter(c =>
     c.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -89,10 +95,9 @@ export default function CertificatesPage() {
           </h1>
           <p className="text-slate-400 mt-1">Track certificate expiration and renewals</p>
         </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors">
-          <PlusIcon className="h-4 w-4" />
+        <Button onClick={() => { setEditing(null); setDialogOpen(true) }} leftIcon={<PlusIcon className="h-4 w-4" />}>
           Add Certificate
-        </button>
+        </Button>
       </div>
 
       {/* Stats */}
@@ -145,6 +150,7 @@ export default function CertificatesPage() {
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Expires</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Assets</th>
                 <th className="text-left p-4 text-sm font-medium text-slate-400">Health</th>
+                <th className="p-4"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-700">
@@ -193,12 +199,25 @@ export default function CertificatesPage() {
                       </span>
                     )}
                   </td>
+                  <td className="p-4 text-right">
+                    <Button variant="ghost" size="sm" onClick={() => { setEditing(cert); setDialogOpen(true) }} title="Edit" aria-label={`Edit ${cert.name}`}>
+                      <PencilSquareIcon className="h-4 w-4" />
+                    </Button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      <RecordDialog
+        kind="certificates"
+        open={dialogOpen}
+        record={editing as unknown as (Record<string, unknown> & { id: string }) | null}
+        onClose={() => setDialogOpen(false)}
+        onSaved={() => setReloadKey(k => k + 1)}
+      />
     </div>
   )
 }

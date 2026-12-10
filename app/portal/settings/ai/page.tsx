@@ -523,6 +523,8 @@ export default function AISettingsPage() {
   const [providers, setProviders] = useState<AIProvider[]>([])
   const [loading, setLoading] = useState(true)
   const [showAddForm, setShowAddForm] = useState(false)
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const [testing, setTesting] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [addingModel, setAddingModel] = useState<string | null>(null)
@@ -577,6 +579,47 @@ export default function AISettingsPage() {
       ))
     } finally {
       setTesting(null)
+    }
+  }
+
+  const closeProviderForm = () => {
+    setShowAddForm(false)
+    setEditingProviderId(null)
+    setFormError(null)
+    setNewProvider({ name: '', type: 'ollama', api_url: '', api_key: '' })
+  }
+
+  const startEditProvider = (provider: AIProvider) => {
+    setEditingProviderId(provider.id)
+    setFormError(null)
+    setNewProvider({ name: provider.name, type: provider.type, api_url: provider.api_url, api_key: '' })
+    setShowAddForm(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleSaveProviderEdit = async () => {
+    if (!editingProviderId || !newProvider.name || !newProvider.api_url) return
+    setSaving(true)
+    setFormError(null)
+    try {
+      const response = await fetch(`/api/settings/ai/providers/${editingProviderId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newProvider.name, api_url: newProvider.api_url, api_key: newProvider.api_key }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.success === false) {
+        setFormError(data.error || `Could not save (${response.status})`)
+        return
+      }
+      const id = editingProviderId
+      closeProviderForm()
+      await fetchProviders()
+      handleTestConnection(id)
+    } catch {
+      setFormError('Could not reach the server')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -692,7 +735,7 @@ export default function AISettingsPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowAddForm(true)}
+          onClick={() => { closeProviderForm(); setShowAddForm(true) }}
           className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors"
         >
           <PlusIcon className="h-4 w-4" />
@@ -719,10 +762,10 @@ export default function AISettingsPage() {
       {/* Add Provider Form */}
       {showAddForm && (
         <div className="bg-slate-800 rounded-lg border border-brand-500/50 p-6">
-          <h3 className="text-lg font-semibold text-slate-100 mb-4">Add AI Provider</h3>
+          <h3 className="text-lg font-semibold text-slate-100 mb-4">{editingProviderId ? `Edit ${providers.find(p => p.id === editingProviderId)?.name ?? 'provider'}` : 'Add AI Provider'}</h3>
           
-          {/* Provider Type Selection */}
-          <div className="mb-6">
+          {/* Provider Type Selection (fixed once the provider exists) */}
+          {!editingProviderId && <div className="mb-6">
             <label className="block text-sm text-slate-400 mb-2">Provider Type</label>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
               {providerTypes.map((type) => (
@@ -754,7 +797,7 @@ export default function AISettingsPage() {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -785,7 +828,7 @@ export default function AISettingsPage() {
                   value={newProvider.api_key}
                   onChange={(e) => setNewProvider({ ...newProvider, api_key: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  placeholder="sk-..."
+                  placeholder={editingProviderId ? 'Leave blank to keep the current key' : 'sk-...'}
                 />
                 <p className="text-xs text-slate-500 mt-1">API key is encrypted and stored securely</p>
               </div>
@@ -793,19 +836,20 @@ export default function AISettingsPage() {
           </div>
 
           <div className="flex items-center justify-end gap-2 mt-6">
+            {formError && <p role="alert" className="mr-auto text-sm text-red-400">{formError}</p>}
             <button
-              onClick={() => setShowAddForm(false)}
+              onClick={closeProviderForm}
               className="px-4 py-2 text-slate-400 hover:text-slate-200 transition-colors"
             >
               Cancel
             </button>
             <button
-              onClick={handleAddProvider}
+              onClick={editingProviderId ? handleSaveProviderEdit : handleAddProvider}
               disabled={!newProvider.name || !newProvider.api_url}
               className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               <CheckIcon className="h-4 w-4" />
-              Add Provider
+              {editingProviderId ? 'Save' : 'Add Provider'}
             </button>
           </div>
         </div>
@@ -820,7 +864,7 @@ export default function AISettingsPage() {
             Add an AI provider to enable text generation, summarization, and AI assistance features.
           </p>
           <button
-            onClick={() => setShowAddForm(true)}
+            onClick={() => { closeProviderForm(); setShowAddForm(true) }}
             className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors"
           >
             <PlusIcon className="h-4 w-4" />
@@ -880,7 +924,12 @@ export default function AISettingsPage() {
                   >
                     <ArrowPathIcon className={`h-4 w-4 ${testing === provider.id ? 'animate-spin' : ''}`} />
                   </button>
-                  <button className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-700 rounded-lg transition-colors">
+                  <button
+                    onClick={() => startEditProvider(provider)}
+                    className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-700 rounded-lg transition-colors"
+                    title="Edit Provider"
+                    aria-label={`Edit ${provider.name}`}
+                  >
                     <PencilIcon className="h-4 w-4" />
                   </button>
                   <button
