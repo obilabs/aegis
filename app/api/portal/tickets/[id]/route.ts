@@ -4,6 +4,7 @@ import { logAudit, getClientIp } from '@/lib/audit'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin, getTicketAccessFilter, getUserPermissions } from '@/lib/permissions'
 import { decideTicketEdit } from '@/lib/ticket-edit-policy'
+import { fetchTicketDocuments, fetchTicketKbArticles } from '@/lib/ticket-links'
 import { logTicketFieldChanges, diffTicketFields, TRACKED_TICKET_FIELDS } from '@/lib/ticket-audit'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -301,29 +302,11 @@ export async function GET(
       ORDER BY linked_at DESC
     `, [id])
 
-    // Get linked KB articles
-    const linkedKbResult = await pool.query(`
-      SELECT
-        tkl.id as link_id, tkl.link_type, tkl.created_at as linked_at,
-        a.id, a.title, a.slug, a.summary,
-        c.name as category_name, c.slug as category_slug
-      FROM ticket_kb_links tkl
-      JOIN kb_articles a ON tkl.kb_article_id = a.id
-      LEFT JOIN kb_categories c ON a.category_id = c.id
-      WHERE tkl.ticket_id = $1
-      ORDER BY tkl.created_at DESC
-    `, [id])
-
-    // Get linked documents
-    const linkedDocumentsResult = await pool.query(`
-      SELECT
-        tdl.id as link_id, tdl.link_type, tdl.created_at as linked_at,
-        d.id, d.title
-      FROM ticket_document_links tdl
-      JOIN documents d ON tdl.document_id = d.id
-      WHERE tdl.ticket_id = $1
-      ORDER BY tdl.created_at DESC
-    `, [id])
+    // Get linked KB articles and documents
+    const [linkedKbArticles, linkedDocuments] = await Promise.all([
+      fetchTicketKbArticles(row.organization_id, id),
+      fetchTicketDocuments(row.organization_id, id),
+    ])
 
     // Get available statuses (include base_status so client can check closed/pending)
     const statusesResult = await pool.query(`
@@ -402,8 +385,8 @@ export async function GET(
       recentTickets,
       linkedAssets: linkedAssetsResult.rows,
       linkedTickets: linkedTicketsResult.rows,
-      linkedKbArticles: linkedKbResult.rows,
-      linkedDocuments: linkedDocumentsResult.rows,
+      linkedKbArticles,
+      linkedDocuments,
       statuses: statusesResult.rows,
       similarTickets,
       suggestedArticles,

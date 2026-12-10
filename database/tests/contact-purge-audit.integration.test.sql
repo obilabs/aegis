@@ -60,10 +60,8 @@ INSERT INTO cp_classification (table_name, column_name, disposition) VALUES
   ('contact_tags',           'contact_id',        'delete'),
   ('contact_group_members',  'contact_id',        'delete'),
   ('dynamic_group_members',  'contact_id',        'delete'),
-  ('contact_credentials',    'contact_id',        'delete'),
   ('contact_files',          'contact_id',        'delete'),
   ('email_preferences',      'contact_id',        'delete'),
-  ('asset_contacts',         'contact_id',        'delete'),
   ('kb_contributors',        'contact_id',        'delete'),
   ('kb_permissions',         'contact_id',        'delete'),
   ('service_owners',         'contact_id',        'delete'),
@@ -572,11 +570,13 @@ BEGIN
   INSERT INTO contact_tags (contact_id, tag_id) VALUES (v_c, v_tag);
   INSERT INTO contact_group_members (group_id, contact_id) VALUES (v_cg, v_c);
   INSERT INTO dynamic_group_members (group_id, contact_id) VALUES (v_dg, v_c);
-  INSERT INTO contact_credentials (contact_id, credential_id) VALUES (v_c, v_cred);
   INSERT INTO contact_files (contact_id, file_id, file_name, file_path)
     VALUES (v_c, gen_random_uuid(), p_label || '.pdf', '/' || p_label || '.pdf');
   INSERT INTO email_preferences (contact_id) VALUES (v_c);
-  INSERT INTO asset_contacts (asset_id, contact_id) VALUES (v_asset, v_c);
+  -- links to other items (item_links, migration 107): not foreign keys, so
+  -- not in the classification; the purge removes them explicitly
+  INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id) VALUES (p_org, 'contact', v_c, 'credential', v_cred);
+  INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id) VALUES (p_org, 'asset', v_asset, 'contact', v_c);
   INSERT INTO kb_contributors (organization_id, contact_id) VALUES (p_org, v_c);
   INSERT INTO kb_permissions (organization_id, permission, contact_id) VALUES (p_org, 'read', v_c);
   INSERT INTO service_owners (service_id, role_type, contact_id) VALUES (v_svc, 'owner', v_c);
@@ -634,6 +634,10 @@ BEGIN
     ASSERT v_count = 0,
       format('%s: %s row(s) left behind in %s after the purge', p_test, v_count, r.table_name);
   END LOOP;
+
+  SELECT COUNT(*) INTO v_count FROM item_links
+   WHERE (a_type = 'contact' AND a_id = ANY(p_ids)) OR (b_type = 'contact' AND b_id = ANY(p_ids));
+  ASSERT v_count = 0, format('%s: %s item link(s) left behind after the purge', p_test, v_count);
 
   -- The records that outlive the person are still there, with a null link.
   SELECT COUNT(*) INTO v_count FROM tickets
@@ -703,6 +707,10 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_rows := v_rows + v_n;
   END LOOP;
+  DELETE FROM item_links
+   WHERE (a_type = 'contact' AND a_id = ANY(ARRAY[v_c])) OR (b_type = 'contact' AND b_id = ANY(ARRAY[v_c]));
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  v_rows := v_rows + v_n;
 
   DELETE FROM contacts WHERE id = v_c;
 
@@ -716,8 +724,8 @@ BEGIN
 
   -- One row per `delete` table went, so the count is the list's length. A table
   -- added to the list without the fixture being updated fails here.
-  ASSERT v_rows = (SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete'),
-    format('T06: expected one row per delete-table, removed %s', v_rows);
+  ASSERT v_rows = (SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete') + 2,
+    format('T06: expected one row per delete-table plus two item links, removed %s', v_rows);
 
   PERFORM cp_assert_nothing_left_behind('T06', v_org, ARRAY[v_c]);
 
@@ -750,11 +758,15 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_rows := v_rows + v_n;
   END LOOP;
+  DELETE FROM item_links
+   WHERE (a_type = 'contact' AND a_id = ANY(v_ids)) OR (b_type = 'contact' AND b_id = ANY(v_ids));
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  v_rows := v_rows + v_n;
 
   DELETE FROM contacts WHERE id = ANY(v_ids);
 
-  ASSERT v_rows = 2 * (SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete'),
-    format('T07: expected two rows per delete-table, removed %s', v_rows);
+  ASSERT v_rows = 2 * ((SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete') + 2),
+    format('T07: expected two rows per delete-table and four item links, removed %s', v_rows);
 
   -- The assertion that matters: the bulk path leaves exactly as little behind
   -- as the single path. One shared list is what makes that true by

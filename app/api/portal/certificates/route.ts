@@ -4,6 +4,7 @@ import { requireStaff } from '@/lib/access'
 import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { countLinkedItems } from '@/lib/item-links'
 
 export async function GET(request: NextRequest) {
   const guard = await requireStaff(request)
@@ -24,8 +25,7 @@ export async function GET(request: NextRequest) {
         c.domain_id, c.company_id,
         c.created_at, c.updated_at,
         d.name AS linked_domain_name,
-        co.name AS company_name,
-        (SELECT COUNT(*)::int FROM certificate_assets ca WHERE ca.certificate_id = c.id) AS asset_count
+        co.name AS company_name
       FROM certificates c
       LEFT JOIN domains d ON c.domain_id = d.id
       LEFT JOIN companies co ON c.company_id = co.id
@@ -33,6 +33,10 @@ export async function GET(request: NextRequest) {
       ORDER BY c.expires_at ASC NULLS LAST`,
       [orgId]
     )
+
+    const assetCounts = await countLinkedItems({
+      orgId, itemType: 'certificate', itemIds: rows.map((r: any) => r.id), otherType: 'asset',
+    })
 
     const now = new Date()
     const thirtyDays = 30 * 24 * 60 * 60 * 1000
@@ -44,6 +48,7 @@ export async function GET(request: NextRequest) {
 
       return {
         ...r,
+        asset_count: assetCounts.get(r.id) ?? 0,
         isExpiring,
         isExpired,
         health: isExpired ? 'expired' : isExpiring ? 'expiring' : 'valid',
