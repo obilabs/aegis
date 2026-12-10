@@ -41,16 +41,17 @@ export async function POST(request: NextRequest) {
   }
   const d = parsed.data
   try {
-    // mapped_state follows base_status; reports group by it.
+    // mapped_state and is_closed are derived from base_status by a trigger
+    // (migration 104); base_status is the one source.
     const result = await pool.query(
       `INSERT INTO ticket_statuses
-         (organization_id, name, description, color, icon, base_status, mapped_state, sla_paused,
-          is_closed, is_default, is_system, is_enabled, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, false, true,
+         (organization_id, name, description, color, icon, base_status, sla_paused,
+          is_default, is_system, is_enabled, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, false, false, true,
          COALESCE((SELECT MAX(sort_order) FROM ticket_statuses WHERE organization_id = $1), 0) + 10)
        RETURNING id, name`,
-      [ctx.orgId, d.name, d.description ?? null, d.color, d.icon, d.base_status, d.base_status,
-       d.sla_paused ?? d.base_status === 'pending', d.base_status === 'closed'],
+      [ctx.orgId, d.name, d.description ?? null, d.color, d.icon, d.base_status,
+       d.sla_paused ?? d.base_status === 'pending'],
     )
     logAudit({
       orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status_created', actionCategory: 'create',

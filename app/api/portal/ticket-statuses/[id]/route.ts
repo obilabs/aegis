@@ -46,11 +46,8 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     for (const [k, v] of Object.entries(d)) {
       values.push(v)
       sets.push(`${k} = $${values.length}`)
-      if (k === 'base_status') {
-        values.push(v, v === 'closed')
-        sets.push(`mapped_state = $${values.length - 1}`, `is_closed = $${values.length}`)
-      }
     }
+    // mapped_state and is_closed follow base_status by trigger (migration 104).
     const after = (await client.query(
       `UPDATE ticket_statuses SET ${sets.join(', ')}, updated_at = NOW()
        WHERE id = $1 AND organization_id = $2 RETURNING id, name`, values)).rows[0]
