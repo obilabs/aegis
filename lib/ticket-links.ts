@@ -60,6 +60,50 @@ export async function fetchTicketAssets(orgId: string, ticketId: string) {
     Number(y.is_primary) - Number(x.is_primary) || String(x.name).localeCompare(String(y.name)))
 }
 
+/** The most related assets the MTP ticket detail returns. */
+export const MTP_RELATED_ASSETS_MAX = 10
+
+/** One entry of `related_assets` in GET /api/v1/mtp/tickets/[id]. */
+export interface MtpRelatedAsset {
+  name: string
+  /** YYYY-MM-DD, or null when the asset has no warranty date. */
+  warranty_expire: string | null
+  is_important: boolean
+}
+
+/**
+ * The related-asset preview of the MTP ticket detail: at most ten, exactly
+ * the three fields `{ name, warranty_expire, is_important }` in that order.
+ * This is a wire contract with installed MTPs; never add, rename or reorder
+ * a field. Order: newest link first (the order of listLinks).
+ */
+export async function fetchMtpRelatedAssets(orgId: string, ticketId: string): Promise<MtpRelatedAsset[]> {
+  const { links, ids } = await linksTo(orgId, ticketId, 'asset')
+  if (ids.length === 0) return []
+  const { rows } = await pool.query(
+    `SELECT a.id, a.name, a.warranty_expire, a.is_important
+       FROM assets a
+      WHERE a.id = ANY($1::uuid[])
+        AND a.organization_id = $2`,
+    [ids, orgId],
+  )
+  const seen = new Set<string>()
+  const out: MtpRelatedAsset[] = []
+  for (const entry of join(links, rows, (_l, a) => a)) {
+    if (seen.has(entry.id)) continue
+    seen.add(entry.id)
+    out.push({
+      name: entry.name,
+      warranty_expire: entry.warranty_expire
+        ? (entry.warranty_expire as Date).toISOString().slice(0, 10)
+        : null,
+      is_important: entry.is_important,
+    })
+    if (out.length === MTP_RELATED_ASSETS_MAX) break
+  }
+  return out
+}
+
 export async function fetchTicketKbArticles(orgId: string, ticketId: string) {
   const { links, ids } = await linksTo(orgId, ticketId, 'kb_article')
   if (ids.length === 0) return []

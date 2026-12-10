@@ -121,7 +121,9 @@ from both sides. Read and write it ONLY through `lib/item-links.ts`
 there and in the table's CHECK. Triggers refuse a link across organizations or
 client companies, remove a hard-deleted item's links, and audit every add and
 remove (pass `actor` so the audit row names the person). Do not add a new
-per-pair join table. Design: `docs/design/related-items.md`.
+per-pair join table. Design: `docs/design/related-items.md`. Migration 108 moved
+`asset_tickets` in too; a ticket's assets (ticket page, MTP `related_assets`) are
+read through `lib/ticket-links.ts`.
 
 ## API Routes
 

@@ -4,7 +4,7 @@ import { logAudit, getClientIp } from '@/lib/audit'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin, getTicketAccessFilter, getUserPermissions } from '@/lib/permissions'
 import { decideTicketEdit } from '@/lib/ticket-edit-policy'
-import { fetchTicketDocuments, fetchTicketKbArticles } from '@/lib/ticket-links'
+import { fetchTicketAssets, fetchTicketDocuments, fetchTicketKbArticles } from '@/lib/ticket-links'
 import { logTicketFieldChanges, diffTicketFields, TRACKED_TICKET_FIELDS } from '@/lib/ticket-audit'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -259,19 +259,8 @@ export async function GET(
       recentTickets = recentResult.rows
     }
 
-    // Get linked assets from asset_tickets table
-    const linkedAssetsResult = await pool.query(`
-      SELECT 
-        a.id,
-        a.name,
-        a.asset_tag,
-        a.status,
-        at.name as type_name
-      FROM asset_tickets ast
-      JOIN assets a ON ast.asset_id = a.id
-      LEFT JOIN asset_types at ON a.type_id = at.id
-      WHERE ast.ticket_id = $1
-    `, [id])
+    // Get linked assets (item_links, through lib/ticket-links.ts)
+    const linkedAssets = await fetchTicketAssets(row.organization_id, id)
 
     // Get linked tickets (both directions)
     const linkedTicketsResult = await pool.query(`
@@ -383,7 +372,7 @@ export async function GET(
       ticket,
       replies,
       recentTickets,
-      linkedAssets: linkedAssetsResult.rows,
+      linkedAssets,
       linkedTickets: linkedTicketsResult.rows,
       linkedKbArticles,
       linkedDocuments,

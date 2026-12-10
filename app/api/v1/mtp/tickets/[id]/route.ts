@@ -36,6 +36,7 @@ import {
   type ThreadKind,
 } from '@/lib/mtp-thread-filter'
 import { computeAvailableActions } from '@/lib/mtp-available-actions'
+import { fetchMtpRelatedAssets } from '@/lib/ticket-links'
 
 const DEFAULT_THREAD_LIMIT = 20
 const MAX_THREAD_LIMIT = 100
@@ -262,27 +263,9 @@ export async function GET(
         created_at: r.created_at.toISOString(),
       }))
 
-    // Related assets — up to 10, projecting only the three permitted fields.
-    const assetsResult = await pool.query<{
-      name: string
-      warranty_expire: Date | null
-      is_important: boolean
-    }>(
-      `SELECT a.name, a.warranty_expire, a.is_important
-         FROM asset_tickets ast
-         JOIN assets a ON a.id = ast.asset_id
-        WHERE ast.ticket_id = $1
-          AND a.organization_id = $2
-        LIMIT 10`,
-      [id, orgId],
-    )
-    const related_assets = assetsResult.rows.map((a) => ({
-      name: a.name,
-      warranty_expire: a.warranty_expire
-        ? a.warranty_expire.toISOString().slice(0, 10)
-        : null,
-      is_important: a.is_important,
-    }))
+    // Related assets — up to 10, projecting only the three permitted fields
+    // (lib/ticket-links.ts; the shape is a wire contract, pinned by its test).
+    const related_assets = await fetchMtpRelatedAssets(orgId, id)
 
     // available_actions — computed server-side.
     //
