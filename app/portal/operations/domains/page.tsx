@@ -15,6 +15,7 @@ import {
   PencilSquareIcon,
 } from '@heroicons/react/24/outline'
 import { RecordDialog } from '@/components/operations/RecordDialog'
+import { Button } from '@/components/ui/Button'
 
 interface Domain {
   id: string
@@ -93,10 +94,9 @@ export default function DomainsPage() {
           </h1>
           <p className="text-slate-400 mt-1">Manage domain registrations and DNS</p>
         </div>
-        <button onClick={() => { setEditing(null); setDialogOpen(true) }} className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors">
-          <PlusIcon className="h-4 w-4" />
+        <Button onClick={() => { setEditing(null); setDialogOpen(true) }} leftIcon={<PlusIcon className="h-4 w-4" />}>
           Add Domain
-        </button>
+        </Button>
       </div>
 
       {/* Stats */}
@@ -197,10 +197,9 @@ export default function DomainsPage() {
                     )}
                   </td>
                   <td className="p-4 text-right">
-                    <button type="button" onClick={() => { setEditing(domain); setDialogOpen(true) }} title="Edit" aria-label={`Edit ${domain.name}`}
-                      className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded">
+                    <Button variant="ghost" size="sm" onClick={() => { setEditing(domain); setDialogOpen(true) }} title="Edit" aria-label={`Edit ${domain.name}`}>
                       <PencilSquareIcon className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}

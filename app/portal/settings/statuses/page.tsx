@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { Button } from '@/components/ui/Button'
 import {
   ArrowLeftIcon,
   PlusIcon,
@@ -461,8 +462,8 @@ export default function TicketStatusesPage() {
                     {confirmDeleteId === status.id && (
                       <span className="flex items-center gap-1 text-xs text-slate-300">
                         Delete?
-                        <button onClick={() => deleteStatus(status.id)} className="px-2 py-1 text-red-400 hover:bg-red-500/10 rounded">Yes, delete</button>
-                        <button onClick={() => setConfirmDeleteId(null)} className="px-2 py-1 text-slate-400 hover:bg-slate-700 rounded">No</button>
+                        <Button variant="danger" size="sm" onClick={() => deleteStatus(status.id)}>Yes, delete</Button>
+                        <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)}>No</Button>
                       </span>
                     )}
                   </div>
