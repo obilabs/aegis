@@ -6,6 +6,7 @@
 
 import type { AccessContext } from '@/lib/access-context'
 import type { Capability, TicketAccess } from '@/lib/permissions'
+import { SUPPORT_CHAT_GUARDRAILS } from '@/lib/ai-prompts'
 
 /**
  * Generate a context block describing the user's role and capabilities.
@@ -22,7 +23,11 @@ export function getUserContextBlock(
     return `
 ## User Context
 You are helping an **external service provider** with scoped access to this organization.
-Their access is limited to the scope granted by the organization. Guide them within that scope.`
+Their access is limited to the scope granted by the organization. Guide them within that scope.${
+      ac.depth === 'admin' || ac.depth === 'technician'
+        ? '\nThey work this organization\'s tickets themselves, so do not tell them to submit a support ticket.'
+        : ''
+    }`
   }
 
   switch (ac.depth) {
@@ -99,7 +104,8 @@ export function getStrictnessPrompt(
   mode: 'strict' | 'balanced' | 'open',
   ac: AccessContext = { depth: 'end_user', crossOrg: false },
 ): string {
-  const isStaff = !ac.crossOrg && (ac.depth === 'admin' || ac.depth === 'technician')
+  // An outside provider working at technician or admin depth works the tickets too.
+  const isStaff = ac.depth === 'admin' || ac.depth === 'technician'
 
   switch (mode) {
     case 'strict': {
@@ -146,4 +152,25 @@ export function generateTitlePrompt(message: string): string {
   return `Generate a very short title (3-5 words max) for a support conversation that starts with this message. Return only the title, no quotes or punctuation at the end.
 
 Message: "${message.slice(0, 200)}"`
+}
+
+/**
+ * The support chat's system prompt before the knowledge base context:
+ * instructions, then who is asking, then the data access rules, then the
+ * response mode. The chat route and the prompt evals both build it here, so
+ * the evals test exactly what the AI is sent.
+ */
+export function buildSupportCorePrompt(opts: {
+  instructions: string
+  accessContext: AccessContext
+  capabilities: Capability[]
+  ticketAccess: TicketAccess
+  responseMode: 'strict' | 'balanced' | 'open'
+  /** getSecurityContextMessage(accessContext) from lib/ai-chat-security.ts */
+  securityContext: string
+}): string {
+  const userContext = getUserContextBlock(opts.accessContext, opts.capabilities, opts.ticketAccess)
+  const strictnessPrompt = getStrictnessPrompt(opts.responseMode, opts.accessContext)
+  return opts.instructions + '\n' + userContext + '\n' + opts.securityContext + '\n' + strictnessPrompt +
+    '\n\n' + SUPPORT_CHAT_GUARDRAILS
 }

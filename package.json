@@ -12,6 +12,7 @@
     "lint": "next lint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval:prompts": "tsx evals/prompts/run.ts",
     "db:generate": "npx @better-auth/cli@latest generate",
     "db:migrate": "npx @better-auth/cli@latest migrate",
     "seed:admin": "npx tsx scripts/seed-admin.ts",

@@ -97,7 +97,7 @@ async function getModelForProvider(providerId: string): Promise<AIModel> {
 
 // ─── Prompt Building ─────────────────────────────────────────────────────────
 
-interface TicketContext {
+export interface TicketContext {
   prefix: string
   ticketNumber: number
   subject: string
@@ -108,7 +108,7 @@ interface TicketContext {
   replies: { role: string; timestamp: Date; content: string }[]
 }
 
-function buildTriagePrompt(ctx: TicketContext, instructions: string): string {
+export function buildTriagePrompt(ctx: TicketContext, instructions: string): string {
   const repliesText = ctx.replies.length > 0
     ? ctx.replies
         .map(

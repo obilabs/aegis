@@ -9,7 +9,7 @@ export default defineConfig({
   test: {
     // Pure-function tests only at the moment — no DB, no IMAP, no Next.js
     // runtime. Integration tests against Dovecot/Postgres run separately.
-    include: ['lib/**/*.test.ts', 'app/**/*.test.ts'],
+    include: ['lib/**/*.test.ts', 'app/**/*.test.ts', 'evals/**/*.test.ts'],
     environment: 'node',
     globals: false,
     // Tests should be deterministic and fast — fail loudly if not.

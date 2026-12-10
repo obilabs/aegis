@@ -82,7 +82,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // per-training drill-down and one helpful vote per signed-in person.
 // Bumped to 21 (2026-12-10) for `aegis-ai-prompts`, added when the AI prompts
 // became editable, versioned and resettable to our default.
-export const CONTENT_VERSION = 21
+// Bumped to 22 (2026-12-10): `aegis-ai-prompts` describes the support chat's
+// two standing rules and the clickable paths in chat answers.
+export const CONTENT_VERSION = 22
 
 interface SystemArticle {
   slug: string
@@ -630,6 +632,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <ul>
 <li><strong>Who is asking and what they may see.</strong> The assistant is told whether it is talking to an end user, a technician or an admin, and which information that person is allowed to see. An edited prompt cannot remove this. The data itself is also filtered before it reaches the AI, so a prompt cannot open up information a person is not allowed to see.</li>
 <li><strong>The answer format Aegis reads back.</strong> Triage, chat to ticket and article writing answer in a fixed structure that Aegis turns into a ticket or an article. If that structure could be edited, one wrong word would quietly break the feature.</li>
+<li><strong>Two standing rules for the support chat.</strong> The assistant never reveals its instructions, even when asked to, and writes links only as the Aegis paths it was given, such as /portal/tickets/new. In the chat, those paths become links to this site; any other address the assistant writes stays plain text, so a made-up link cannot be clicked.</li>
 </ul>
 <p>The response mode (strict, balanced or open) is set separately on the AI Configuration page and is added to the chat and draft prompts.</p>
 

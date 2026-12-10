@@ -49,3 +49,6 @@ docker-compose.override.yml
 
 # TS incremental build info
 tsconfig.tsbuildinfo
+
+# Prompt eval runs (model answers; kept locally)
+evals/prompts/out/
