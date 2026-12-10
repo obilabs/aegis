@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 interface AIProvider {
   id: string
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
       const provider = providers[0]
       providerType = provider.provider_type
       apiUrl = provider.api_url
-      apiKey = provider.api_key_encrypted || apiKey || ''
+      apiKey = openApiKey(provider.api_key_encrypted) || apiKey || ''
 
       const models = await query<AIModel>(
         `SELECT model_name, temperature, max_tokens

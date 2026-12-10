@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { sealApiKey } from '@/lib/ai-provider-keys'
 import { requireStaff } from '@/lib/access'
 import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
         is_default
       ) VALUES ($1, $2, $3, $4, $5, $6, true, $7)
       RETURNING id, name, provider_type as type, api_url, is_local, is_active, is_default`,
-      [orgId, name, type, api_url, api_key || null, isLocal, isDefault]
+      [orgId, name, type, api_url, sealApiKey(api_key), isLocal, isDefault]
     )
 
     return NextResponse.json({

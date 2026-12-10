@@ -39,6 +39,15 @@ export async function register() {
       console.error('[instrumentation] Setup token check failed:', err)
     }
 
+    // AI provider keys saved before they were sealed are sealed now (idempotent).
+    try {
+      const { sealStoredApiKeys } = await import('./lib/ai-provider-keys')
+      const sealed = await sealStoredApiKeys()
+      if (sealed > 0) console.log(`[ai-keys] sealed ${sealed} stored AI provider key(s)`)
+    } catch (err) {
+      console.error('[ai-keys] could not seal stored AI provider keys:', err)
+    }
+
     // Built-in guide articles: bring an existing install up to this release
     // (new articles added, unedited ones updated, edited ones left alone).
     // Templates are not touched here; an admin adds those from Settings.

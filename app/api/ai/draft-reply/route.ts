@@ -5,6 +5,7 @@ import { getAuthContext } from '@/lib/org'
 import { determineAccessContext, getSecurityContextMessage } from '@/lib/ai-chat-security'
 import { buildAIContext } from '@/lib/ai-context'
 import { getDraftReplyPrompt, suggestIntent, DRAFT_INTENTS, type DraftIntent } from '@/lib/draft-reply-prompts'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 interface AIProvider {
   id: string
@@ -260,11 +261,11 @@ export async function POST(request: NextRequest) {
         modelUsed = model.model_name
         break
       case 'google':
-        draftText = await callProvider(provider.api_url, provider.api_key_encrypted, 'gemini-2.0-flash', finalPrompt, temperature, maxTokens, 'google')
+        draftText = await callProvider(provider.api_url, openApiKey(provider.api_key_encrypted), 'gemini-2.0-flash', finalPrompt, temperature, maxTokens, 'google')
         modelUsed = 'gemini-2.0-flash'
         break
       default:
-        draftText = await callProvider(provider.api_url, provider.api_key_encrypted, model.model_name, finalPrompt, temperature, maxTokens, 'openai')
+        draftText = await callProvider(provider.api_url, openApiKey(provider.api_key_encrypted), model.model_name, finalPrompt, temperature, maxTokens, 'openai')
         modelUsed = model.model_name
         break
     }

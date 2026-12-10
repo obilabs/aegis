@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
 import { query } from '@/lib/db'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 interface ChatMessage {
   role: 'user' | 'assistant'
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
       responseText = await callProvider(
         provider.provider_type,
         provider.api_url,
-        provider.api_key_encrypted || '',
+        openApiKey(provider.api_key_encrypted) || '',
         model.model_name,
         summarizeMessage,
         0.3, // Low temperature for factual summary

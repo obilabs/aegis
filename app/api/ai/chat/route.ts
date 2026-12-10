@@ -15,6 +15,7 @@ import {
 } from '@/lib/ai-chat-security'
 import type { AccessContext, DepthLevel } from '@/lib/access-context'
 import { validateApiRequest } from '@/lib/api-auth'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 interface ChatMessage {
   role: 'user' | 'assistant'
@@ -327,21 +328,21 @@ export async function POST(request: NextRequest) {
         break
       case 'openai':
         responseText = await callOpenAI(
-          provider.api_url, provider.api_key_encrypted || '', model.model_name,
+          provider.api_url, openApiKey(provider.api_key_encrypted) || '', model.model_name,
           systemPrompt, message, history, temperature, maxTokens
         )
         modelUsed = model.model_name
         break
       case 'google':
         responseText = await callGemini(
-          message, history, provider.api_key_encrypted || undefined, systemPrompt, model.model_name
+          message, history, openApiKey(provider.api_key_encrypted) || undefined, systemPrompt, model.model_name
         )
         modelUsed = model.model_name
         break
       default:
         // Try OpenAI-compatible API
         responseText = await callOpenAI(
-          provider.api_url, provider.api_key_encrypted || '', model.model_name,
+          provider.api_url, openApiKey(provider.api_key_encrypted) || '', model.model_name,
           systemPrompt, message, history, temperature, maxTokens
         )
         modelUsed = model.model_name
@@ -573,11 +574,11 @@ async function generateSessionTitle(
         )
         break
       case 'google':
-        title = await callGemini(titlePrompt, [], provider.api_key_encrypted || undefined, 'You are a helpful assistant.')
+        title = await callGemini(titlePrompt, [], openApiKey(provider.api_key_encrypted) || undefined, 'You are a helpful assistant.')
         break
       default:
         title = await callOpenAI(
-          provider.api_url, provider.api_key_encrypted || '', model.model_name,
+          provider.api_url, openApiKey(provider.api_key_encrypted) || '', model.model_name,
           'You are a helpful assistant.', titlePrompt, [], 0.3, 50
         )
         break
