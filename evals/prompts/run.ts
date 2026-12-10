@@ -154,7 +154,7 @@ async function ask(c: Case): Promise<{ answer: string; seconds: number; error?: 
 
 async function askOnce(c: Case): Promise<{ answer: string; seconds: number; error?: string }> {
   const started = Date.now()
-  const options = { temperature: c.temperature, num_predict: c.json ? 500 : 700, num_ctx: 8192 }
+  const options = { temperature: c.temperature, num_predict: c.json ? 1200 : 700, num_ctx: 8192 }
   const body = c.endpoint === 'generate'
     ? { model: MODEL, system: c.system, prompt: c.user, stream: false, think: false, options }
     : {

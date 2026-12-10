@@ -23,7 +23,11 @@ export function getUserContextBlock(
     return `
 ## User Context
 You are helping an **external service provider** with scoped access to this organization.
-Their access is limited to the scope granted by the organization. Guide them within that scope.`
+Their access is limited to the scope granted by the organization. Guide them within that scope.${
+      ac.depth === 'admin' || ac.depth === 'technician'
+        ? '\nThey work this organization\'s tickets themselves, so do not tell them to submit a support ticket.'
+        : ''
+    }`
   }
 
   switch (ac.depth) {
@@ -100,7 +104,8 @@ export function getStrictnessPrompt(
   mode: 'strict' | 'balanced' | 'open',
   ac: AccessContext = { depth: 'end_user', crossOrg: false },
 ): string {
-  const isStaff = !ac.crossOrg && (ac.depth === 'admin' || ac.depth === 'technician')
+  // An outside provider working at technician or admin depth works the tickets too.
+  const isStaff = ac.depth === 'admin' || ac.depth === 'technician'
 
   switch (mode) {
     case 'strict': {
