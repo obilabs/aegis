@@ -1,7 +1,10 @@
 import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
-import { getOrgId } from '@/lib/org'
+import { getOrgId, getAuthContext } from '@/lib/org'
+import { getUserPermissions } from '@/lib/permissions'
+import { logAudit, getClientIp } from '@/lib/audit'
+import { updateAssetSchema, UPDATABLE_ASSET_COLUMNS } from '@/lib/asset-schema'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
@@ -25,6 +28,8 @@ export async function GET(
         a.name,
         a.asset_tag,
         COALESCE(at.name, a.type_id::text) as type,
+        a.type_id,
+        a.hostname,
         a.make,
         a.model,
         a.serial_number,
@@ -79,5 +84,122 @@ export async function GET(
   } catch (error) {
     console.error('Error fetching asset:', error)
     return NextResponse.json({ error: 'Failed to fetch asset' }, { status: 500 })
+  }
+}
+
+/** Staff only, as for creating assets: end users with "own" access cannot change inventory. */
+async function staffContext(request: NextRequest) {
+  const ctx = await getAuthContext(request)
+  if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const perms = await getUserPermissions(ctx.userId)
+  if (!perms.adminAccess && perms.ticketAccess === 'own') {
+    return NextResponse.json({ error: 'Only staff can change assets' }, { status: 403 })
+  }
+  return ctx
+}
+
+/**
+ * PATCH /api/portal/assets/[id]: change the fields sent. Referenced type,
+ * company and contact must belong to this organization.
+ */
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const ctx = await staffContext(request)
+    if (ctx instanceof NextResponse) return ctx
+    const { id } = await params
+
+    const parsed = updateAssetSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 })
+    }
+    const data = parsed.data as Record<string, unknown>
+
+    const existing = await pool.query(
+      'SELECT * FROM assets WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+      [id, ctx.orgId],
+    )
+    if (existing.rows.length === 0) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
+
+    const refs: Array<[string, unknown, string]> = [
+      ['asset_types', data.type_id, 'Asset type'],
+      ['companies', data.company_id, 'Company'],
+      ['contacts', data.contact_id, 'Contact'],
+    ]
+    for (const [table, refId, label] of refs) {
+      if (!refId) continue
+      const found = await pool.query(`SELECT 1 FROM ${table} WHERE id = $1 AND organization_id = $2`, [refId, ctx.orgId])
+      if (found.rows.length === 0) return NextResponse.json({ error: `${label} not found` }, { status: 400 })
+    }
+
+    const sets: string[] = []
+    const values: unknown[] = []
+    for (const col of UPDATABLE_ASSET_COLUMNS) {
+      if (!(col in data)) continue
+      let v = data[col]
+      if (col === 'notes') v = typeof v === 'string' && v.trim() ? v.trim() : null
+      if ((col === 'type_id' || col === 'company_id' || col === 'contact_id') && !v) v = null
+      values.push(v)
+      sets.push(`${col} = $${values.length}`)
+    }
+    if (sets.length === 0) return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
+
+    values.push(id, ctx.orgId)
+    const result = await pool.query(
+      `UPDATE assets SET ${sets.join(', ')}, updated_at = NOW()
+        WHERE id = $${values.length - 1} AND organization_id = $${values.length} AND is_deleted = false
+        RETURNING id, name, asset_tag, status, updated_at`,
+      values,
+    )
+
+    const before = existing.rows[0]
+    logAudit({
+      orgId: ctx.orgId, userId: ctx.userId, action: 'asset_updated', actionCategory: 'update',
+      entityType: 'assets', entityId: id, entityName: result.rows[0].name,
+      oldValues: Object.fromEntries(Object.keys(data).map(k => [k, before[k]])),
+      newValues: data,
+      actorIp: getClientIp(request.headers),
+    })
+
+    return NextResponse.json(result.rows[0])
+  } catch (error) {
+    console.error('Error updating asset:', error)
+    return NextResponse.json({ error: 'Failed to update asset' }, { status: 500 })
+  }
+}
+
+/**
+ * Soft delete: the row stays (tickets and history keep pointing at it) and
+ * drops out of every list.
+ */
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const ctx = await staffContext(request)
+    if (ctx instanceof NextResponse) return ctx
+    const { id } = await params
+
+    const result = await pool.query(
+      `UPDATE assets SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $3, updated_at = NOW()
+        WHERE id = $1 AND organization_id = $2 AND is_deleted = false
+        RETURNING id, name`,
+      [id, ctx.orgId, ctx.userId],
+    )
+    if (result.rows.length === 0) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
+
+    logAudit({
+      orgId: ctx.orgId, userId: ctx.userId, action: 'asset_deleted', actionCategory: 'delete',
+      entityType: 'assets', entityId: id, entityName: result.rows[0].name,
+      actorIp: getClientIp(request.headers),
+    })
+
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    console.error('Error deleting asset:', error)
+    return NextResponse.json({ error: 'Failed to delete asset' }, { status: 500 })
   }
 }

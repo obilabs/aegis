@@ -3,8 +3,11 @@
 import { SafeHtml } from '@/components/SafeHtml'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState, use } from 'react'
+import { useEffect, useRef, useState, use } from 'react'
 import QuizRenderer from '@/components/assessment/QuizRenderer'
+import { BackToTop } from '@/components/BackToTop'
+import { useFollowScroll } from '@/components/useFollowScroll'
+import { helpfulText } from '@/lib/kb-helpful'
 import type { ParsedAssessment } from '@/lib/assessment-parser'
 
 interface KBArticle {
@@ -19,7 +22,6 @@ interface KBArticle {
   view_count: number
   helpful_count: number
   not_helpful_count: number
-  helpful_ratio: number | null
   published_at: string
   updated_at: string
   tags: string[]
@@ -40,6 +42,8 @@ interface RelatedArticle {
 export default function KBArticlePage({ params }: { params: Promise<{ slug: string; articleSlug: string }> }) {
   const { slug, articleSlug } = use(params)
   const [article, setArticle] = useState<KBArticle | null>(null)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  useFollowScroll(sidebarRef, article)
   const [relatedArticles, setRelatedArticles] = useState<RelatedArticle[]>([])
   const [loading, setLoading] = useState(true)
   const [feedbackSent, setFeedbackSent] = useState<'helpful' | 'not_helpful' | null>(null)
@@ -426,8 +430,8 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
         </div>
       </div>
 
-      {/* Sidebar */}
-      <div className="hidden lg:block w-72 flex-shrink-0 space-y-6">
+      {/* Sidebar: stays in view while a long article scrolls (wide screens only). */}
+      <div ref={sidebarRef} className="hidden lg:block w-72 flex-shrink-0 space-y-6 self-start">
         {/* Article Stats */}
         <div className="bg-slate-900 rounded-xl border border-slate-800 p-4">
           <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Article Info</h3>
@@ -436,12 +440,10 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
               <span className="text-slate-500">Views</span>
               <span className="text-white">{(article.view_count || 0).toLocaleString()}</span>
             </div>
-            {article.helpful_ratio !== null && (
-              <div className="flex justify-between">
-                <span className="text-slate-500">Helpful</span>
-                <span className="text-white">{article.helpful_ratio}%</span>
-              </div>
-            )}
+            <div className="flex justify-between" data-testid="kb-helpful">
+              <span className="text-slate-500">Helpful</span>
+              <span className="text-white">{helpfulText(article.helpful_count, article.not_helpful_count)}</span>
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Published</span>
               <span className="text-white">{formatDate(article.published_at || article.updated_at)}</span>
@@ -471,6 +473,7 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
           </div>
         )}
       </div>
+      <BackToTop />
     </div>
   )
 }

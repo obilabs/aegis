@@ -22,6 +22,7 @@ import {
   PencilIcon,
   LinkIcon,
 } from '@heroicons/react/24/outline'
+import { CredentialFormDialog, ChangePasswordDialog } from '@/components/credentials/CredentialDialogs'
 
 interface Credential {
   id: string
@@ -73,6 +74,9 @@ export default function CredentialsPage() {
   const [revealedPasswords, setRevealedPasswords] = useState<Map<string, string>>(new Map())
   const [revealingId, setRevealingId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<Credential | null>(null)
+  const [changing, setChanging] = useState<Credential | null>(null)
 
   useEffect(() => {
     fetchCredentials()
@@ -186,7 +190,10 @@ export default function CredentialsPage() {
           </h1>
           <p className="text-slate-400 mt-1">Securely manage passwords and API keys</p>
         </div>
-        <button className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors">
+        <button
+          onClick={() => { setEditing(null); setFormOpen(true) }}
+          className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors"
+        >
           <PlusIcon className="h-4 w-4" />
           Add Credential
         </button>
@@ -445,14 +452,18 @@ export default function CredentialsPage() {
                           )}
                         </button>
                         <button
+                          onClick={() => setChanging(cred)}
                           className="p-1.5 text-slate-400 hover:text-yellow-400 hover:bg-yellow-500/10 rounded transition-colors"
-                          title="Rotate password"
+                          title="Change password"
+                          aria-label={`Change password for ${cred.name}`}
                         >
                           <ArrowPathIcon className="h-4 w-4" />
                         </button>
                         <button
+                          onClick={() => { setEditing(cred); setFormOpen(true) }}
                           className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-700 rounded transition-colors"
                           title="Edit"
+                          aria-label={`Edit ${cred.name}`}
                         >
                           <PencilIcon className="h-4 w-4" />
                         </button>
@@ -560,10 +571,20 @@ export default function CredentialsPage() {
                     Rotated {cred.passwordChangedAt ? new Date(cred.passwordChangedAt).toLocaleDateString() : 'Never'}
                   </div>
                   <div className="flex items-center gap-1">
-                    <button className="p-1.5 text-slate-400 hover:text-yellow-400 hover:bg-yellow-500/10 rounded transition-colors">
+                    <button
+                      onClick={() => setChanging(cred)}
+                      title="Change password"
+                      aria-label={`Change password for ${cred.name}`}
+                      className="p-1.5 text-slate-400 hover:text-yellow-400 hover:bg-yellow-500/10 rounded transition-colors"
+                    >
                       <ArrowPathIcon className="h-4 w-4" />
                     </button>
-                    <button className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-700 rounded transition-colors">
+                    <button
+                      onClick={() => { setEditing(cred); setFormOpen(true) }}
+                      title="Edit"
+                      aria-label={`Edit ${cred.name}`}
+                      className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-700 rounded transition-colors"
+                    >
                       <PencilIcon className="h-4 w-4" />
                     </button>
                   </div>
@@ -573,6 +594,19 @@ export default function CredentialsPage() {
           })}
         </div>
       )}
+
+      <CredentialFormDialog
+        open={formOpen}
+        credential={editing}
+        onClose={() => setFormOpen(false)}
+        onSaved={fetchCredentials}
+      />
+      <ChangePasswordDialog
+        open={!!changing}
+        credential={changing}
+        onClose={() => setChanging(null)}
+        onSaved={fetchCredentials}
+      />
 
       {/* Security Notice */}
       <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4">
