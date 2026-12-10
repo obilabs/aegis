@@ -19,6 +19,8 @@ interface TrainingRow {
   passing_score: number
   updated_at: string
   total_assigned: number
+  completed_count: number
+  completion_rate: number
   passed_count: number
   pending_count: number
   stale_pass_count: number
@@ -32,8 +34,11 @@ interface TrainingData {
   summary: {
     total_articles: number
     total_assigned: number
+    total_completed: number
     total_passed: number
+    completion_rate: number
     overall_pass_rate: number
+    avg_score: number | null
   }
 }
 
@@ -103,31 +108,27 @@ export default function TrainingReportPage() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="bg-slate-800 rounded-lg border border-slate-700 p-5">
-          <p className="text-sm text-slate-400">Overall Pass Rate</p>
-          <p className="text-3xl font-bold text-slate-100 mt-1">{summary.overall_pass_rate}%</p>
-          <div className="w-full bg-slate-700 rounded-full h-2 mt-3">
-            <div
-              className={`h-2 rounded-full ${summary.overall_pass_rate >= 80 ? 'bg-brand-500' : summary.overall_pass_rate >= 50 ? 'bg-amber-500' : 'bg-red-500'}`}
-              style={{ width: `${summary.overall_pass_rate}%` }}
-            />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Completion', value: `${summary.completion_rate}%`, note: `${summary.total_completed} of ${summary.total_assigned} required attempts taken` },
+          { label: 'Pass rate', value: `${summary.overall_pass_rate}%`, note: `${summary.total_passed} of ${summary.total_assigned} passed` },
+          { label: 'Average score', value: summary.avg_score !== null ? `${summary.avg_score}%` : '—', note: 'Best score per person, all quizzes' },
+          { label: 'Training articles', value: String(summary.total_articles), note: 'Published with quizzes' },
+        ].map(t => (
+          <div key={t.label} className="bg-slate-800 rounded-lg border border-slate-700 p-5">
+            <p className="text-sm text-slate-400">{t.label}</p>
+            <p className="text-3xl font-bold text-slate-100 mt-1">{t.value}</p>
+            <p className="text-xs text-slate-500 mt-2">{t.note}</p>
           </div>
-        </div>
-        <div className="bg-slate-800 rounded-lg border border-slate-700 p-5">
-          <p className="text-sm text-slate-400">Training Articles</p>
-          <p className="text-3xl font-bold text-slate-100 mt-1">{summary.total_articles}</p>
-          <p className="text-xs text-slate-500 mt-2">Published with quizzes</p>
-        </div>
-        <div className="bg-slate-800 rounded-lg border border-slate-700 p-5">
-          <p className="text-sm text-slate-400">Passed / Assigned</p>
-          <p className="text-3xl font-bold text-slate-100 mt-1">
-            {summary.total_passed}
-            <span className="text-lg text-slate-500"> / {summary.total_assigned}</span>
-          </p>
-          <p className="text-xs text-slate-500 mt-2">Across all training articles</p>
-        </div>
+        ))}
       </div>
+
+      {summary.total_assigned === 0 && (
+        <p className="text-sm text-amber-400">
+          Nobody is required to take any of these trainings yet, so completion and pass rate show 0%. A training applies to the
+          people chosen under &ldquo;Acknowledgment Audience&rdquo; when editing it; &ldquo;All employees&rdquo; means users linked to an employee contact.
+        </p>
+      )}
 
       {/* Per-article table */}
       <div className="bg-slate-800 rounded-lg border border-slate-700 overflow-hidden">
@@ -135,6 +136,7 @@ export default function TrainingReportPage() {
           <thead>
             <tr className="border-b border-slate-700">
               <th className="text-left py-3 px-4 text-slate-400 font-medium">Training</th>
+              <th className="text-center py-3 px-4 text-slate-400 font-medium">Completed</th>
               <th className="text-center py-3 px-4 text-slate-400 font-medium">Passed</th>
               <th className="text-center py-3 px-4 text-slate-400 font-medium">Pass Rate</th>
               <th className="text-center py-3 px-4 text-slate-400 font-medium">Avg Score</th>
@@ -147,7 +149,7 @@ export default function TrainingReportPage() {
               <tr key={row.id} className="hover:bg-slate-700/30 transition-colors">
                 <td className="py-3 px-4">
                   <Link
-                    href={row.category_slug ? `/portal/kb/${row.category_slug}/${row.slug}` : '#'}
+                    href={`/portal/reports/training/${row.id}`}
                     className="text-slate-200 font-medium hover:text-brand-400 transition-colors"
                   >
                     {row.title}
@@ -158,6 +160,10 @@ export default function TrainingReportPage() {
                       {row.stale_pass_count} {row.stale_pass_count === 1 ? 'user' : 'users'} need to retake (quiz updated)
                     </p>
                   )}
+                </td>
+                <td className="py-3 px-4 text-center">
+                  <span className="text-slate-200">{row.completed_count} / {row.total_assigned}</span>
+                  <span className="block text-xs text-slate-500">{row.completion_rate}%</span>
                 </td>
                 <td className="py-3 px-4 text-center">
                   <span className="text-slate-200">
