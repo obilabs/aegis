@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { sealApiKey } from '@/lib/ai-provider-keys'
 import { query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { isAdmin } from '@/lib/permissions'
@@ -25,9 +26,11 @@ export async function PATCH(
     const { id } = await params
     const body = await request.json()
     // The edit form sends a new key as `api_key`, blank meaning "keep the
-    // current one". It is stored the same way as when the provider is added.
+    // current one". It is sealed before storage (lib/ai-provider-keys.ts); a
+    // client never writes the stored column itself.
+    delete body.api_key_encrypted
     if (typeof body.api_key === 'string') {
-      if (body.api_key.trim() !== '') body.api_key_encrypted = body.api_key.trim()
+      if (body.api_key.trim() !== '') body.api_key_encrypted = sealApiKey(body.api_key)
       delete body.api_key
     }
 

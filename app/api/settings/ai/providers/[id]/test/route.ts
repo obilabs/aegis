@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { openApiKey } from '@/lib/ai-provider-keys'
 import { query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { isAdmin } from '@/lib/permissions'
@@ -44,6 +45,7 @@ export async function POST(
     }
 
     const provider = providers[0]
+    provider.api_key = openApiKey(provider.api_key)
 
     // SSRF guard (audit C2): validate the outbound target before fetching.
     // Local providers (Ollama) may legitimately use a LAN/loopback endpoint,
