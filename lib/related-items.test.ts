@@ -142,8 +142,10 @@ describe('seeItems: each type\'s own rule', () => {
     expect((await seeItems(tech, 'kb_article', [K1])).get(K1)?.canEdit).toBe(false)
   })
 
-  it('documents apply folder access for non-admins', async () => {
-    await seeItems(endUser, 'document', [A1])
+  it('documents are staff only, as their pages are, then folder access applies', async () => {
+    expect((await seeItems(endUser, 'document', [A1])).size).toBe(0)
+    expect(query).not.toHaveBeenCalled()
+    await seeItems(tech, 'document', [A1])
     const [sql, params] = query.mock.calls[0]
     expect(String(sql)).toContain('folder_permissions')
     expect(params).toContain('user')

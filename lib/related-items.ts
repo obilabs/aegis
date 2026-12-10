@@ -5,7 +5,7 @@
  * Links are read and written only through lib/item-links.ts. This module
  * decides, per item type, which items a viewer may see and change, using the
  * rule that type's own routes use (KB: kbVisibilityPredicate; credentials: the
- * vault's credentials capability, name only; documents: folder access;
+ * vault's credentials capability, name only; documents: staff and folder access;
  * tickets: the ticket access filter; the rest: staff). A link shows only when
  * the viewer may see both ends; the viewer always sees the item asked about
  * (the route answers 404 otherwise), so a link to anything else they cannot
@@ -145,9 +145,11 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
     url: r => (r.url_part ? `/portal/kb/${r.url_part}` : null),
     canEdit: (v, r) => (!!r.author_id && r.author_id === v.userId) || allows(v.perms, { capability: 'settings' }),
   },
-  // Any signed-in user reads documents outside restricted folders; staff edit.
+  // Staff only, as the documents pages are (app/portal/documents/layout.tsx),
+  // and then only outside folders the viewer is kept out of.
   document: {
     load: (v, ids) => {
+      if (!isStaff(v)) return Promise.resolve([])
       const folder = folderAccessFilter(folderAccess(v.perms, v.sessionRole), 3, { folderId: 'd.folder_id', nullable: true })
       return rows(
         `SELECT d.id, d.title AS name, d.is_deleted AS former
