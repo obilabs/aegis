@@ -49,6 +49,12 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     description: 'Deploying, email, network, telemetry and feature flags.',
     articles: ['aegis-deploy-secrets', 'aegis-smtp-setup', 'aegis-egress-ip-whitelist', 'aegis-telemetry-privacy', 'aegis-feature-flags'],
   },
+  {
+    slug: 'aegis-guide-assets-credentials',
+    name: 'Assets and credentials',
+    description: 'The asset inventory and the credential vault.',
+    articles: ['aegis-assets-and-vault'],
+  },
 ]
 // Bump when article content (not just the article set) changes. Rows
 // with an older content_version get updated on next seedSystemArticles
@@ -67,7 +73,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // articles describe that, the templates button, and that edits are kept.
 // Bumped to 17 (2026-12-09) for `aegis-kb-import-bookstack`, added with the
 // BookStack import in Settings > Knowledge Base.
-export const CONTENT_VERSION = 17
+// Bumped to 18 (2026-12-10) for `aegis-assets-and-vault`, added when asset
+// edit/delete and the vault's add, edit and change-password were wired up.
+export const CONTENT_VERSION = 18
 
 interface SystemArticle {
   slug: string
@@ -1639,6 +1647,37 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Checking the result</h3>
 <p>Each import is listed under the form with what it added and updated, and any notes: images that could not be copied, links that point outside what was imported, and pages left alone because they were edited here. Every import is also recorded in the audit log.</p>`,
     contentPlain: `Importing a Knowledge Base from BookStack. Settings > Knowledge Base > Import from BookStack copies BookStack documentation into the knowledge base; needs the Settings permission. Requirements: BookStack v22.11 or later (older versions have no pages API; upgrade BookStack first), and an API token from a BookStack user with Access system API who can see everything to bring over. Shelves become top-level categories, books categories under their shelf, chapters categories under their book; a book on no shelf is top-level; a book on several shelves goes under the first by name. Pages become published articles; Markdown pages stay Markdown; tags carry over; drafts are skipped. Images are copied and shown only to readers who may read an article that shows them. Links between pages point at the imported articles; others are listed in the notes. You choose who can read imported articles: staff only (default), anyone signed in, or everyone. BookStack is only read, never changed; the token is not saved. Running it again adds new pages, updates changed ones, leaves unchanged ones, and never overwrites an article edited in Aegis since the import. Each import lists what it added, updated and any notes, and is recorded in the audit log.`,
+  },
+  {
+    slug: 'aegis-assets-and-vault',
+    title: 'Assets and the Credential Vault',
+    summary: 'Add, edit and delete assets; store credentials in the vault and change a password safely when it is used in more than one place.',
+    content: `<h2>Assets and the Credential Vault</h2>
+<p>Staff keep the equipment and software they look after in <strong>Assets</strong>, and the logins for it in the <strong>Credential Vault</strong>. End users see only the assets assigned to them.</p>
+
+<h3>Assets</h3>
+<ul>
+<li><strong>Add</strong> one from <em>Assets &gt; New Asset</em>: a name is all that is required; type, serial number, hostname, warranty date, company and the person it is assigned to are optional.</li>
+<li><strong>Edit</strong> from the asset's page. Only the fields you change are saved, and the old and new values go into the audit log.</li>
+<li><strong>Delete</strong> from the asset's page, after a confirmation. The asset leaves every list, but tickets raised about it keep pointing at it, so their history still reads correctly.</li>
+</ul>
+
+<h3>The Credential Vault</h3>
+<p>You need the <code>credentials</code> permission (admins always have it). Passwords, one-time-code secrets and notes are encrypted before they are stored, and every view, copy, change and deletion is logged.</p>
+<ul>
+<li><strong>Add Credential</strong>: name, category, username, address, and a password you type or generate. <em>Generate</em> makes a random 24-character password in your browser.</li>
+<li><strong>Edit</strong> (the pencil) changes the name, category, username, address, description and expiry date. It does not change the password.</li>
+<li><strong>Change password</strong> (the circular arrows) is separate on purpose.</li>
+<li><strong>Delete</strong> is inside Edit, after a confirmation. It moves the credential to the deleted items.</li>
+</ul>
+
+<h3>Why changing a password shows "Used on" first</h3>
+<p>One password is often used in several places: an admin account on three servers, a service login on two applications. Change it for the one you are working on and the others stop working, usually at a bad moment and with nothing pointing at the cause.</p>
+<p>So <em>Change password</em> first lists every asset and person the credential is linked to. When it is used in more than one place you must tick a box saying you are changing it on all of them before it saves. If that is not what you want, make a new credential for the one place instead.</p>
+
+<h3>Expiry</h3>
+<p>Give a credential an expiry date and the vault marks it <em>Expiring</em> 30 days before and <em>Expired</em> after. The counters at the top of the vault filter the list.</p>`,
+    contentPlain: `Assets and the Credential Vault. Staff keep equipment and software in Assets and their logins in the Credential Vault; end users see only assets assigned to them. Assets: add from Assets > New Asset (name required; type, serial, hostname, warranty, company and assignee optional). Edit from the asset page; only changed fields are saved and old and new values are audited. Delete from the asset page after a confirmation; the asset leaves every list but tickets keep pointing at it. Credential Vault: needs the credentials permission (admins always). Passwords, one-time-code secrets and notes are encrypted; every view, copy, change and deletion is logged. Add Credential: name, category, username, address, and a typed or generated password (Generate makes a random 24-character password in the browser). Edit changes name, category, username, address, description and expiry, not the password. Change password is separate on purpose. Delete is inside Edit after a confirmation. Why Change password shows Used on first: one password is often used in several places; changing it for one breaks the others. Change password lists every linked asset and person, and when it is used in more than one place you must confirm you are changing it on all of them; otherwise make a new credential for the one place. Expiry: a credential with an expiry date shows Expiring 30 days before and Expired after; the counters filter the list.`,
   },
   {
     slug: 'aegis-kb-categories',

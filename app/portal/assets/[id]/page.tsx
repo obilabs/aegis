@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { Button } from '@/components/ui/Button'
 
 interface Asset {
   id: string
@@ -67,6 +68,22 @@ export default function AssetDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState('overview')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+
+  async function deleteAsset() {
+    setDeleting(true)
+    setDeleteError('')
+    const res = await fetch(`/api/portal/assets/${params.id}`, { method: 'DELETE' })
+    if (res.ok) {
+      router.push('/portal/assets')
+      return
+    }
+    const data = await res.json().catch(() => ({}))
+    setDeleteError(data.error || 'Failed to delete asset')
+    setDeleting(false)
+  }
 
   useEffect(() => {
     async function fetchAsset() {
@@ -150,7 +167,24 @@ export default function AssetDetailPage() {
             </div>
           </div>
         </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {!confirmDelete ? (
+            <>
+              <Link href={`/portal/assets/${asset.id}/edit`}>
+                <Button variant="secondary" size="md">Edit</Button>
+              </Link>
+              <Button variant="ghost" size="md" onClick={() => setConfirmDelete(true)}>Delete</Button>
+            </>
+          ) : (
+            <>
+              <span className="text-sm text-slate-300">Delete this asset? Its tickets keep their history.</span>
+              <Button variant="danger" size="sm" isLoading={deleting} onClick={deleteAsset}>Yes, delete</Button>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>No</Button>
+            </>
+          )}
+        </div>
       </div>
+      {deleteError && <p role="alert" className="text-sm text-red-400">{deleteError}</p>}
 
       {/* Tabs */}
       <div className="border-b border-slate-700">
