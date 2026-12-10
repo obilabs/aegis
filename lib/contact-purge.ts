@@ -31,6 +31,8 @@
  * omission is the thing this file is designed to prevent.
  */
 
+import { removeAllLinksOf } from '@/lib/item-links'
+
 /**
  * `delete` — the row is meaningless without the contact, so the purge removes
  *            it. These are the tables the purge paths clean up.
@@ -82,7 +84,9 @@ export interface ContactLinkColumn {
 
 /**
  * Every foreign-key column referencing `contacts`, with what a purge does
- * about it. Verified against `pg_constraint` by T08 — if you add a reference to
+ * about it. (A contact's links to other items — credentials, assets, ... — are
+ * not foreign keys: they live in `item_links` since migration 107, and
+ * `purgeContactLinkRows` removes them explicitly, see below.) Verified against `pg_constraint` by T08 — if you add a reference to
  * `contacts`, that test fails until you add it here.
  */
 export const CONTACT_LINK_COLUMNS: readonly ContactLinkColumn[] = [
@@ -90,10 +94,8 @@ export const CONTACT_LINK_COLUMNS: readonly ContactLinkColumn[] = [
   { table: 'contact_tags', column: 'contact_id', disposition: 'delete', why: 'a tag applied to nobody' },
   { table: 'contact_group_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody' },
   { table: 'dynamic_group_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody; recomputed anyway' },
-  { table: 'contact_credentials', column: 'contact_id', disposition: 'delete', why: 'credential issued to the person; must not outlive them' },
   { table: 'contact_files', column: 'contact_id', disposition: 'delete', why: 'files attached to the person' },
   { table: 'email_preferences', column: 'contact_id', disposition: 'delete', why: "a preference belonging to nobody" },
-  { table: 'asset_contacts', column: 'contact_id', disposition: 'delete', why: 'asset-to-person link; the asset record itself survives separately' },
   { table: 'kb_contributors', column: 'contact_id', disposition: 'delete', why: 'contribution credit for a person who is gone' },
   { table: 'kb_permissions', column: 'contact_id', disposition: 'delete', why: 'a grant to nobody is a grant nobody can audit' },
   { table: 'service_owners', column: 'contact_id', disposition: 'delete', why: 'ownership by nobody' },
@@ -167,6 +169,10 @@ export async function purgeContactLinkRows(
     )
     rows += res.rowCount ?? 0
   }
+  // The person's links to other items (a credential issued to them, an asset
+  // they use, ...). Deleting the contact would remove these through the
+  // database anyway; doing it here first is what puts them in the count.
+  rows += await removeAllLinksOf(client, 'contact', contactIds)
   return rows
 }
 

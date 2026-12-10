@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { query } from '@/lib/db'
+import { countLinkedItems } from '@/lib/item-links'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { encrypt } from '@/lib/encryption'
@@ -43,15 +44,19 @@ export async function GET(request: NextRequest) {
         c.expires_at, c.password_changed_at,
         c.tags, c.created_at, c.updated_at,
         c.company_id,
-        co.name AS company_name,
-        (SELECT COUNT(*)::int FROM credential_links cl WHERE cl.credential_id = c.id AND cl.link_type = 'contact') AS contact_count,
-        (SELECT COUNT(*)::int FROM credential_links cl WHERE cl.credential_id = c.id AND cl.link_type = 'asset') AS asset_count
+        co.name AS company_name
       FROM credentials c
       LEFT JOIN companies co ON c.company_id = co.id
       WHERE c.organization_id = $1 AND c.is_deleted = false
       ORDER BY c.name`,
       [orgId]
     )
+
+    const credentialIds = rows.map((r: any) => r.id)
+    const [contactCounts, assetCounts] = await Promise.all([
+      countLinkedItems({ orgId, itemType: 'credential', itemIds: credentialIds, otherType: 'contact' }),
+      countLinkedItems({ orgId, itemType: 'credential', itemIds: credentialIds, otherType: 'asset' }),
+    ])
 
     const now = new Date()
     const thirtyDays = 30 * 24 * 60 * 60 * 1000
@@ -75,8 +80,8 @@ export async function GET(request: NextRequest) {
         tags: r.tags || [],
         companyId: r.company_id,
         companyName: r.company_name,
-        contactCount: r.contact_count,
-        assetCount: r.asset_count,
+        contactCount: contactCounts.get(r.id) ?? 0,
+        assetCount: assetCounts.get(r.id) ?? 0,
         isExpiring,
         isExpired,
         createdAt: r.created_at,

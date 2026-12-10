@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { query, queryOne } from '@/lib/db'
+import { listLinks } from '@/lib/item-links'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { encrypt } from '@/lib/encryption'
@@ -56,23 +57,21 @@ export async function GET(
       return NextResponse.json({ error: 'Credential not found' }, { status: 404 })
     }
 
-    // Get linked contacts
-    const contacts = await query(
-      `SELECT ct.id, ct.first_name || ' ' || COALESCE(ct.last_name, '') AS name
-       FROM credential_links cl
-       JOIN contacts ct ON cl.link_id = ct.id
-       WHERE cl.credential_id = $1 AND cl.link_type = 'contact'`,
-      [id]
-    )
-
-    // Get linked assets
-    const assets = await query(
-      `SELECT a.id, a.name, a.asset_tag
-       FROM credential_links cl
-       JOIN assets a ON cl.link_id = a.id
-       WHERE cl.credential_id = $1 AND cl.link_type = 'asset'`,
-      [id]
-    )
+    // Linked contacts and assets (one entry per item, whatever the link's role)
+    const links = await listLinks({ orgId, item: { type: 'credential', id } })
+    const linkedIds = (type: string) =>
+      [...new Set(links.filter(l => l.other.type === type).map(l => l.other.id))]
+    const [contacts, assets] = await Promise.all([
+      query(
+        `SELECT ct.id, ct.first_name || ' ' || COALESCE(ct.last_name, '') AS name
+         FROM contacts ct WHERE ct.id = ANY($1::uuid[])`,
+        [linkedIds('contact')]
+      ),
+      query(
+        `SELECT a.id, a.name, a.asset_tag FROM assets a WHERE a.id = ANY($1::uuid[])`,
+        [linkedIds('asset')]
+      ),
+    ])
 
     // Log access
     await query(

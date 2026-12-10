@@ -116,7 +116,7 @@ describe('contact link classification', () => {
 })
 
 describe('purgeContactLinkRows', () => {
-  it('deletes from every delete-table on the caller client, and nothing else', async () => {
+  it('deletes from every delete-table, then the contact\'s item links, on the caller client, and nothing else', async () => {
     const calls: string[] = []
     const client = {
       query: vi.fn(async (sql: string) => {
@@ -127,10 +127,13 @@ describe('purgeContactLinkRows', () => {
 
     const rows = await purgeContactLinkRows(client, ['c-1', 'c-2'])
 
-    expect(rows).toBe(CONTACT_PURGE_DELETE_TABLES.length)
-    expect(calls).toEqual(
+    expect(rows).toBe(CONTACT_PURGE_DELETE_TABLES.length + 1)
+    expect(calls.slice(0, -1)).toEqual(
       CONTACT_PURGE_DELETE_TABLES.map(t => `DELETE FROM ${t} WHERE contact_id = ANY($1)`),
     )
+    // Links to other items are not foreign keys (item_links, migration 107),
+    // so they are removed explicitly, last, and counted with the rest.
+    expect(calls.at(-1)).toMatch(/DELETE FROM item_links/)
     // It must NOT delete the contacts: the caller does that, in the same
     // transaction, after this.
     expect(calls.some(s => /DELETE FROM contacts\b/.test(s))).toBe(false)
@@ -147,7 +150,9 @@ describe('purgeContactLinkRows', () => {
 
     await purgeContactLinkRows(client, ['c-1'])
 
+    const linkParams = params.pop()
     for (const p of params) expect(p).toEqual([['c-1']])
+    expect(linkParams).toEqual(['contact', ['c-1']])
   })
 
   it('sums the rows actually removed, and treats a null rowCount as zero', async () => {
@@ -157,13 +162,14 @@ describe('purgeContactLinkRows', () => {
     }
 
     const rows = await purgeContactLinkRows(client, ['c-1'])
-    expect(rows).toBe(2 * Math.ceil(CONTACT_PURGE_DELETE_TABLES.length / 2))
+    // one statement per delete-table, plus the item links
+    expect(rows).toBe(2 * Math.ceil((CONTACT_PURGE_DELETE_TABLES.length + 1) / 2))
   })
 
   it('propagates a failure instead of continuing through the list', async () => {
     const client = {
       query: vi.fn(async (sql: string) => {
-        if (sql.includes('contact_credentials')) throw new Error('permission denied')
+        if (sql.includes('kb_contributors')) throw new Error('permission denied')
         return { rowCount: 1 }
       }),
     }

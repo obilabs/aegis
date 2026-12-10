@@ -163,3 +163,10 @@ jobs:
         # Every save, reset and restore of an AI prompt is a new row
         # (migration 106); the history cannot be edited or deleted.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/ai-prompt-versions.integration.test.sql
+
+      - name: Item links keep their ends honest
+        # item_links joins any two items, so no foreign key protects its ends;
+        # a trigger does (migration 107). Only Postgres can show it refuses a
+        # link across organizations or client companies, and that every added
+        # or removed link reaches the audit log.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/item-links.integration.test.sql

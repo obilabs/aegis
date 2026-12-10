@@ -112,6 +112,17 @@ local build along with everything else; omit it in the inner loop.
 import { pool, query, queryOne } from '@/lib/db';
 ```
 
+## Related items (`item_links`, migration 107)
+
+Every link between two items (asset, credential, contact, KB article, document,
+ticket, ...) is one row in `item_links`, stored once in canonical order and read
+from both sides. Read and write it ONLY through `lib/item-links.ts`
+(`addLink`, `removeLinks`, `listLinks`, `countLinkedItems`); the order lives
+there and in the table's CHECK. Triggers refuse a link across organizations or
+client companies, remove a hard-deleted item's links, and audit every add and
+remove (pass `actor` so the audit row names the person). Do not add a new
+per-pair join table. Design: `docs/design/related-items.md`.
+
 ## API Routes
 
 Two API layers:

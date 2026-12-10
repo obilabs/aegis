@@ -2,6 +2,9 @@ import { auth } from '@/lib/auth'
 import { requireTicketAccess } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
+import { getClientIp } from '@/lib/audit'
+import { addLink, removeLinks } from '@/lib/item-links'
+import { fetchTicketAssets, fetchTicketDocuments, fetchTicketKbArticles, DEFAULT_TICKET_LINK_TYPE } from '@/lib/ticket-links'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -34,24 +37,8 @@ export async function GET(
 
     // Fetch all linked entities in parallel
     const [assetsResult, relationsResult, kbResult, documentsResult] = await Promise.all([
-      // Linked assets (via ticket_assets)
-      pool.query(`
-        SELECT
-          ta.id as link_id,
-          ta.is_primary,
-          ta.notes,
-          ta.created_at as linked_at,
-          a.id,
-          a.name,
-          a.asset_tag,
-          a.status,
-          at.name as type_name
-        FROM ticket_assets ta
-        JOIN assets a ON ta.asset_id = a.id
-        LEFT JOIN asset_types at ON a.type_id = at.id
-        WHERE ta.ticket_id = $1
-        ORDER BY ta.is_primary DESC, a.name ASC
-      `, [ticketId]),
+      // Linked assets
+      fetchTicketAssets(orgId, ticketId),
 
       // Linked tickets (via ticket_relations — both directions)
       pool.query(`
@@ -99,44 +86,17 @@ export async function GET(
       `, [ticketId, orgId]),
 
       // Linked KB articles
-      pool.query(`
-        SELECT
-          tkl.id as link_id,
-          tkl.link_type,
-          tkl.created_at as linked_at,
-          a.id,
-          a.title,
-          a.slug,
-          a.summary,
-          c.name as category_name,
-          c.slug as category_slug
-        FROM ticket_kb_links tkl
-        JOIN kb_articles a ON tkl.kb_article_id = a.id
-        LEFT JOIN kb_categories c ON a.category_id = c.id
-        WHERE tkl.ticket_id = $1 AND tkl.organization_id = $2
-        ORDER BY tkl.created_at DESC
-      `, [ticketId, orgId]),
+      fetchTicketKbArticles(orgId, ticketId),
 
       // Linked documents
-      pool.query(`
-        SELECT
-          tdl.id as link_id,
-          tdl.link_type,
-          tdl.created_at as linked_at,
-          d.id,
-          d.title
-        FROM ticket_document_links tdl
-        JOIN documents d ON tdl.document_id = d.id
-        WHERE tdl.ticket_id = $1 AND tdl.organization_id = $2
-        ORDER BY tdl.created_at DESC
-      `, [ticketId, orgId]),
+      fetchTicketDocuments(orgId, ticketId),
     ])
 
     return NextResponse.json({
-      assets: assetsResult.rows,
+      assets: assetsResult,
       tickets: relationsResult.rows,
-      kb_articles: kbResult.rows,
-      documents: documentsResult.rows,
+      kb_articles: kbResult,
+      documents: documentsResult,
     })
   } catch (error) {
     console.error('Error fetching ticket links:', error)
@@ -164,6 +124,8 @@ export async function POST(
     if (guard instanceof NextResponse) return guard
     const orgId = await getOrgId()
     const userId = await getUserId(session.user.email)
+    const actor = { userId, ip: getClientIp(request.headers) }
+    const ticket = { type: 'ticket' as const, id: ticketId }
     const body = await request.json()
 
     const { targetType, targetId, linkType } = body
@@ -194,12 +156,7 @@ export async function POST(
         if (assetCheck.rows.length === 0) {
           return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
         }
-        await pool.query(
-          `INSERT INTO ticket_assets (ticket_id, asset_id, created_by)
-           VALUES ($1, $2, $3)
-           ON CONFLICT DO NOTHING`,
-          [ticketId, targetId, userId]
-        )
+        await addLink({ orgId, from: ticket, to: { type: 'asset', id: targetId }, actor, onePerPair: true })
         break
       }
 
@@ -234,13 +191,10 @@ export async function POST(
         if (kbCheck.rows.length === 0) {
           return NextResponse.json({ error: 'KB article not found' }, { status: 404 })
         }
-        const kbLinkType = linkType || 'reference'
-        await pool.query(
-          `INSERT INTO ticket_kb_links (organization_id, ticket_id, kb_article_id, link_type, created_by)
-           VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT ON CONSTRAINT ticket_kb_links_unique DO NOTHING`,
-          [orgId, ticketId, targetId, kbLinkType, userId]
-        )
+        await addLink({
+          orgId, from: ticket, to: { type: 'kb_article', id: targetId },
+          role: linkType || DEFAULT_TICKET_LINK_TYPE, actor, onePerPair: true,
+        })
         break
       }
 
@@ -253,13 +207,10 @@ export async function POST(
         if (docCheck.rows.length === 0) {
           return NextResponse.json({ error: 'Document not found' }, { status: 404 })
         }
-        const docLinkType = linkType || 'reference'
-        await pool.query(
-          `INSERT INTO ticket_document_links (organization_id, ticket_id, document_id, link_type, created_by)
-           VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT ON CONSTRAINT ticket_document_links_unique DO NOTHING`,
-          [orgId, ticketId, targetId, docLinkType, userId]
-        )
+        await addLink({
+          orgId, from: ticket, to: { type: 'document', id: targetId },
+          role: linkType || DEFAULT_TICKET_LINK_TYPE, actor, onePerPair: true,
+        })
         break
       }
 
@@ -296,6 +247,11 @@ export async function DELETE(
     const guard = await requireTicketAccess(request, ticketId, { staffOnly: true })
     if (guard instanceof NextResponse) return guard
     const orgId = await getOrgId()
+    // The actor is for the audit row only; a session without an application
+    // user (which getUserId rejects) is recorded without one, as before.
+    const userId = await getUserId(session.user.email).catch(() => null)
+    const actor = { userId, ip: getClientIp(request.headers) }
+    const ticket = { type: 'ticket' as const, id: ticketId }
     const body = await request.json()
 
     const { targetType, targetId } = body
@@ -309,10 +265,7 @@ export async function DELETE(
 
     switch (targetType) {
       case 'asset':
-        await pool.query(
-          'DELETE FROM ticket_assets WHERE ticket_id = $1 AND asset_id = $2',
-          [ticketId, targetId]
-        )
+        await removeLinks({ orgId, from: ticket, to: { type: 'asset', id: targetId }, actor })
         break
 
       case 'ticket':
@@ -327,17 +280,11 @@ export async function DELETE(
         break
 
       case 'kb_article':
-        await pool.query(
-          'DELETE FROM ticket_kb_links WHERE organization_id = $1 AND ticket_id = $2 AND kb_article_id = $3',
-          [orgId, ticketId, targetId]
-        )
+        await removeLinks({ orgId, from: ticket, to: { type: 'kb_article', id: targetId }, actor })
         break
 
       case 'document':
-        await pool.query(
-          'DELETE FROM ticket_document_links WHERE organization_id = $1 AND ticket_id = $2 AND document_id = $3',
-          [orgId, ticketId, targetId]
-        )
+        await removeLinks({ orgId, from: ticket, to: { type: 'document', id: targetId }, actor })
         break
 
       default:
