@@ -64,6 +64,10 @@ function getStatusColor(status: string) {
 
 function formatDate(d: string | null) {
   if (!d) return '—'
+  // Date columns arrive as midnight UTC; read the calendar day, not the
+  // instant, or a browser west of UTC shows the day before.
+  const day = /^(\d{4})-(\d{2})-(\d{2})T00:00:00(\.000)?Z$/.exec(d)
+  if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toLocaleDateString()
   return new Date(d).toLocaleDateString()
 }
 
