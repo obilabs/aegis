@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { isAdminRequest, isAdminIdentity } from '@/lib/access'
 import { query, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { ESCALATION_SUMMARY_PROMPT } from '@/lib/support-prompt'
+import { CHAT_ESCALATION_FORMAT, withFixed } from '@/lib/ai-prompts'
+import { getPromptInstructions } from '@/lib/ai-prompts-store'
 import { validateApiRequest } from '@/lib/api-auth'
 import { checkRateLimit, recordApiKeyUsage } from '@/lib/api-keys'
 import { z } from 'zod'
@@ -404,7 +405,7 @@ async function generateEscalationSummary(
     }
 
     // Call AI with the escalation prompt + transcript
-    const fullPrompt = ESCALATION_SUMMARY_PROMPT + transcript
+    const fullPrompt = withFixed(await getPromptInstructions('chat_escalation'), CHAT_ESCALATION_FORMAT) + transcript
     let responseText: string
 
     switch (provider.provider_type) {

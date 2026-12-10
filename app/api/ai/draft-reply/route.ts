@@ -4,6 +4,7 @@ import { query, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { determineAccessContext, getSecurityContextMessage } from '@/lib/ai-chat-security'
 import { buildAIContext } from '@/lib/ai-context'
+import { getPromptInstructions } from '@/lib/ai-prompts-store'
 import { getDraftReplyPrompt, suggestIntent, DRAFT_INTENTS, type DraftIntent } from '@/lib/draft-reply-prompts'
 import { openApiKey } from '@/lib/ai-provider-keys'
 
@@ -199,6 +200,7 @@ export async function POST(request: NextRequest) {
       ticketContext,
       responseMode,
       aiContext.systemContextBlock,
+      await getPromptInstructions('draft_reply'),
     )
 
     const promptWithSecurity = securityContext + '\n\n' + draftPrompt

@@ -3,7 +3,8 @@ import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
 import { query, queryOne } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
-import { SUPPORT_SYSTEM_PROMPT, generateTitlePrompt, getStrictnessPrompt, getUserContextBlock } from '@/lib/support-prompt'
+import { getPromptInstructions } from '@/lib/ai-prompts-store'
+import { generateTitlePrompt, getStrictnessPrompt, getUserContextBlock } from '@/lib/support-prompt'
 import { getUserPermissions } from '@/lib/permissions'
 import { buildAIContext } from '@/lib/ai-context'
 import {
@@ -33,7 +34,6 @@ interface AIProvider {
 
 interface AIModel {
   model_name: string
-  system_prompt: string | null
   temperature: number
   max_tokens: number
 }
@@ -261,7 +261,7 @@ export async function POST(request: NextRequest) {
 
     // Get default model for this provider
     const models = await query<AIModel>(
-      `SELECT model_name, system_prompt, temperature, max_tokens
+      `SELECT model_name, temperature, max_tokens
        FROM ai_models
        WHERE provider_id = $1 AND is_active = true
        ORDER BY is_default DESC
@@ -271,13 +271,12 @@ export async function POST(request: NextRequest) {
 
     const model = models[0] || {
       model_name: provider.is_local ? 'llama3.2' : 'gpt-3.5-turbo',
-      system_prompt: null,
       temperature: 0.7,
       max_tokens: 2000,
     }
 
     // Build system prompt: base → user context → security context → strictness mode → KB articles context
-    const basePrompt = model.system_prompt || SUPPORT_SYSTEM_PROMPT
+    const basePrompt = await getPromptInstructions('support_chat')
     const permissions = await getUserPermissions(userId)
     const userContext = getUserContextBlock(accessContext, permissions.capabilities, permissions.ticketAccess)
     const securityContext = getSecurityContextMessage(accessContext)
@@ -505,8 +504,8 @@ async function callOpenAI(
 async function callGemini(
   message: string,
   history: ChatMessage[],
-  apiKey?: string,
-  systemPrompt?: string,
+  apiKey: string | undefined,
+  systemPrompt: string,
   model: string = 'gemini-2.0-flash',
 ): Promise<string> {
   const key = apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
@@ -531,7 +530,7 @@ async function callGemini(
       body: JSON.stringify({
         contents,
         systemInstruction: {
-          parts: [{ text: systemPrompt || SUPPORT_SYSTEM_PROMPT }],
+          parts: [{ text: systemPrompt }],
         },
         generationConfig: {
           temperature: 0.7,

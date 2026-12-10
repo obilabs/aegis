@@ -35,7 +35,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     slug: 'aegis-guide-kb-ai',
     name: 'Knowledge base and AI',
     description: 'Writing and organising articles, importing documents, and the AI assistant.',
-    articles: ['aegis-kb-management', 'aegis-kb-categories', 'aegis-doc-import', 'aegis-kb-import-bookstack', 'aegis-ai-search', 'aegis-ai-setup', 'aegis-ai-provider-setup'],
+    articles: ['aegis-kb-management', 'aegis-kb-categories', 'aegis-doc-import', 'aegis-kb-import-bookstack', 'aegis-ai-search', 'aegis-ai-setup', 'aegis-ai-provider-setup', 'aegis-ai-prompts'],
   },
   {
     slug: 'aegis-guide-policies-compliance',
@@ -80,7 +80,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // add, edit, delete and export buttons were wired up.
 // Bumped to 20 (2026-12-10) for `aegis-training-report`, added with the
 // per-training drill-down and one helpful vote per signed-in person.
-export const CONTENT_VERSION = 20
+// Bumped to 21 (2026-12-10) for `aegis-ai-prompts`, added when the AI prompts
+// became editable, versioned and resettable to our default.
+export const CONTENT_VERSION = 21
 
 interface SystemArticle {
   slug: string
@@ -465,6 +467,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-kb-management">Knowledge Base Management</a></li>
 <li><a href="/portal/kb/aegis-ai-search">How Aegis AI Search Works</a></li>
 <li><a href="/portal/kb/aegis-ai-provider-setup">AI Provider Setup Guide</a></li>
+<li><a href="/portal/kb/aegis-ai-prompts">Editing the AI Prompts</a></li>
 <li><a href="/portal/kb/aegis-feature-flags">Feature Flags Guide</a></li>
 </ul>`,
     contentPlain: `AI Assistant Setup. Aegis includes an AI assistant that helps users find answers and assists with ticket triage. The AI uses hybrid search to find relevant KB articles, tickets, and contacts based on access level. Supported Providers: Ollama (local, no data leaves your network), OpenAI (cloud-based GPT models), Google Gemini (cloud-based Gemini models). Configuration Steps: go to Settings then AI Configuration, select provider, enter credentials, select model, test connection, enable AI feature flag. Security Levels: end users access public articles only, technicians access public and internal, admins access everything including system documentation. How AI Uses Your KB: searches published articles and answers based on findings, says it does not have enough information rather than guessing. Best Practices: populate KB before enabling AI, write clear structured articles, mark sensitive procedures as internal.`,
@@ -604,6 +607,54 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-feature-flags">Feature Flags Guide</a></li>
 </ul>`,
     contentPlain: `Getting Help and Support. Aegis is open-source under AGPL-3.0. Community Resources: GitHub Repository for source code and issues, documentation including admin guide articles, GitHub Discussions for questions and ideas. Reporting Bugs: check existing issues, create a new issue with steps to reproduce, expected and actual behavior, and your version. Feature Requests: open a GitHub Discussion in Ideas category, describe the problem and proposed solution. Self-Hosted Responsibilities: regular database backups and tested restore process, apply updates for security patches, keep server patched with HTTPS, monitor disk space and database performance and logs.`,
+  },
+  {
+    slug: 'aegis-ai-prompts',
+    title: 'Editing the AI Prompts',
+    summary: 'Change the instructions each AI feature follows, see who changed them, restore an earlier version, or go back to our default.',
+    content: `<h2>Editing the AI Prompts</h2>
+<p>Every AI feature in Aegis follows written instructions, called a prompt. <strong>Settings &rarr; AI Configuration &rarr; AI Prompts</strong> lists them, and an admin can rewrite any of them to match how your team works: your tone, your rules, what to ask before answering.</p>
+
+<h3>The prompts</h3>
+<ul>
+<li><strong>Support chat</strong> &mdash; how the assistant answers in AI Chat and on the Support page.</li>
+<li><strong>Draft a ticket reply</strong> &mdash; tone and rules for drafts a technician reviews before sending.</li>
+<li><strong>Ticket triage</strong> &mdash; how the next action on a ticket is judged.</li>
+<li><strong>Chat to ticket</strong> &mdash; how a chat the AI could not resolve is summarised for a technician.</li>
+<li><strong>Write a knowledge base article</strong> &mdash; structure and tone of AI-drafted articles.</li>
+<li><strong>Editor assistant</strong> &mdash; how the AI menu in the text editor rewrites the text you select.</li>
+</ul>
+
+<h3>What you can and cannot change</h3>
+<p>Each prompt has two parts. The <strong>instructions</strong> are yours to edit. After them Aegis always adds a fixed part, shown under the editor as <em>Always added by Aegis</em>. It holds two kinds of thing:</p>
+<ul>
+<li><strong>Who is asking and what they may see.</strong> The assistant is told whether it is talking to an end user, a technician or an admin, and which information that person is allowed to see. An edited prompt cannot remove this. The data itself is also filtered before it reaches the AI, so a prompt cannot open up information a person is not allowed to see.</li>
+<li><strong>The answer format Aegis reads back.</strong> Triage, chat to ticket and article writing answer in a fixed structure that Aegis turns into a ticket or an article. If that structure could be edited, one wrong word would quietly break the feature.</li>
+</ul>
+<p>The response mode (strict, balanced or open) is set separately on the AI Configuration page and is added to the chat and draft prompts.</p>
+
+<h3>Every change is kept</h3>
+<p>Saving never overwrites anything. Each save, reset and restore is added to the prompt's <strong>History</strong>, with who did it and when, and the same change is written to the Activity Log. Open History to read any earlier version and <strong>Restore</strong> it; the restore is itself a new entry, so you can always go back again. History cannot be edited or deleted, by anyone.</p>
+<p>If two admins edit the same prompt at the same time, the second save is refused with a message to reload, so nobody's change disappears without them knowing.</p>
+
+<h3>Reset to our default</h3>
+<p><strong>Reset to our default</strong> puts the prompt back on the instructions Aegis ships with. Your version stays in History. A prompt on our default gets our improvements in later releases automatically. A prompt you have edited keeps your text; if we improve our default afterwards, the page shows <em>Our default has changed since this was edited</em>, and <strong>Show our default</strong> lets you compare before deciding.</p>
+
+<h3>Writing good instructions</h3>
+<ul>
+<li>Say what you want, plainly: &ldquo;Ask which device before giving steps.&rdquo;</li>
+<li>Keep the rules that protect people, such as not inventing links or steps that are not in your knowledge base.</li>
+<li>Change one thing at a time and try it in AI Chat; History makes it safe to experiment.</li>
+<li>Shorter is usually better. A prompt can be up to 20,000 characters, but the knowledge base articles the AI is given share the same space.</li>
+</ul>
+
+<h3>Related Articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-ai-setup">AI Assistant Setup</a></li>
+<li><a href="/portal/kb/aegis-ai-search">How Aegis AI Search Works</a></li>
+<li><a href="/portal/kb/aegis-ai-provider-setup">AI Provider Setup Guide</a></li>
+</ul>`,
+    contentPlain: `Editing the AI Prompts. Every AI feature follows written instructions called a prompt. Settings, AI Configuration, AI Prompts lists them: support chat, draft a ticket reply, ticket triage, chat to ticket, write a knowledge base article, editor assistant. An admin can rewrite the instructions. After them Aegis always adds a fixed part that cannot be edited: who is asking and what they may see, and the answer format Aegis reads back. Data is filtered before it reaches the AI, so a prompt cannot open up information a person may not see. Every save, reset and restore is kept in the prompt's History with who and when, and written to the Activity Log; History cannot be edited or deleted; any earlier version can be restored. If two admins edit at once the second save is refused. Reset to our default goes back to the shipped instructions and keeps your version in History; a prompt on our default gets our improvements automatically; an edited prompt shows when our default has changed since. Tips: say what you want plainly, keep the rules that protect people, change one thing at a time, keep it short.`,
   },
   {
     slug: 'aegis-ai-search',

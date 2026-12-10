@@ -1,364 +1,294 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeftIcon,
-  PlusIcon,
-  PencilIcon,
-  TrashIcon,
-  CheckIcon,
+  ArrowUturnLeftIcon,
+  ClockIcon,
   DocumentTextIcon,
-  SparklesIcon,
-  ChatBubbleLeftRightIcon,
-  TicketIcon,
-  BookOpenIcon,
-  WrenchScrewdriverIcon,
+  LockClosedIcon,
+  PencilIcon,
 } from '@heroicons/react/24/outline'
+import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
 
-interface AIPrompt {
+interface PromptVersion {
   id: string
+  instructions: string | null
+  action: 'saved' | 'reset' | 'restored' | 'carried_over'
+  restored_from: string | null
+  created_by_name: string | null
+  created_at: string
+}
+
+interface PromptRow {
+  key: string
   name: string
+  used_by: string
   description: string
-  use_case: string
-  system_prompt: string
-  temperature: number
-  max_tokens: number
-  is_active: boolean
+  fixed: string
+  default_instructions: string
+  instructions: string
+  customised: boolean
+  default_changed: boolean
+  version: PromptVersion | null
 }
 
-const useCaseIcons: Record<string, any> = {
-  general: SparklesIcon,
-  chat: ChatBubbleLeftRightIcon,
-  ticket_triage: TicketIcon,
-  kb_search: BookOpenIcon,
-  troubleshooting: WrenchScrewdriverIcon,
+const MAX_LENGTH = 20000
+
+const ACTION_LABEL: Record<PromptVersion['action'], string> = {
+  saved: 'Saved',
+  reset: 'Reset to our default',
+  restored: 'Restored an earlier version',
+  carried_over: 'Carried over from an earlier setting',
 }
 
-const defaultPrompts: AIPrompt[] = [
-  {
-    id: '1',
-    name: 'IT Support Assistant',
-    description: 'General IT support and troubleshooting',
-    use_case: 'chat',
-    system_prompt: `You are a helpful IT support assistant for Aegis ITSM. You help users with:
-- Troubleshooting technical issues
-- Answering questions about IT policies and procedures
-- Guiding users through common tasks
-- Providing information from the knowledge base
-
-Be concise, friendly, and professional. If you don't know something, say so and suggest they contact IT support directly.`,
-    temperature: 0.7,
-    max_tokens: 2000,
-    is_active: true,
-  },
-  {
-    id: '2',
-    name: 'Ticket Triage',
-    description: 'Categorize and prioritize incoming tickets',
-    use_case: 'ticket_triage',
-    system_prompt: `You are an IT ticket triage assistant. Analyze the ticket description and provide:
-1. Suggested category (Hardware, Software, Network, Access, Other)
-2. Suggested priority (Low, Medium, High, Urgent)
-3. Brief summary (1-2 sentences)
-4. Suggested initial response
-
-Format your response as JSON with keys: category, priority, summary, suggested_response`,
-    temperature: 0.3,
-    max_tokens: 500,
-    is_active: true,
-  },
-  {
-    id: '3',
-    name: 'KB Article Generator',
-    description: 'Generate knowledge base articles from notes',
-    use_case: 'kb_search',
-    system_prompt: `You are a technical writer creating knowledge base articles. Given rough notes or a problem/solution description, create a well-structured KB article with:
-1. Clear title
-2. Problem description
-3. Step-by-step solution
-4. Additional notes or warnings
-5. Related topics
-
-Use clear, simple language suitable for non-technical users.`,
-    temperature: 0.5,
-    max_tokens: 2000,
-    is_active: true,
-  },
-]
+function when(iso: string) {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
 
 export default function AIPromptsPage() {
-  const [prompts, setPrompts] = useState<AIPrompt[]>([])
+  const [prompts, setPrompts] = useState<PromptRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [editingPrompt, setEditingPrompt] = useState<AIPrompt | null>(null)
-  const [showAddForm, setShowAddForm] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  useEffect(() => {
-    // TODO: Fetch from API
-    setTimeout(() => {
-      setPrompts(defaultPrompts)
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/settings/ai/prompts')
+      const json = await res.json()
+      if (!res.ok || !json.success) throw new Error(json.error || 'Could not load the prompts')
+      setPrompts(json.data)
+      setLoadError(null)
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Could not load the prompts')
+    } finally {
       setLoading(false)
-    }, 500)
+    }
   }, [])
 
-  const handleSavePrompt = (prompt: AIPrompt) => {
-    if (editingPrompt) {
-      setPrompts(prompts.map(p => p.id === prompt.id ? prompt : p))
-    } else {
-      setPrompts([...prompts, { ...prompt, id: String(prompts.length + 1) }])
-    }
-    setEditingPrompt(null)
-    setShowAddForm(false)
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-2 border-brand-500 border-t-transparent"></div>
-      </div>
-    )
-  }
+  useEffect(() => { load() }, [load])
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-sm text-slate-400 mb-2">
-            <Link href="/portal/settings/ai" className="hover:text-brand-400 flex items-center gap-1">
-              <ArrowLeftIcon className="h-4 w-4" />
-              AI Configuration
-            </Link>
-            <span>/</span>
-            <span className="text-slate-200">Prompts & Presets</span>
-          </div>
-          <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-3">
-            <DocumentTextIcon className="h-7 w-7 text-purple-400" />
-            AI Prompts & Presets
-          </h1>
-          <p className="text-slate-400 mt-1">
-            Configure system prompts for different AI use cases.
-          </p>
+      <div>
+        <div className="flex items-center gap-2 text-sm text-slate-400 mb-2">
+          <Link href="/portal/settings/ai" className="hover:text-brand-400 flex items-center gap-1">
+            <ArrowLeftIcon className="h-4 w-4" />
+            AI Configuration
+          </Link>
+          <span>/</span>
+          <span className="text-slate-200">Prompts</span>
         </div>
-        <button
-          onClick={() => setShowAddForm(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 transition-colors"
-        >
-          <PlusIcon className="h-4 w-4" />
-          New Prompt
-        </button>
+        <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-3">
+          <DocumentTextIcon className="h-7 w-7 text-purple-400" />
+          AI Prompts
+        </h1>
+        <p className="text-slate-400 mt-1 max-w-3xl">
+          The instructions each AI feature follows. Edit them to match how your team works. Every change is kept:
+          open History to see who changed what, and restore any earlier version. Reset goes back to our default,
+          and you get our improvements to it in later releases.
+        </p>
       </div>
 
-      {/* Edit/Add Form */}
-      {(editingPrompt || showAddForm) && (
-        <PromptEditor
-          prompt={editingPrompt || undefined}
-          onSave={handleSavePrompt}
-          onCancel={() => {
-            setEditingPrompt(null)
-            setShowAddForm(false)
-          }}
-        />
+      {loading && <p className="text-slate-400">Loading…</p>}
+      {loadError && (
+        <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
+          {loadError}
+        </div>
       )}
 
-      {/* Prompts List */}
       <div className="grid gap-4">
-        {prompts.map((prompt) => {
-          const Icon = useCaseIcons[prompt.use_case] || SparklesIcon
-          return (
-            <div
-              key={prompt.id}
-              className={`bg-slate-800 rounded-lg border ${
-                prompt.is_active ? 'border-slate-700' : 'border-slate-800 opacity-60'
-              }`}
-            >
-              <div className="p-4 flex items-start justify-between">
-                <div className="flex items-start gap-4">
-                  <div className="p-2 bg-purple-500/20 rounded-lg">
-                    <Icon className="h-6 w-6 text-purple-400" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold text-slate-100">{prompt.name}</h3>
-                      {prompt.is_active && (
-                        <span className="px-1.5 py-0.5 text-xs bg-brand-500/20 text-brand-400 rounded">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-slate-400 mt-1">{prompt.description}</p>
-                    <div className="flex items-center gap-4 mt-2 text-xs text-slate-500">
-                      <span>Use case: <span className="text-slate-400 capitalize">{prompt.use_case.replace('_', ' ')}</span></span>
-                      <span>Temperature: <span className="text-slate-400">{prompt.temperature}</span></span>
-                      <span>Max tokens: <span className="text-slate-400">{prompt.max_tokens}</span></span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setEditingPrompt(prompt)}
-                    className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-700 rounded-lg transition-colors"
-                  >
-                    <PencilIcon className="h-4 w-4" />
-                  </button>
-                  <button className="p-2 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors">
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-              <div className="px-4 pb-4">
-                <details className="group">
-                  <summary className="text-sm text-slate-500 cursor-pointer hover:text-slate-400">
-                    View system prompt
-                  </summary>
-                  <pre className="mt-2 p-3 bg-slate-900 rounded-lg text-xs text-slate-400 whitespace-pre-wrap overflow-x-auto">
-                    {prompt.system_prompt}
-                  </pre>
-                </details>
-              </div>
-            </div>
-          )
-        })}
+        {prompts.map((p) => (
+          <PromptCard key={p.key} prompt={p} onChanged={load} />
+        ))}
       </div>
     </div>
   )
 }
 
-function PromptEditor({
-  prompt,
-  onSave,
-  onCancel,
-}: {
-  prompt?: AIPrompt
-  onSave: (prompt: AIPrompt) => void
-  onCancel: () => void
-}) {
-  const [form, setForm] = useState<AIPrompt>(
-    prompt || {
-      id: '',
-      name: '',
-      description: '',
-      use_case: 'general',
-      system_prompt: '',
-      temperature: 0.7,
-      max_tokens: 2000,
-      is_active: true,
+function PromptCard({ prompt, onChanged }: { prompt: PromptRow; onChanged: () => Promise<void> }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(prompt.instructions)
+  const [showDefault, setShowDefault] = useState(false)
+  const [history, setHistory] = useState<PromptVersion[] | null>(null)
+  const [showHistory, setShowHistory] = useState(false)
+  const [openVersion, setOpenVersion] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => { if (!editing) setDraft(prompt.instructions) }, [prompt.instructions, editing])
+
+  const loadHistory = useCallback(async () => {
+    const res = await fetch(`/api/settings/ai/prompts/${prompt.key}`)
+    const json = await res.json()
+    if (res.ok && json.success) setHistory(json.data)
+    else setError(json.error || 'Could not load the history')
+  }, [prompt.key])
+
+  async function change(body: Record<string, unknown>, done: string) {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const res = await fetch(`/api/settings/ai/prompts/${prompt.key}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, base_version_id: prompt.version?.id ?? null }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.success) {
+        setError(json.error || 'The change was not saved.')
+        return
+      }
+      setEditing(false)
+      setNotice(done)
+      await onChanged()
+      if (showHistory) await loadHistory()
+    } catch {
+      setError('The change was not saved. Check your connection and try again.')
+    } finally {
+      setBusy(false)
     }
-  )
+  }
+
+  async function toggleHistory() {
+    if (!showHistory && !history) await loadHistory()
+    setShowHistory(!showHistory)
+  }
+
+  const unchanged = draft.trim() === prompt.instructions.trim()
+  const tooLong = draft.length > MAX_LENGTH
 
   return (
-    <div className="bg-slate-800 rounded-lg border border-brand-500/50 p-6">
-      <h3 className="text-lg font-semibold text-slate-100 mb-4">
-        {prompt ? 'Edit Prompt' : 'Create New Prompt'}
-      </h3>
-
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">Name</label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
-              placeholder="e.g., IT Support Assistant"
-            />
+    <section className="bg-slate-800 rounded-lg border border-slate-700" aria-labelledby={`prompt-${prompt.key}`}>
+      <div className="p-4 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id={`prompt-${prompt.key}`} className="font-semibold text-slate-100">{prompt.name}</h2>
+            {prompt.customised ? <Badge tone="purple">Edited</Badge> : <Badge tone="slate">Our default</Badge>}
+            {prompt.default_changed && <Badge tone="amber">Our default has changed since this was edited</Badge>}
           </div>
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">Use Case</label>
-            <select
-              value={form.use_case}
-              onChange={(e) => setForm({ ...form, use_case: e.target.value })}
-              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            >
-              <option value="general">General</option>
-              <option value="chat">Chat Support</option>
-              <option value="ticket_triage">Ticket Triage</option>
-              <option value="kb_search">Knowledge Base</option>
-              <option value="troubleshooting">Troubleshooting</option>
-            </select>
-          </div>
+          <p className="text-sm text-slate-400 mt-1">{prompt.description}</p>
+          <p className="text-xs text-slate-500 mt-1">Used by: {prompt.used_by}</p>
+          {prompt.version && (
+            <p className="text-xs text-slate-500 mt-1">
+              Last change: {ACTION_LABEL[prompt.version.action].toLowerCase()}
+              {prompt.version.created_by_name ? ` by ${prompt.version.created_by_name}` : ''}, {when(prompt.version.created_at)}
+            </p>
+          )}
         </div>
-
-        <div>
-          <label className="block text-sm text-slate-400 mb-1">Description</label>
-          <input
-            type="text"
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            placeholder="Brief description of what this prompt does"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          {!editing && (
+            <Button variant="secondary" size="sm" leftIcon={<PencilIcon className="h-4 w-4" />}
+              onClick={() => { setEditing(true); setNotice(null) }}>
+              Edit
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" leftIcon={<ClockIcon className="h-4 w-4" />}
+            aria-expanded={showHistory} onClick={toggleHistory}>
+            History
+          </Button>
+          {prompt.customised && !editing && (
+            <Button variant="ghost" size="sm" leftIcon={<ArrowUturnLeftIcon className="h-4 w-4" />} disabled={busy}
+              onClick={() => change({ action: 'reset' }, 'Back on our default. Your version is still in History.')}>
+              Reset to our default
+            </Button>
+          )}
         </div>
+      </div>
 
-        <div>
-          <label className="block text-sm text-slate-400 mb-1">System Prompt</label>
+      {notice && <p role="status" className="px-4 pb-3 text-sm text-emerald-300">{notice}</p>}
+      {error && <p role="alert" className="px-4 pb-3 text-sm text-red-300">{error}</p>}
+
+      {editing && (
+        <div className="border-t border-slate-700 p-4 space-y-3">
+          <label htmlFor={`text-${prompt.key}`} className="block text-sm font-medium text-slate-300">Instructions</label>
           <textarea
-            value={form.system_prompt}
-            onChange={(e) => setForm({ ...form, system_prompt: e.target.value })}
-            rows={8}
-            className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 font-mono text-sm"
-            placeholder="Enter the system prompt that will be sent to the AI..."
+            id={`text-${prompt.key}`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={14}
+            className="w-full rounded-lg border border-slate-600 bg-slate-900 p-3 font-mono text-sm text-slate-200 focus:border-brand-500 focus:outline-none"
           />
+          <p className={`text-xs ${tooLong ? 'text-red-300' : 'text-slate-500'}`}>
+            {draft.length.toLocaleString()} of {MAX_LENGTH.toLocaleString()} characters
+          </p>
+          <div className="rounded-lg border border-slate-700 bg-slate-900/60 p-3">
+            <p className="flex items-center gap-2 text-sm font-medium text-slate-300">
+              <LockClosedIcon className="h-4 w-4" /> Always added by Aegis (cannot be edited)
+            </p>
+            <p className="text-sm text-slate-400 mt-1">{prompt.fixed}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" isLoading={busy} disabled={busy || unchanged || tooLong || !draft.trim()}
+              onClick={() => change({ action: 'save', instructions: draft }, 'Saved. The AI uses this from now on.')}>
+              Save
+            </Button>
+            <Button variant="secondary" size="sm" disabled={busy}
+              onClick={() => { setEditing(false); setDraft(prompt.instructions); setError(null) }}>
+              Cancel
+            </Button>
+            <Button variant="ghost" size="sm" aria-expanded={showDefault} onClick={() => setShowDefault(!showDefault)}>
+              {showDefault ? 'Hide our default' : 'Show our default'}
+            </Button>
+            {showDefault && (
+              <Button variant="ghost" size="sm" onClick={() => setDraft(prompt.default_instructions)}>
+                Copy our default into the editor
+              </Button>
+            )}
+          </div>
+          {showDefault && (
+            <pre className="whitespace-pre-wrap rounded-lg border border-slate-700 bg-slate-900/60 p-3 text-xs text-slate-400">
+              {prompt.default_instructions}
+            </pre>
+          )}
         </div>
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">Temperature</label>
-            <input
-              type="number"
-              min="0"
-              max="2"
-              step="0.1"
-              value={form.temperature}
-              onChange={(e) => setForm({ ...form, temperature: parseFloat(e.target.value) })}
-              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            />
-            <p className="text-xs text-slate-500 mt-1">0 = deterministic, 2 = creative</p>
-          </div>
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">Max Tokens</label>
-            <input
-              type="number"
-              min="100"
-              max="8000"
-              step="100"
-              value={form.max_tokens}
-              onChange={(e) => setForm({ ...form, max_tokens: parseInt(e.target.value) })}
-              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            />
-            <p className="text-xs text-slate-500 mt-1">Maximum response length</p>
-          </div>
-          <div className="flex items-end">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.is_active}
-                onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
-                className="w-4 h-4 rounded border-slate-600 bg-slate-900 text-brand-500 focus:ring-brand-500"
-              />
-              <span className="text-sm text-slate-300">Active</span>
-            </label>
-          </div>
+      {showHistory && (
+        <div className="border-t border-slate-700 p-4">
+          <h3 className="text-sm font-medium text-slate-300 mb-2">History</h3>
+          {history === null ? (
+            <p className="text-sm text-slate-400">Loading…</p>
+          ) : history.length === 0 ? (
+            <p className="text-sm text-slate-400">No changes yet. This prompt has always used our default.</p>
+          ) : (
+            <ol className="space-y-2">
+              {history.map((v, i) => (
+                <li key={v.id} className="rounded-lg border border-slate-700 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm text-slate-300">
+                      {ACTION_LABEL[v.action]}
+                      {v.created_by_name ? ` by ${v.created_by_name}` : ''}
+                      <span className="text-slate-500">, {when(v.created_at)}</span>
+                      {i === 0 && <span className="ml-2"><Badge tone="emerald">In use</Badge></span>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button variant="ghost" size="sm" aria-expanded={openVersion === v.id}
+                        onClick={() => setOpenVersion(openVersion === v.id ? null : v.id)}>
+                        {openVersion === v.id ? 'Hide text' : 'View text'}
+                      </Button>
+                      {i > 0 && (
+                        <Button variant="secondary" size="sm" disabled={busy}
+                          onClick={() => change({ action: 'restore', version_id: v.id }, 'Restored. The AI uses this version from now on.')}>
+                          Restore
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {openVersion === v.id && (
+                    <pre className="mt-2 whitespace-pre-wrap text-xs text-slate-400">
+                      {v.instructions ?? `(our default)\n\n${prompt.default_instructions}`}
+                    </pre>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
-      </div>
-
-      <div className="flex items-center justify-end gap-2 mt-6">
-        <button
-          onClick={onCancel}
-          className="px-4 py-2 text-slate-400 hover:text-slate-200 transition-colors"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={() => onSave(form)}
-          disabled={!form.name || !form.system_prompt}
-          className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-        >
-          <CheckIcon className="h-4 w-4" />
-          {prompt ? 'Save Changes' : 'Create Prompt'}
-        </button>
-      </div>
-    </div>
+      )}
+    </section>
   )
 }

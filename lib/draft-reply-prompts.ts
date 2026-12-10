@@ -6,6 +6,7 @@
  */
 
 import { getStrictnessPrompt } from './support-prompt'
+import { DRAFT_REPLY_FORMAT, withFixed } from './ai-prompts'
 
 export type DraftIntent =
   | 'suggest_resolution'
@@ -39,17 +40,6 @@ export interface TicketDraftContext {
   isActionable: boolean
   replies: { role: string; content: string; createdAt: string }[]
 }
-
-const BASE_PROMPT = `You are a professional IT support technician drafting a reply to a support ticket. Write in a warm but professional tone. Be concise and actionable.
-
-Rules:
-- Output valid HTML suitable for a rich text editor (use <p>, <ol>, <li>, <strong>, <em> tags)
-- Do NOT include a subject line or greeting with the ticket number — just the reply body
-- Start with a brief, natural greeting using the requester's first name if available
-- Be specific to the ticket context — never use generic filler
-- If citing a KB article, reference it by title
-- Do NOT fabricate URLs, steps, or article titles not provided in your context
-- Keep replies under 300 words unless resolution steps require more detail`
 
 const INTENT_PROMPTS: Record<DraftIntent, string> = {
   suggest_resolution: `Draft a reply suggesting resolution steps for this ticket.
@@ -117,6 +107,8 @@ export function getDraftReplyPrompt(
   context: TicketDraftContext,
   responseMode: 'strict' | 'balanced' | 'open',
   kbContextBlock: string,
+  /** The organization's instructions (lib/ai-prompts-store.ts getPromptInstructions('draft_reply')). */
+  instructions: string,
 ): string {
   // Draft replies are written by staff (technicians/admins), so the fallback
   // guidance should be staff-appropriate (don't suggest "submit a support
@@ -152,7 +144,7 @@ export function getDraftReplyPrompt(
 ${context.description?.slice(0, 1000) || '(no description)'}`
 
   return [
-    BASE_PROMPT,
+    withFixed(instructions, DRAFT_REPLY_FORMAT),
     strictnessPrompt,
     INTENT_PROMPTS[intent],
     kbContextBlock,
