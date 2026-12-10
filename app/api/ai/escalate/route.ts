@@ -6,6 +6,7 @@ import { ESCALATION_SUMMARY_PROMPT } from '@/lib/support-prompt'
 import { validateApiRequest } from '@/lib/api-auth'
 import { checkRateLimit, recordApiKeyUsage } from '@/lib/api-keys'
 import { z } from 'zod'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 // Zod schema for parsing AI-generated escalation summary
 const EscalationSummarySchema = z.object({
@@ -423,7 +424,7 @@ async function generateEscalationSummary(
         break
       }
       case 'google': {
-        const key = provider.api_key_encrypted || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
+        const key = openApiKey(provider.api_key_encrypted) || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
         if (!key) {
           return fallbackSummary(transcript)
         }
@@ -447,7 +448,7 @@ async function generateEscalationSummary(
         const res = await fetch(`${provider.api_url}/chat/completions`, {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${provider.api_key_encrypted || ''}`,
+            'Authorization': `Bearer ${openApiKey(provider.api_key_encrypted) || ''}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({

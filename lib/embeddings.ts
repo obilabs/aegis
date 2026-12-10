@@ -6,6 +6,7 @@
  */
 
 import { queryOne } from './db'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 interface EmbeddingProvider {
   id: string
@@ -138,7 +139,7 @@ async function callOpenAIEmbedding(
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${provider.api_key_encrypted || ''}`,
+      'Authorization': `Bearer ${openApiKey(provider.api_key_encrypted) || ''}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -165,7 +166,7 @@ async function callGoogleEmbedding(
   provider: EmbeddingProvider,
   text: string
 ): Promise<number[] | null> {
-  const apiKey = provider.api_key_encrypted || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
+  const apiKey = openApiKey(provider.api_key_encrypted) || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
   if (!apiKey) return null
 
   const model = provider.embedding_model || 'text-embedding-004'

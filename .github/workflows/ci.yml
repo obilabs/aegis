@@ -152,3 +152,9 @@ jobs:
         # a human can reach today. Same proof: a trigger that raises on the
         # real audit INSERT, then check the contacts are still there.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/contact-purge-audit.integration.test.sql
+
+      - name: Ticket status state has one source
+        # base_status is a status's state; a trigger keeps the older
+        # mapped_state / is_closed copies in step (migration 104). Before it,
+        # every built-in status read as open in the ticket summary report.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/ticket-status-state.integration.test.sql

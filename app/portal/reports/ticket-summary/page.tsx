@@ -6,14 +6,14 @@ import Link from 'next/link'
 interface Totals {
   total: number
   open: number
-  in_progress: number
+  pending: number
   closed: number
   avg_resolution_hours: number | null
 }
 
 interface BreakdownRow {
   status?: string
-  mapped_state?: string
+  base_status?: string
   color?: string
   priority?: string
   type?: string
@@ -111,8 +111,8 @@ export default function TicketSummaryPage() {
               <p className="text-3xl font-bold text-blue-400 mt-1">{data.totals.open}</p>
             </div>
             <div className="bg-slate-800 rounded-lg border border-slate-700 p-5">
-              <p className="text-sm text-slate-400">In Progress</p>
-              <p className="text-3xl font-bold text-amber-400 mt-1">{data.totals.in_progress}</p>
+              <p className="text-sm text-slate-400">Pending</p>
+              <p className="text-3xl font-bold text-amber-400 mt-1">{data.totals.pending}</p>
             </div>
             <div className="bg-slate-800 rounded-lg border border-slate-700 p-5">
               <p className="text-sm text-slate-400">Closed</p>

@@ -13,6 +13,7 @@
 
 import { getQueue } from '@/lib/queue'
 import { pool, query, queryOne } from '@/lib/db'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 const QUEUE_NAME = 'kb.gap.aggregate'
 const SESSION_CLEANUP_QUEUE = 'ai.session.cleanup'
@@ -317,7 +318,7 @@ async function getAIProvider(orgId: string): Promise<AIProviderInfo | null> {
 
   return {
     api_url: provider.api_url,
-    api_key_encrypted: provider.api_key_encrypted,
+    api_key_encrypted: openApiKey(provider.api_key_encrypted),
     provider_type: provider.provider_type,
     model_name: model?.model_name || (provider.is_local ? 'llama3.2' : 'gpt-3.5-turbo'),
     is_local: provider.is_local,
@@ -352,7 +353,7 @@ async function getTopicLabel(question: string, provider: AIProviderInfo): Promis
       }
 
       case 'google': {
-        const key = provider.api_key_encrypted || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
+        const key = openApiKey(provider.api_key_encrypted) || process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
         if (!key) throw new Error('No Gemini API key')
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`,
@@ -376,7 +377,7 @@ async function getTopicLabel(question: string, provider: AIProviderInfo): Promis
         const res = await fetch(`${provider.api_url}/chat/completions`, {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${provider.api_key_encrypted || ''}`,
+            'Authorization': `Bearer ${openApiKey(provider.api_key_encrypted) || ''}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { logAudit, getClientIp } from '@/lib/audit'
 import { scoreAssessment, ParsedAssessment } from '@/lib/assessment-parser'
 
 /**
@@ -30,11 +31,13 @@ export async function POST(
     // Find the article
     const article = await queryOne<{
       id: string
+      title: string
       article_type: string
+      assessment_hash: string | null
       assessment: ParsedAssessment | null
       passing_score: number
     }>(
-      `SELECT id, article_type, assessment, passing_score
+      `SELECT id, title, article_type, assessment, assessment_hash, passing_score
        FROM kb_articles
        WHERE organization_id = $1 AND slug = $2 AND status = 'published' AND is_deleted = false`,
       [orgId, slug]
@@ -72,8 +75,8 @@ export async function POST(
     await pool.query(
       `INSERT INTO training_completions
         (organization_id, user_id, article_id, attempt_number, answers, total_questions,
-         correct_answers, score, passed, passing_score, time_spent_seconds)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+         correct_answers, score, passed, passing_score, time_spent_seconds, assessment_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         orgId,
         userId,
@@ -86,8 +89,18 @@ export async function POST(
         result.passed,
         assessment.passing_score,
         time_spent_seconds || 0,
+        // Which version of the quiz this attempt answered. Reports count only
+        // attempts on the current version, so without it no attempt ever counts.
+        article.assessment_hash,
       ]
     )
+
+    logAudit({
+      orgId, userId, action: 'training_completed', actionCategory: 'create',
+      entityType: 'kb_articles', entityId: article.id, entityName: article.title,
+      newValues: { attempt: attemptNumber, score: result.score, passed: result.passed, correct: result.correct, total: result.total },
+      actorIp: getClientIp(request.headers),
+    })
 
     return NextResponse.json({
       score: result.score,

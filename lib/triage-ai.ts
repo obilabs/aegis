@@ -12,6 +12,7 @@
 import { query, queryOne } from './db'
 import type { ActionState, ReplyInfo, TriageResult } from './triage'
 import { ACTION_STATES, classifyActionStateHeuristic } from './triage'
+import { openApiKey } from '@/lib/ai-provider-keys'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -68,7 +69,7 @@ async function getActiveProvider(organizationId: string): Promise<AIProvider | n
     id: row.id,
     providerType: row.provider_type,
     apiUrl: row.api_url,
-    apiKey: row.api_key_encrypted,
+    apiKey: openApiKey(row.api_key_encrypted),
     isLocal: row.is_local,
   }
 }

@@ -20,12 +20,12 @@ export async function GET(request: NextRequest) {
   try {
     // By status
     const byStatus = await query(
-      `SELECT ts.name AS status, ts.mapped_state, ts.color, COUNT(*)::int AS count
+      `SELECT ts.name AS status, ts.base_status::text AS base_status, ts.color, COUNT(*)::int AS count
        FROM tickets t
        JOIN ticket_statuses ts ON t.status_id = ts.id
        WHERE t.organization_id = $1
          AND t.created_at >= $2 AND t.created_at <= ($3::date + interval '1 day')
-       GROUP BY ts.name, ts.mapped_state, ts.color
+       GROUP BY ts.name, ts.base_status, ts.color
        ORDER BY count DESC`,
       [orgId, from, to]
     )
@@ -57,9 +57,9 @@ export async function GET(request: NextRequest) {
     const totals = await query(
       `SELECT
         COUNT(*)::int AS total,
-        COUNT(*) FILTER (WHERE ts.mapped_state = 'open')::int AS open,
-        COUNT(*) FILTER (WHERE ts.mapped_state = 'in_progress')::int AS in_progress,
-        COUNT(*) FILTER (WHERE ts.mapped_state = 'closed')::int AS closed,
+        COUNT(*) FILTER (WHERE ts.base_status = 'open')::int AS open,
+        COUNT(*) FILTER (WHERE ts.base_status = 'pending')::int AS pending,
+        COUNT(*) FILTER (WHERE ts.base_status = 'closed')::int AS closed,
         ROUND(AVG(EXTRACT(EPOCH FROM (t.resolved_at - t.created_at)) / 3600)::numeric, 1) AS avg_resolution_hours
        FROM tickets t
        JOIN ticket_statuses ts ON t.status_id = ts.id
@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       report: {
         period: { from, to },
-        totals: totals[0] || { total: 0, open: 0, in_progress: 0, closed: 0, avg_resolution_hours: null },
+        totals: totals[0] || { total: 0, open: 0, pending: 0, closed: 0, avg_resolution_hours: null },
         byStatus,
         byPriority,
         byType,
