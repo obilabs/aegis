@@ -1,5 +1,6 @@
 import { requireUser } from '@/lib/access'
 import { getClientIp } from '@/lib/audit'
+import { notifySeatGiven } from '@/lib/request-decisions'
 import { isIt } from '@/lib/request-routing'
 import { giveSeat, seatsLabel } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
@@ -38,6 +39,7 @@ export async function POST(
         { status: result.status },
       )
     }
+    await notifySeatGiven(ctx.orgId, id, result.license.name, result.serviceName)
     return NextResponse.json({
       success: true,
       license_id: result.license.id,

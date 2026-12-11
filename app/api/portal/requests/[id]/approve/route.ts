@@ -4,10 +4,11 @@ import { decideRequest } from '@/lib/request-decisions'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
- * Approve a service request. Decided by the request's owner, by IT when the
- * application says so or there is no owner, or by an administrator in the
- * owner's place with a reason (audited as an override). See
- * lib/request-routing.ts.
+ * Approve the waiting step of a service request: by its approver, their
+ * stand-in, IT for an IT step, or IT in the approver's place with a reason
+ * (audited). When it was the last step the request is approved and the
+ * fulfilment ticket is created; otherwise the next step starts. See
+ * lib/request-routing.ts and lib/request-decisions.ts.
  */
 export async function POST(
   request: NextRequest,
@@ -28,15 +29,18 @@ export async function POST(
     })
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
-    // The fulfilment ticket; its assignee follows the same rules.
-    try {
-      const { createFulfillmentTicket } = await import('@/lib/fulfillment')
-      await createFulfillmentTicket(id, ctx.orgId)
-    } catch (err) {
-      console.error('Error creating fulfillment ticket:', err)
+    // The fulfilment ticket, once every step has approved; its assignee
+    // follows the service's request handling.
+    if (result.outcome === 'approved') {
+      try {
+        const { createFulfillmentTicket } = await import('@/lib/fulfillment')
+        await createFulfillmentTicket(id, ctx.orgId)
+      } catch (err) {
+        console.error('Error creating fulfillment ticket:', err)
+      }
     }
 
-    return NextResponse.json({ success: true, decided_as: result.decidedAs })
+    return NextResponse.json({ success: true, decided_as: result.decidedAs, outcome: result.outcome })
   } catch (error) {
     console.error('Error approving request:', error)
     return NextResponse.json({ error: 'Failed to approve request' }, { status: 500 })

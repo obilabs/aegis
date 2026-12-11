@@ -1,84 +1,63 @@
 import { requireUser } from '@/lib/access'
-import { pool } from '@/lib/db'
-import {
-  REQUEST_HANDLING_LABELS,
-  ROUTING_COLUMNS,
-  ROUTING_JOIN,
-  approverOf,
-  decide,
-  routingFromRow,
-} from '@/lib/request-routing'
+import { approvalView, waitingRequests } from '@/lib/request-decisions'
+import { STEP_KIND_LABELS, decideStep, routeReasonText, type StepKind } from '@/lib/request-routing'
 import { alreadyHoldsMessage, formDisplayValues, seatsHeldOnService } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
- * GET the pending service requests the current user decides.
+ * GET the service requests whose waiting step the current user decides.
  *
- * Each request is decided by its owner (the catalog item's or the
- * application's), or by IT (administrators and roles with triage) when the
- * application says so or there is no owner; see lib/request-routing.ts. Any
- * signed-in user may call this: an owner need not be staff, and the list
- * holds only requests they decide.
+ * Each step's approver was recorded when the step started (the manager, the
+ * owner, or IT; lib/request-routing.ts). Any signed-in user may call this: an
+ * approver need not be staff, and the list holds only steps they decide.
  *
- *   approvals  requests the user is the approver for
- *   waiting    (administrators only) requests waiting on an owner, which an
- *              administrator may decide in the owner's place with a reason
+ *   approvals  steps the user decides: as the approver, as the approver's
+ *              stand-in (Settings > Delegation), or as IT for an IT step
+ *   waiting    (IT only) steps waiting on someone else, which IT may decide
+ *              in their place with a reason; each carries the warning to show
+ *              (who, which step it skips, what follows, the cost)
  *
- * ?count_only=true returns { count } of `approvals` (dashboard widget).
+ * Nobody sees their own request here. ?count_only=true returns { count } of
+ * `approvals` (dashboard widget).
  */
 export async function GET(request: NextRequest) {
   const ctx = await requireUser(request)
   if (ctx instanceof NextResponse) return ctx
   try {
     const countOnly = new URL(request.url).searchParams.get('count_only') === 'true'
-
-    const result = await pool.query(`
-      SELECT
-        sr.id, sr.request_number, sr.status, sr.priority,
-        sr.form_responses, sr.justification, sr.submitted_at,
-        sr.total_cost,
-        ci.name as item_name, ci.slug as item_slug, ci.icon as item_icon,
-        ci.requires_approval, ci.request_form, sr.requester_id,
-        CONCAT(req.first_name, ' ', req.last_name) as requester_name,
-        req.email as requester_email,
-        COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) as requester_department,
-        req.title as requester_title,
-        ${ROUTING_COLUMNS}
-      FROM service_requests sr
-      JOIN catalog_items ci ON sr.catalog_item_id = ci.id
-      LEFT JOIN contacts req ON sr.requester_id = req.id
-      ${ROUTING_JOIN}
-      WHERE sr.organization_id = $1
-        AND sr.status = 'pending_approval'
-      ORDER BY sr.submitted_at ASC
-    `, [ctx.orgId])
+    const rows = await waitingRequests(ctx)
 
     const approvals: Record<string, unknown>[] = []
     const waiting: Record<string, unknown>[] = []
-    for (const row of result.rows) {
-      const routing = routingFromRow(row)
-      const d = decide(routing, ctx)
+    for (const row of rows) {
+      const kind: StepKind = row.approver_kind ?? 'it'
+      const d = decideStep(
+        { kind, approverUserId: row.approver_id, approverName: row.approver_name },
+        { userId: ctx.userId, perms: ctx.perms, standsIn: row.stands_in === true },
+        row.requester_user_id,
+      )
       if (!d.allowed) continue
-      const approver = approverOf(routing)
+      if (countOnly) {
+        if (d.as !== 'it_override') approvals.push(row)
+        continue
+      }
       const out: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(row)) if (!k.startsWith('rr_')) out[k] = v
       Object.assign(out, {
         decided_as: d.as,
-        approver_kind: approver.kind,
-        approver_name: approver.kind === 'owner' ? approver.name : null,
-        application_name: routing.applicationName,
-        service_name: routing.serviceName,
-        owner_source: routing.ownerSource,
-        request_handling: routing.handling,
-        request_handling_label: REQUEST_HANDLING_LABELS[routing.handling],
+        step_kind_label: STEP_KIND_LABELS[kind],
+        why: routeReasonText(row.route_reason, row.approver_name),
+        application_name: row.rr_application_name,
+        service_name: row.rr_service_name,
+        override: d.as === 'it_override' ? (await approvalView(ctx, row.id))?.override ?? null : null,
         // The approver sees what the requester already holds on the service
         // (a warning, not a block) and application answers by name.
-        already_holds_message: !countOnly && routing.serviceId
-          ? alreadyHoldsMessage(row.requester_name, await seatsHeldOnService(ctx.orgId, row.requester_id, routing.serviceId))
+        already_holds_message: row.rr_service_id
+          ? alreadyHoldsMessage(row.requester_name, await seatsHeldOnService(ctx.orgId, row.requester_id, row.rr_service_id))
           : null,
-        form_display: countOnly ? {} : await formDisplayValues(ctx.orgId, parseJson(row.request_form), parseJson(row.form_responses)),
+        form_display: await formDisplayValues(ctx.orgId, parseJson(row.request_form), parseJson(row.form_responses)),
       })
-      ;(d.as === 'admin_override' ? waiting : approvals).push(out)
+      ;(d.as === 'it_override' ? waiting : approvals).push(out)
     }
 
     if (countOnly) return NextResponse.json({ count: approvals.length })

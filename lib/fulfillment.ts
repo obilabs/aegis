@@ -7,7 +7,7 @@ import { formDisplayValues } from './services'
  *
  * Creates a ticket of type "Service Request" with details from the request
  * form. It goes to the IT queue (unassigned) unless the service's
- * request handling is owner_handles, when it is assigned to the owner
+ * request handling is owner_fulfils, when it is assigned to the owner
  * (lib/request-routing.ts, migrations 110 and 111).
  */
 export async function createFulfillmentTicket(requestId: string, orgId: string): Promise<string | null> {

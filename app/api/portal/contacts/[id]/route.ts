@@ -19,6 +19,8 @@ const updateContactSchema = z.object({
   location_id: z.string().uuid().optional().nullable(),
   department_id: z.string().uuid().optional().nullable(),
   job_title_id: z.string().uuid().optional().nullable(),
+  /** Their manager (a contact): who approves their requests when a service says so. */
+  reports_to_id: z.string().uuid().optional().nullable(),
   is_primary: z.boolean().optional(),
   is_vip: z.boolean().optional(),
   has_portal_access: z.boolean().optional(),
@@ -47,6 +49,8 @@ export async function GET(
         d.name as department_name,
         jt.name as job_title_name,
         l.name as location_name,
+        COALESCE(NULLIF(btrim(concat_ws(' ', mgr.first_name, mgr.last_name)), ''), mgr.email) as manager_name,
+        COALESCE(mgr.is_deleted, false) as manager_is_former,
         u.id as user_id,
         u.email as user_email,
         r.name as user_role
@@ -55,6 +59,7 @@ export async function GET(
       LEFT JOIN departments d ON c.department_id = d.id
       LEFT JOIN job_titles jt ON c.job_title_id = jt.id
       LEFT JOIN locations l ON c.location_id = l.id
+      LEFT JOIN contacts mgr ON mgr.id = c.reports_to_id AND mgr.organization_id = c.organization_id
       LEFT JOIN users u ON u.contact_id = c.id
       LEFT JOIN roles r ON u.role_id = r.id
       WHERE c.id = $1 AND c.organization_id = $2 AND c.is_deleted = false
@@ -99,6 +104,33 @@ export async function PATCH(
     }
 
     const data = parsed.data
+
+    // A manager is a current contact of the organization, not the person
+    // themselves, and not someone who (directly or not) reports to them.
+    if (data.reports_to_id) {
+      if (data.reports_to_id === id) {
+        return NextResponse.json({ error: 'A person cannot be their own manager' }, { status: 400 })
+      }
+      const chain = await pool.query(
+        `WITH RECURSIVE up AS (
+           SELECT c.id, c.reports_to_id, 1 AS depth FROM contacts c
+            WHERE c.id = $1 AND c.organization_id = $2 AND c.is_deleted = false
+           UNION ALL
+           SELECT c.id, c.reports_to_id, up.depth + 1 FROM contacts c JOIN up ON c.id = up.reports_to_id
+            WHERE c.organization_id = $2 AND up.depth < 50
+         )
+         SELECT (SELECT count(*) FROM up WHERE depth = 1)::int AS found,
+                EXISTS (SELECT 1 FROM up WHERE id = $3) AS loops`,
+        [data.reports_to_id, orgId, id],
+      )
+      if (chain.rows[0].found === 0) {
+        return NextResponse.json({ error: 'Manager not found' }, { status: 400 })
+      }
+      if (chain.rows[0].loops) {
+        return NextResponse.json({ error: 'That person reports to this one, so they cannot be their manager' }, { status: 400 })
+      }
+    }
+
     const updates: string[] = []
     const values: any[] = []
     let paramIndex = 1
@@ -115,6 +147,7 @@ export async function PATCH(
       location_id: data.location_id,
       department_id: data.department_id,
       job_title_id: data.job_title_id,
+      reports_to_id: data.reports_to_id,
       is_primary: data.is_primary,
       is_vip: data.is_vip,
       has_portal_access: data.has_portal_access,

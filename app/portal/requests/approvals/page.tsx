@@ -1,12 +1,12 @@
 'use client'
 
 /**
- * Service requests waiting for the current user's decision. The owner of an
- * application (or catalog item) approves requests for it and IT does the
- * work; IT decides when the application says so or there is no owner
- * (lib/request-routing.ts). Administrators also see the requests waiting on
- * an owner and may decide one in the owner's place, with a reason that goes
- * to the audit log.
+ * Service requests whose waiting approval step the current user decides: as
+ * its approver (the requester's manager or the owner), as the approver's
+ * stand-in (Settings > Delegation), or as IT for an IT step
+ * (lib/request-routing.ts). IT also sees the steps waiting on someone else and
+ * may decide one in their place, after a warning naming who, which step it
+ * skips, what follows and the cost, with a reason that goes to the audit log.
  */
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
@@ -31,16 +31,20 @@ interface PendingApproval {
   requester_email: string | null
   requester_department: string | null
   requester_title: string | null
-  decided_as: 'owner' | 'it' | 'admin_override'
-  approver_kind: 'owner' | 'it'
+  decided_as: 'manager' | 'owner' | 'it' | 'stand_in' | 'it_override'
+  approver_kind: 'manager' | 'owner' | 'it'
   approver_name: string | null
+  step_kind_label: string
+  /** Why this step went to its approver. */
+  why: string
+  /** For IT deciding in an approver's place: what to warn about. */
+  override: { inPlaceOf: string; skips: string[]; then: string; costs: string[] } | null
   application_name: string | null
   /** "<Name> already holds <License> on <Service>." A warning, not a block. */
   already_holds_message: string | null
   /** Answers shown by name (an application field stores the id). */
   form_display: Record<string, string>
   service_name: string | null
-  request_handling_label: string
 }
 
 /** An action being confirmed: reject (always needs a reason) or an override approve. */
@@ -48,7 +52,7 @@ interface Pending {
   id: string
   name: string
   action: 'approve' | 'reject'
-  override: boolean
+  override: PendingApproval['override']
 }
 
 export default function ApprovalsPage() {
@@ -157,9 +161,11 @@ export default function ApprovalsPage() {
                 {approval.item_name}
               </Link>
               <span className="text-xs text-slate-500">REQ-{approval.request_number}</span>
+              {approval.decided_as === 'manager' && <Badge tone="brand">You are their manager</Badge>}
               {approval.decided_as === 'owner' && <Badge tone="brand">You own this</Badge>}
-              {approval.decided_as === 'it' && <Badge tone="blue">IT decides</Badge>}
-              {override && <Badge tone="amber">Waiting for {approval.approver_name || 'the owner'}</Badge>}
+              {approval.decided_as === 'it' && <Badge tone="blue">IT approves</Badge>}
+              {approval.decided_as === 'stand_in' && <Badge tone="purple">Stand-in for {approval.approver_name || 'the approver'}</Badge>}
+              {override && <Badge tone="amber">Waiting for {approval.approver_name || 'the approver'}</Badge>}
             </div>
 
             <div className="flex items-center gap-4 mt-2 text-sm flex-wrap">
@@ -169,7 +175,7 @@ export default function ApprovalsPage() {
               )}
               <span className="text-slate-500">{formatDate(approval.submitted_at)}</span>
               {approval.application_name && (
-                <span className="text-slate-500">{approval.application_name}{approval.service_name && approval.service_name !== approval.application_name ? ` (${approval.service_name})` : ''}: {approval.request_handling_label}</span>
+                <span className="text-slate-500">{approval.application_name}{approval.service_name && approval.service_name !== approval.application_name ? ` (${approval.service_name})` : ''}</span>
               )}
               {approval.total_cost != null && approval.total_cost > 0 && (
                 <span className="text-amber-400">${Number(approval.total_cost).toFixed(2)}</span>
@@ -181,6 +187,8 @@ export default function ApprovalsPage() {
                 {getFormSummary(formData, approval.form_display)}
               </p>
             )}
+
+            <p className="text-xs text-slate-400 mt-2">{approval.step_kind_label}: {approval.why}</p>
 
             {approval.already_holds_message && (
               <p role="status" className="text-sm text-amber-300 mt-2">{approval.already_holds_message}</p>
@@ -199,16 +207,16 @@ export default function ApprovalsPage() {
               isLoading={isActioning}
               disabled={isActioning}
               onClick={() => override
-                ? setPending({ id: approval.id, name: approval.item_name, action: 'approve', override: true })
+                ? setPending({ id: approval.id, name: approval.item_name, action: 'approve', override: approval.override })
                 : send(approval.id, 'approve')}
             >
-              {override ? 'Approve as admin' : 'Approve'}
+              {override ? 'Approve in their place' : 'Approve'}
             </Button>
             <Button
               size="sm"
               variant="secondary"
               disabled={isActioning}
-              onClick={() => setPending({ id: approval.id, name: approval.item_name, action: 'reject', override })}
+              onClick={() => setPending({ id: approval.id, name: approval.item_name, action: 'reject', override: override ? approval.override : null })}
             >
               Reject
             </Button>
@@ -253,10 +261,10 @@ export default function ApprovalsPage() {
       {waiting.length > 0 && (
         <div className="space-y-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-100">Waiting for an owner</h2>
+            <h2 className="text-lg font-semibold text-slate-100">Waiting for someone else</h2>
             <p className="text-sm text-slate-400 mt-1">
-              The owner decides these. As an administrator you can decide one in their place, for example
-              when they are away; you give a reason and it is recorded in the audit log.
+              The requester&apos;s manager or the owner decides these. As IT you can decide one in their place, for
+              example when they are away and have no stand-in; you give a reason and it is recorded in the audit log.
             </p>
           </div>
           {waiting.map(a => card(a, true))}
@@ -270,15 +278,20 @@ export default function ApprovalsPage() {
       >
         <Modal.Header>
           <h2 className="text-lg font-semibold text-slate-100">
-            {pending?.action === 'reject' ? 'Reject request' : 'Approve in the owner\'s place'}
+            {pending?.override
+              ? (pending.action === 'reject' ? 'Reject in their place' : 'Approve in their place')
+              : 'Reject request'}
           </h2>
           <p className="text-sm text-slate-400 mt-1">{pending?.name}</p>
         </Modal.Header>
         <Modal.Body>
           {pending?.override && (
-            <p className="text-sm text-amber-400 mb-3">
-              The owner has not decided this request. Your decision is recorded as an administrator override.
-            </p>
+            <div role="alert" className="text-sm text-amber-300 mb-3 space-y-1 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">
+              <p>You decide in place of <strong>{pending.override.inPlaceOf}</strong>. It is recorded as IT in their place.</p>
+              <p>This skips: {pending.override.skips.join(', ')}.</p>
+              {pending.action === 'approve' && <p>Then: {pending.override.then}</p>}
+              {pending.override.costs.length > 0 && <p>Cost: {pending.override.costs.join('; ')}</p>}
+            </div>
           )}
           <label htmlFor="decision-reason" className="block text-sm font-medium text-slate-300 mb-1">
             Reason <span className="text-red-400">*</span>
@@ -289,7 +302,7 @@ export default function ApprovalsPage() {
             onChange={(e) => setReason(e.target.value)}
             className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-slate-200 focus:outline-none focus:border-brand-500"
             rows={3}
-            placeholder={pending?.action === 'reject' ? 'Why is this request rejected?' : 'Why are you deciding in the owner\'s place?'}
+            placeholder={pending?.override ? 'Why are you deciding in their place?' : 'Why is this request rejected?'}
             autoFocus
           />
           {error && <p className="text-sm text-red-400 mt-2">{error}</p>}

@@ -2,6 +2,8 @@ import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireUser, allows, getTicketAccessFilter } from '@/lib/access'
+import { getClientIp } from '@/lib/audit'
+import { submitRequest } from '@/lib/request-decisions'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -106,12 +108,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const orgId = await getOrgId()
+    const ctx = await requireUser(request)
+    if (ctx instanceof NextResponse) return ctx
+    const { orgId } = ctx
     const body = await request.json()
     const { catalog_item_id, form_responses, justification } = body
 
@@ -121,8 +120,7 @@ export async function POST(request: NextRequest) {
 
     // Verify catalog item exists and is active
     const itemResult = await pool.query(
-      `SELECT id, name, requires_approval, request_form, auto_category, application_id
-       FROM catalog_items
+      `SELECT id FROM catalog_items
        WHERE id = $1 AND organization_id = $2 AND is_active = true`,
       [catalog_item_id, orgId]
     )
@@ -131,53 +129,41 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Catalog item not found' }, { status: 404 })
     }
 
-    const item = itemResult.rows[0]
-
     // The requester is the current user's contact (service_requests.requester_id
     // refers to contacts, migration 110). Every account has one since 110.
     const contactResult = await pool.query(
-      `SELECT contact_id FROM users WHERE organization_id = $1 AND lower(email) = lower($2) LIMIT 1`,
-      [orgId, session.user.email]
+      `SELECT contact_id FROM users WHERE id = $1 AND organization_id = $2`,
+      [ctx.userId, orgId]
     )
     const requesterId = contactResult.rows[0]?.contact_id || null
     if (!requesterId) {
       return NextResponse.json({ error: 'Your account has no contact record; ask an administrator to add one' }, { status: 400 })
     }
 
-    // Determine initial status
-    const status = item.requires_approval ? 'pending_approval' : 'approved'
+    // Who approves is decided here, for the first step, and recorded
+    // (lib/request-decisions.ts). With no approval it is approved at once.
+    const result = await submitRequest({
+      actor: { ...ctx, ip: getClientIp(request.headers) },
+      requesterContactId: requesterId,
+      catalogItemId: catalog_item_id,
+      formResponses: form_responses,
+      justification: typeof justification === 'string' && justification.trim() ? justification : null,
+    })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
-    // Create the service request
-    const reqResult = await pool.query(
-      `INSERT INTO service_requests (
-        organization_id, requester_id, catalog_item_id,
-        form_responses, justification, status, submitted_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, NOW())
-      RETURNING id, request_number`,
-      [orgId, requesterId, catalog_item_id,
-       JSON.stringify(form_responses || {}), justification || null, status]
-    )
-
-    const serviceRequest = reqResult.rows[0]
-
-    // If no approval needed, auto-create fulfillment ticket
-    if (!item.requires_approval) {
+    if (result.status === 'approved') {
       try {
         const { createFulfillmentTicket } = await import('@/lib/fulfillment')
-        await createFulfillmentTicket(serviceRequest.id, orgId)
-        await pool.query(
-          `UPDATE service_requests SET approved_at = NOW(), status = 'approved' WHERE id = $1`,
-          [serviceRequest.id]
-        )
+        await createFulfillmentTicket(result.id, orgId)
       } catch {
         // Fulfillment ticket creation failure shouldn't block request
       }
     }
 
     return NextResponse.json({
-      id: serviceRequest.id,
-      request_number: serviceRequest.request_number,
-      status,
+      id: result.id,
+      request_number: result.requestNumber,
+      status: result.status,
     }, { status: 201 })
   } catch (error) {
     console.error('Error creating request:', error)

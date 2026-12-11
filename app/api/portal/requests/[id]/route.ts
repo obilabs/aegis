@@ -1,8 +1,10 @@
 import { pool } from '@/lib/db'
 import { requireUser, allows } from '@/lib/access'
+import { getClientIp } from '@/lib/audit'
 import {
-  REQUEST_HANDLING_LABELS, ROUTING_COLUMNS, ROUTING_JOIN, approverOf, decide, isIt, routingFromRow,
+  APPROVAL_CHAIN_LABELS, DECIDED_AS_LABELS, REQUEST_HANDLING_LABELS, STEP_KIND_LABELS, isIt, routeReasonText,
 } from '@/lib/request-routing'
+import { approvalView, cancelRequest } from '@/lib/request-decisions'
 import { alreadyHoldsMessage, formDisplayValues, seatOptions, seatsHeldOnService } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -11,8 +13,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // Staff, the person who raised the request, or whoever decides it (an
-    // owner need not be staff); anyone else reads not found.
+    // Staff, the requester, and the people of its approval chain (their
+    // manager, an approver past or waiting, a stand-in, the owner, IT; none of
+    // them need be staff); anyone else reads not found.
     const ctx = await requireUser(request)
     if (ctx instanceof NextResponse) return ctx
 
@@ -20,13 +23,21 @@ export async function GET(
     const isStaff = allows(ctx.perms, { level: 'staff' })
     const { id } = await params
 
+    // Who decides, the steps so far and who may cancel (lib/request-decisions.ts).
+    const view = await approvalView({ ...ctx }, id)
+    if (!view || !(isStaff || view.involved || view.canDecide)) {
+      return NextResponse.json({ error: 'Request not found' }, { status: 404 })
+    }
+    const { routing } = view
+
     const result = await pool.query(`
       SELECT
         sr.id, sr.request_number, sr.status, sr.priority,
         sr.form_responses, sr.justification, sr.quantity,
         sr.submitted_at, sr.approved_at, sr.rejected_at, sr.fulfilled_at,
         sr.rejection_reason, sr.fulfillment_notes, sr.ticket_id,
-        sr.cancelled_at, sr.total_cost, sr.requester_id,
+        sr.cancelled_at, sr.cancel_reason, sr.total_cost, sr.requester_id,
+        NULLIF(btrim(concat_ws(' ', canceller.first_name, canceller.last_name)), '') as cancelled_by_name,
         sr.license_id, sr.seat_given_at, seat_lic.name as seat_license_name,
         NULLIF(btrim(concat_ws(' ', giver.first_name, giver.last_name)), '') as seat_given_by_name,
         ci.name as item_name, ci.slug as item_slug, ci.description as item_description,
@@ -37,39 +48,26 @@ export async function GET(
         req.title as requester_title,
         -- approved_by / rejected_by hold users ids (the approve and reject routes).
         NULLIF(btrim(concat_ws(' ', approver.first_name, approver.last_name)), '') as approved_by_name,
-        NULLIF(btrim(concat_ws(' ', rejector.first_name, rejector.last_name)), '') as rejected_by_name,
-        (SELECT ra.decided_as FROM request_approvals ra
-          WHERE ra.request_id = sr.id ORDER BY ra.decided_at DESC NULLS LAST, ra.created_at DESC LIMIT 1) as decided_as,
-        (SELECT ra.decision_notes FROM request_approvals ra
-          WHERE ra.request_id = sr.id ORDER BY ra.decided_at DESC NULLS LAST, ra.created_at DESC LIMIT 1) as decision_notes,
-        sr.requester_id = (SELECT contact_id FROM users WHERE id = $3) as is_requester,
-        ${ROUTING_COLUMNS}
+        NULLIF(btrim(concat_ws(' ', rejector.first_name, rejector.last_name)), '') as rejected_by_name
       FROM service_requests sr
       JOIN catalog_items ci ON sr.catalog_item_id = ci.id
       LEFT JOIN contacts req ON sr.requester_id = req.id
       LEFT JOIN users approver ON approver.id = sr.approved_by
       LEFT JOIN users rejector ON rejector.id = sr.rejected_by
+      LEFT JOIN users canceller ON canceller.id = sr.cancelled_by
       LEFT JOIN service_licenses seat_lic ON seat_lic.id = sr.license_id
       LEFT JOIN users giver ON giver.id = sr.seat_given_by
-      ${ROUTING_JOIN}
       WHERE sr.id = $1 AND sr.organization_id = $2
-    `, [id, orgId, ctx.userId])
+    `, [id, orgId])
 
     const row = result.rows[0]
-    const routing = row ? routingFromRow(row) : null
-    const decision = routing && row.status === 'pending_approval' ? decide(routing, ctx) : null
-    if (!row || !(isStaff || row.is_requester || decision?.allowed)) {
-      return NextResponse.json({ error: 'Request not found' }, { status: 404 })
-    }
-
-    const approver = approverOf(routing!)
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(row)) if (!k.startsWith('rr_')) out[k] = v
+    if (!row) return NextResponse.json({ error: 'Request not found' }, { status: 404 })
+    const out: Record<string, unknown> = { ...row }
 
     // Seats: what the requester already holds on the service (a warning, not
     // a block; the seat this request gave is not counted against it), and for
     // IT the licenses a seat can be given on.
-    const serviceId = routing!.serviceId
+    const serviceId = routing.serviceId
     const held = serviceId
       ? (await seatsHeldOnService(orgId, row.requester_id, serviceId)).filter(s => s.license_id !== row.license_id)
       : []
@@ -88,16 +86,42 @@ export async function GET(
       can_give_seat: canGiveSeat,
       seat_options: seats.options,
       seat_device_licenses: seats.deviceLicenses,
-      approver_kind: approver.kind,
-      approver_name: approver.kind === 'owner' ? approver.name : null,
-      application_id: routing!.applicationId,
-      application_name: routing!.applicationName,
+      application_id: routing.applicationId,
+      application_name: routing.applicationName,
       service_id: serviceId,
-      service_name: routing!.serviceName,
-      owner_source: routing!.ownerSource,
-      request_handling_label: REQUEST_HANDLING_LABELS[routing!.handling],
-      can_decide: decision?.allowed === true,
-      decide_as: decision?.allowed ? decision.as : null,
+      service_name: routing.serviceName,
+      request_handling_label: REQUEST_HANDLING_LABELS[routing.handling],
+      approval_chain: view.chain,
+      approval_chain_label: APPROVAL_CHAIN_LABELS[view.chain],
+      approval_chain_is_default: routing.chainIsDefault,
+      // The waiting step: its actual approver and why, not the service's setting.
+      waiting_step: view.waiting ? {
+        step_order: view.waiting.step_order,
+        kind: view.waiting.approver_kind,
+        kind_label: STEP_KIND_LABELS[view.waiting.approver_kind ?? 'it'],
+        approver_name: view.waiting.approver_name,
+        why: view.waitingText,
+      } : null,
+      steps: view.steps.map(st => ({
+        step_order: st.step_order,
+        kind: st.approver_kind,
+        kind_label: st.approver_kind ? STEP_KIND_LABELS[st.approver_kind] : 'Approval',
+        approver_name: st.approver_name,
+        why: routeReasonText(st.route_reason, st.approver_name),
+        decision: st.decision,
+        decided_at: st.decided_at,
+        decided_as: st.decided_as,
+        decided_as_label: st.decided_as ? DECIDED_AS_LABELS[st.decided_as] ?? st.decided_as : null,
+        decided_by_name: st.decided_by_name,
+        delegated_from_name: st.delegated_from_name,
+        notes: st.decision_notes,
+        started_at: st.created_at,
+      })),
+      is_requester: view.isRequester,
+      can_decide: view.canDecide,
+      decide_as: view.decideAs,
+      override: view.override,
+      can_cancel: view.canCancel,
     })
   } catch (error) {
     console.error('Error fetching request:', error)
@@ -113,26 +137,18 @@ export async function PATCH(
     const ctx = await requireUser(request)
     if (ctx instanceof NextResponse) return ctx
 
-    const { userId, orgId } = ctx
-    const isStaff = allows(ctx.perms, { level: 'staff' })
     const { id } = await params
-    const body = await request.json()
+    const body = await request.json().catch(() => ({}))
 
-    // Only allow cancellation of pending requests
+    // Cancelling: the requester, their manager, an approver, the owner or IT,
+    // with a reason (lib/request-decisions.ts). Audited.
     if (body.action === 'cancel') {
-      const result = await pool.query(
-        `UPDATE service_requests
-         SET status = 'cancelled', cancelled_at = NOW(), cancelled_by = $3, updated_at = NOW()
-         WHERE id = $1 AND organization_id = $2 AND status = 'pending_approval'
-           AND ($4::boolean OR requester_id = (SELECT contact_id FROM users WHERE id = $3))
-         RETURNING id`,
-        [id, orgId, userId, isStaff]
-      )
-
-      if (result.rows.length === 0) {
-        return NextResponse.json({ error: 'Request not found or cannot be cancelled' }, { status: 400 })
-      }
-
+      const result = await cancelRequest({
+        actor: { ...ctx, ip: getClientIp(request.headers) },
+        requestId: id,
+        reason: body.reason,
+      })
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
       return NextResponse.json({ success: true })
     }
 

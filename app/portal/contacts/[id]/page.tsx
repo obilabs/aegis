@@ -24,6 +24,9 @@ interface ContactDetail {
   job_title_name?: string
   location_id?: string
   location_name?: string
+  reports_to_id?: string | null
+  manager_name?: string | null
+  manager_is_former?: boolean
   is_primary: boolean
   is_technical: boolean
   is_billing: boolean
@@ -77,6 +80,7 @@ export default function ContactDetailPage() {
   const [editJobTitleId, setEditJobTitleId] = useState<string | null>(null)
   const [editLocationId, setEditLocationId] = useState<string | null>(null)
   const [editCompanyId, setEditCompanyId] = useState<string | null>(null)
+  const [editManagerId, setEditManagerId] = useState<string | null>(null)
   const [editNotes, setEditNotes] = useState('')
   const [editIsPrimary, setEditIsPrimary] = useState(false)
   const [editIsVip, setEditIsVip] = useState(false)
@@ -87,6 +91,7 @@ export default function ContactDetailPage() {
   const [jobTitles, setJobTitles] = useState<LookupItem[]>([])
   const [locations, setLocations] = useState<LookupItem[]>([])
   const [companies, setCompanies] = useState<LookupItem[]>([])
+  const [people, setPeople] = useState<LookupItem[]>([])
 
   const fetchContact = useCallback(async () => {
     try {
@@ -108,17 +113,22 @@ export default function ContactDetailPage() {
   }, [params.id])
 
   const fetchLookups = useCallback(async () => {
-    const [deptRes, jtRes, locRes, compRes] = await Promise.all([
+    const [deptRes, jtRes, locRes, compRes, peopleRes] = await Promise.all([
       fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
       fetch('/api/portal/job-titles').then(r => r.json()).catch(() => ({ items: [] })),
       fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
       fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
+      fetch('/api/portal/contacts').then(r => r.json()).catch(() => ({ contacts: [] })),
     ])
+    // A manager is another current employee (the server refuses a loop).
+    setPeople((peopleRes.contacts || [])
+      .filter((c: any) => c.id !== params.id && c.contact_type === 'employee')
+      .map((c: any) => ({ id: c.id, name: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email })))
     setDepartments(deptRes.items || [])
     setJobTitles(jtRes.items || [])
     setLocations(locRes.items || [])
     setCompanies((compRes.companies || []).map((c: any) => ({ id: c.id, name: c.name, type: c.type })))
-  }, [])
+  }, [params.id])
 
   useEffect(() => { fetchContact() }, [fetchContact])
 
@@ -134,6 +144,7 @@ export default function ContactDetailPage() {
     setEditJobTitleId(contact.job_title_id || null)
     setEditLocationId(contact.location_id || null)
     setEditCompanyId(contact.company_id || null)
+    setEditManagerId(contact.reports_to_id || null)
     setEditNotes(contact.notes || '')
     setEditIsPrimary(contact.is_primary)
     setEditIsVip(contact.is_vip)
@@ -178,6 +189,7 @@ export default function ContactDetailPage() {
           job_title_id: editJobTitleId,
           location_id: editLocationId,
           company_id: editCompanyId,
+          ...(contact.contact_type === 'employee' ? { reports_to_id: editManagerId } : {}),
           notes: editNotes || null,
           is_primary: editIsPrimary,
           is_vip: editIsVip,
@@ -457,6 +469,11 @@ export default function ContactDetailPage() {
               <InlineCreateDropdown label="Job Title" required value={editJobTitleId} onChange={setEditJobTitleId} items={jobTitles}
                 placeholder="Select job title..." settingsHref="/portal/settings/job-titles"
                 onCreateNew={(data) => quickCreate('/api/portal/job-titles/quick', data)} createLabel="Create Job Title" />
+              <InlineCreateDropdown label="Manager" value={editManagerId} onChange={setEditManagerId} items={people}
+                placeholder="No manager" emptyMessage="No other employees yet" />
+              <p className="text-xs text-slate-500 -mt-2">
+                Approves their requests when a service is set to the manager. With none, IT approves.
+              </p>
             </>
           )}
 
@@ -512,6 +529,13 @@ export default function ContactDetailPage() {
                 <div><p className="text-slate-500">Type</p><p className="text-slate-200 capitalize">{contact.contact_type}</p></div>
                 {contact.department_name && <div><p className="text-slate-500">Department</p><p className="text-slate-200">{contact.department_name}</p></div>}
                 {contact.job_title_name && <div><p className="text-slate-500">Job Title</p><p className="text-slate-200">{contact.job_title_name}</p></div>}
+                {contact.contact_type === 'employee' && (
+                  <div><p className="text-slate-500">Manager</p>
+                    {contact.reports_to_id
+                      ? <Link href={`/portal/contacts/${contact.reports_to_id}`} className="text-brand-400 hover:text-brand-300">{contact.manager_name}{contact.manager_is_former ? ' (former)' : ''}</Link>
+                      : <p className="text-slate-200">{'\u2014'}</p>}
+                  </div>
+                )}
                 {contact.location_name && <div><p className="text-slate-500">Location</p><p className="text-slate-200">{contact.location_name}</p></div>}
                 {contact.company_name && (
                   <div><p className="text-slate-500">Company</p>

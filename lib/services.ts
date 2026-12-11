@@ -17,7 +17,8 @@ import { pool } from '@/lib/db'
 import { addLink, removeLinks, type LinkActor, type Queryable } from '@/lib/item-links'
 import { roleTrackedSql } from '@/lib/people-role-settings'
 import {
-  REQUEST_HANDLING, ROUTING_COLUMNS, ROUTING_JOIN, isRequestHandling, routingFromRow, type RequestHandling,
+  APPROVAL_CHAINS, REQUEST_HANDLING, ROUTING_COLUMNS, ROUTING_JOIN, isApprovalChain, isRequestHandling, routingFromRow,
+  type ApprovalChain, type RequestHandling,
 } from '@/lib/request-routing'
 import { RETIRED_ASSET_STATUSES as RETIRED_STATUSES, isRetiredAssetStatus as isRetiredStatus } from '@/lib/asset-schema'
 import { DEVICE_LICENSE_ROLE } from '@/lib/item-types'
@@ -44,6 +45,8 @@ export interface ServiceFields {
   kind: ServiceKind | null
   vendor_id: string | null
   request_handling: RequestHandling
+  /** Who approves; null uses the organization default (migration 115). */
+  approval_chain: ApprovalChain | null
   login_url: string | null
   notes: string | null
   is_active: boolean
@@ -129,6 +132,9 @@ export function parseService(body: unknown, creating: boolean): Parsed<ServiceFi
       : isUuid(v) ? { ok: true, value: v.toLowerCase() } : { ok: false, error: 'vendor_id must be a company id' }),
     request_handling: v => (isRequestHandling(v) ? { ok: true, value: v }
       : { ok: false, error: `request_handling must be one of: ${REQUEST_HANDLING.join(', ')}` }),
+    approval_chain: v => (v === null || v === '' ? { ok: true, value: null }
+      : isApprovalChain(v) ? { ok: true, value: v }
+      : { ok: false, error: `approval_chain must be empty (the organization default) or one of: ${APPROVAL_CHAINS.join(', ')}` }),
     login_url: v => {
       const t = text(v, 2000)
       if (t === undefined) return { ok: false, error: 'Expected a URL' }
@@ -267,7 +273,7 @@ const LICENSE_COLUMNS = `l.id, l.service_id, l.name, l.cost, l.currency_code, l.
   l.renews_on::text AS renews_on, l.notes, l.is_active, l.created_at, l.updated_at, ${SEATS_USED} AS seats_used`
 
 const SERVICE_COLUMNS = `s.id, s.name, s.description, s.kind, s.vendor_id, v.name AS vendor_name,
-  s.request_handling, s.login_url, s.notes, s.is_active, s.created_at, s.updated_at,
+  s.request_handling, s.approval_chain, s.login_url, s.notes, s.is_active, s.created_at, s.updated_at,
   o.contact_id AS owner_contact_id, o.name AS owner_name, o.former AS owner_is_former`
 
 /** Every service of the organization with its applications and licenses. */

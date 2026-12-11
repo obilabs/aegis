@@ -503,8 +503,8 @@ export default function CatalogSettingsPage() {
                     ))}
                   </select>
                   <p className="text-xs text-slate-500 mt-1">
-                    Requests for an application are approved by its service&apos;s owner and done by IT, unless the
-                    service says otherwise (Settings &gt; Services).
+                    Who approves requests for an application, and who does the work, is set on its service
+                    (Settings &gt; Services).
                   </p>
                 </div>
 
