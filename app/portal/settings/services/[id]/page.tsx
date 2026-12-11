@@ -19,6 +19,7 @@ import {
   BILLING_PERIOD_LABELS,
   SERVICE_KIND_LABELS,
   costLabel,
+  seatsFreeLabel,
   seatsLabel,
   type BillingPeriod,
   type ServiceKind,
@@ -310,7 +311,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
                       {costLabel(l.cost, l.currency_code, l.billing_period)}
                     </td>
                     <td className="p-3 text-sm text-slate-300">
-                      {seatsLabel(l.seats_used, l.seat_count)}
+                      {seatsLabel(l.seats_used, l.seat_count)}<span className="text-slate-500"> ({seatsFreeLabel(l.seats_used, l.seat_count)})</span>
                       {l.seat_count !== null && l.seats_used > l.seat_count && <span className="ml-2"><Badge tone="amber">Over</Badge></span>}
                     </td>
                     <td className="p-3 text-sm text-slate-300">{l.renews_on || <span className="text-slate-500">Not set</span>}</td>

@@ -1,5 +1,5 @@
 import { auth } from '@/lib/auth'
-import { requireStaff } from '@/lib/access'
+import { requireUser } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { NextRequest, NextResponse } from 'next/server'
@@ -9,7 +9,9 @@ import { NextRequest, NextResponse } from 'next/server'
  * Used by dynamic form dropdowns (e.g., "Application Access" catalog item).
  */
 export async function GET(request: NextRequest) {
-  const guard = await requireStaff(request)
+  // Any signed-in person: the catalog's request forms list these for end
+  // users to request by application. Names and access levels only.
+  const guard = await requireUser(request)
   if (guard instanceof NextResponse) return guard
   try {
     const session = await auth.api.getSession({ headers: request.headers })

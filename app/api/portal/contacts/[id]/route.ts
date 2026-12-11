@@ -3,6 +3,7 @@ import { requireStaff } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
+import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -192,26 +193,46 @@ export async function DELETE(
       // No body is fine — delete_reason is optional
     }
 
-    const result = await pool.query(
-      `UPDATE contacts
-       SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $3,
-           delete_reason = $4, updated_at = NOW()
-       WHERE id = $1 AND organization_id = $2 AND is_deleted = false
-       RETURNING id`,
-      [id, orgId, userId, deleteReason]
-    )
-
-    if (result.rows.length === 0) {
-      return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+    // The contact and the seats they held go together: their license_holder
+    // links are given back in the same transaction (lib/services.ts).
+    const actorIp = getClientIp(request.headers)
+    const client = await pool.connect()
+    let released: HeldSeat[]
+    try {
+      await client.query('BEGIN')
+      const result = await client.query(
+        `UPDATE contacts
+         SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $3,
+             delete_reason = $4, updated_at = NOW()
+         WHERE id = $1 AND organization_id = $2 AND is_deleted = false
+         RETURNING id`,
+        [id, orgId, userId, deleteReason]
+      )
+      if (result.rows.length === 0) {
+        await client.query('ROLLBACK')
+        return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+      }
+      released = await releaseSeatsAtOffboarding(client, { orgId, contactIds: [id], actor: { userId, ip: actorIp } })
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
     }
 
     logAudit({
       orgId, userId, action: 'contact_deleted', actionCategory: 'delete',
       entityType: 'contacts', entityId: id,
-      actorIp: getClientIp(request.headers),
+      newValues: released.length ? { seats_released: released.map(s => s.license_id) } : undefined,
+      actorIp,
     })
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({
+      success: true,
+      released_seats: released,
+      released_message: releasedSeatsMessage(released),
+    })
   } catch (error) {
     console.error('Error deleting contact:', error)
     return NextResponse.json({ error: 'Failed to delete contact' }, { status: 500 })

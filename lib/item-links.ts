@@ -12,7 +12,8 @@
  * link's company, removes a hard-deleted item's links, and writes every added
  * or removed link to the audit log. The actor for that audit row is passed
  * here and handed to the trigger through transaction settings
- * (`aegis.actor_user_id`, `aegis.actor_ip`) in the same statement.
+ * (`aegis.actor_user_id`, `aegis.actor_ip`, and since migration 112
+ * `aegis.actor_reason`) in the same statement.
  */
 
 import { pool } from '@/lib/db'
@@ -58,6 +59,8 @@ export interface ItemLink {
 export interface LinkActor {
   userId?: string | null
   ip?: string | null
+  /** Why, written to the audit row (migration 112), e.g. "released at offboarding". */
+  reason?: string | null
 }
 
 /** The subset of pg's Pool / PoolClient used here, so a caller's transaction can be passed in. */
@@ -102,14 +105,21 @@ export function normalizeRole(role: string | null | undefined): string | null {
 }
 
 // Sets the audit actor for the current transaction; referenced in FROM so it
-// runs before the row is written and the audit trigger can read it.
-const ACTOR_CTE = `actor AS (
+// runs before the row is written and the audit trigger can read it. The
+// reason is the statement's last parameter, so every write sets or clears it
+// and it never carries over to the next write in the same transaction.
+const actorCte = (reasonParam: number) => `actor AS (
   SELECT set_config('aegis.actor_user_id', $1::text, true) AS u,
-         set_config('aegis.actor_ip', $2::text, true) AS ip)`
+         set_config('aegis.actor_ip', $2::text, true) AS ip,
+         set_config('aegis.actor_reason', $${reasonParam}::text, true) AS r)`
 
 function actorParams(actor: LinkActor | undefined): [string, string] {
   const userId = actor?.userId && UUID_RE.test(actor.userId) ? actor.userId : ''
   return [userId, actor?.ip ?? '']
+}
+
+function actorReason(actor: LinkActor | undefined): string {
+  return actor?.reason?.trim().slice(0, 255) ?? ''
 }
 
 /**
@@ -133,7 +143,7 @@ export async function addLink(
   assertRoleFits(normalizeRole(input.role), a.type, b.type)
   const note = input.note?.trim() ? input.note.trim() : null
   const res = await db.query(
-    `WITH ${ACTOR_CTE}
+    `WITH ${actorCte(12)}
      INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id, role, note, created_by)
      SELECT $3::uuid, $4::text, $5::uuid, $6::text, $7::uuid, $8::text, $9::text, $10::uuid FROM actor
       WHERE NOT ($11::boolean AND EXISTS (
@@ -148,6 +158,7 @@ export async function addLink(
       normalizeRole(input.role), note,
       input.actor?.userId && UUID_RE.test(input.actor.userId) ? input.actor.userId : null,
       input.onePerPair === true,
+      actorReason(input.actor),
     ],
   )
   return res.rows[0]?.id ?? null
@@ -165,11 +176,11 @@ export async function removeLinks(
   const { a, b } = canonicalPair(input.from, input.to)
   const anyRole = input.role === undefined
   const res = await db.query(
-    `WITH ${ACTOR_CTE}
+    `WITH ${actorCte(10)}
      DELETE FROM item_links il USING actor
       WHERE il.organization_id = $3 AND il.a_type = $4 AND il.a_id = $5 AND il.b_type = $6 AND il.b_id = $7
         AND ($8::boolean OR COALESCE(il.role, '') = COALESCE($9::text, ''))`,
-    [...actorParams(input.actor), input.orgId, a.type, a.id, b.type, b.id, anyRole, anyRole ? null : normalizeRole(input.role)],
+    [...actorParams(input.actor), input.orgId, a.type, a.id, b.type, b.id, anyRole, anyRole ? null : normalizeRole(input.role), actorReason(input.actor)],
   )
   return res.rowCount ?? 0
 }

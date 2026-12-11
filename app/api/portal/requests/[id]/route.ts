@@ -1,8 +1,9 @@
 import { pool } from '@/lib/db'
 import { requireUser, allows } from '@/lib/access'
 import {
-  REQUEST_HANDLING_LABELS, ROUTING_COLUMNS, ROUTING_JOIN, approverOf, decide, routingFromRow,
+  REQUEST_HANDLING_LABELS, ROUTING_COLUMNS, ROUTING_JOIN, approverOf, decide, isIt, routingFromRow,
 } from '@/lib/request-routing'
+import { alreadyHoldsMessage, formDisplayValues, seatOptions, seatsHeldOnService } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
@@ -25,7 +26,9 @@ export async function GET(
         sr.form_responses, sr.justification, sr.quantity,
         sr.submitted_at, sr.approved_at, sr.rejected_at, sr.fulfilled_at,
         sr.rejection_reason, sr.fulfillment_notes, sr.ticket_id,
-        sr.cancelled_at, sr.total_cost,
+        sr.cancelled_at, sr.total_cost, sr.requester_id,
+        sr.license_id, sr.seat_given_at, seat_lic.name as seat_license_name,
+        NULLIF(btrim(concat_ws(' ', giver.first_name, giver.last_name)), '') as seat_given_by_name,
         ci.name as item_name, ci.slug as item_slug, ci.description as item_description,
         ci.icon as item_icon, ci.requires_approval, ci.request_form,
         ci.estimated_fulfillment_days,
@@ -46,6 +49,8 @@ export async function GET(
       LEFT JOIN contacts req ON sr.requester_id = req.id
       LEFT JOIN users approver ON approver.id = sr.approved_by
       LEFT JOIN users rejector ON rejector.id = sr.rejected_by
+      LEFT JOIN service_licenses seat_lic ON seat_lic.id = sr.license_id
+      LEFT JOIN users giver ON giver.id = sr.seat_given_by
       ${ROUTING_JOIN}
       WHERE sr.id = $1 AND sr.organization_id = $2
     `, [id, orgId, ctx.userId])
@@ -60,11 +65,32 @@ export async function GET(
     const approver = approverOf(routing!)
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(row)) if (!k.startsWith('rr_')) out[k] = v
+
+    // Seats: what the requester already holds on the service (a warning, not
+    // a block; the seat this request gave is not counted against it), and for
+    // IT the licenses a seat can be given on.
+    const serviceId = routing!.serviceId
+    const held = serviceId
+      ? (await seatsHeldOnService(orgId, row.requester_id, serviceId)).filter(s => s.license_id !== row.license_id)
+      : []
+    const canGiveSeat = !!serviceId && isIt(ctx.perms) && !row.license_id
+      && (row.status === 'approved' || row.status === 'fulfilled')
+    const parse = (v: unknown) => {
+      if (typeof v !== 'string') return v
+      try { return JSON.parse(v) } catch { return null }
+    }
     return NextResponse.json({
       ...out,
+      form_display: await formDisplayValues(orgId, parse(row.request_form), parse(row.form_responses)),
+      held_seats: held,
+      already_holds_message: alreadyHoldsMessage(row.requester_name, held),
+      can_give_seat: canGiveSeat,
+      seat_options: canGiveSeat ? await seatOptions(orgId, serviceId!) : [],
       approver_kind: approver.kind,
       approver_name: approver.kind === 'owner' ? approver.name : null,
+      application_id: routing!.applicationId,
       application_name: routing!.applicationName,
+      service_id: serviceId,
       service_name: routing!.serviceName,
       owner_source: routing!.ownerSource,
       request_handling_label: REQUEST_HANDLING_LABELS[routing!.handling],

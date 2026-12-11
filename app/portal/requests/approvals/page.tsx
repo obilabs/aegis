@@ -35,6 +35,10 @@ interface PendingApproval {
   approver_kind: 'owner' | 'it'
   approver_name: string | null
   application_name: string | null
+  /** "<Name> already holds <License> on <Service>." A warning, not a block. */
+  already_holds_message: string | null
+  /** Answers shown by name (an application field stores the id). */
+  form_display: Record<string, string>
   service_name: string | null
   request_handling_label: string
 }
@@ -124,11 +128,12 @@ export default function ApprovalsPage() {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   }
 
-  const getFormSummary = (formData: Record<string, any>) => {
+  const getFormSummary = (formData: Record<string, any>, shown: Record<string, string> = {}) => {
     const entries = Object.entries(formData || {}).filter(([, v]) => v !== null && v !== undefined && v !== '')
     return entries.slice(0, 3).map(([key, value]) => {
-      const label = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-      return `${label}: ${value}`
+      const name = shown[key] ? key.replace(/_id$/, '') : key
+      const label = name.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+      return `${label}: ${shown[key] ?? value}`
     }).join(' | ')
   }
 
@@ -173,8 +178,12 @@ export default function ApprovalsPage() {
 
             {Object.keys(formData).length > 0 && (
               <p className="text-sm text-slate-400 mt-2 truncate">
-                {getFormSummary(formData)}
+                {getFormSummary(formData, approval.form_display)}
               </p>
+            )}
+
+            {approval.already_holds_message && (
+              <p role="status" className="text-sm text-amber-300 mt-2">{approval.already_holds_message}</p>
             )}
 
             {approval.justification && (

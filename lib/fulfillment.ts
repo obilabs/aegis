@@ -1,5 +1,6 @@
 import { pool } from './db'
 import { ROUTING_COLUMNS, ROUTING_JOIN, fulfilmentAssignee, routingFromRow } from './request-routing'
+import { formDisplayValues } from './services'
 
 /**
  * Create a fulfillment ticket when a service request is approved.
@@ -16,7 +17,7 @@ export async function createFulfillmentTicket(requestId: string, orgId: string):
       SELECT
         sr.id, sr.request_number, sr.requester_id, sr.form_responses,
         sr.justification, sr.catalog_item_id,
-        ci.name as item_name, ci.auto_category, ci.fulfillment_instructions,
+        ci.name as item_name, ci.auto_category, ci.fulfillment_instructions, ci.request_form,
         ci.application_id,
         CONCAT(c.first_name, ' ', c.last_name) as requester_name,
         c.email as requester_email,
@@ -42,14 +43,21 @@ export async function createFulfillmentTicket(requestId: string, orgId: string):
       `**Service Request #${req.request_number}**`,
       `**Catalog Item:** ${req.item_name}`,
       `**Requester:** ${req.requester_name || 'Unknown'} (${req.requester_email || 'N/A'})`,
+      ...(req.rr_application_name
+        ? [`**Application:** ${req.rr_application_name}${req.rr_service_name ? ` on ${req.rr_service_name}` : ''}`,
+           `**Give a seat:** on the request page, /portal/requests/${req.id}`]
+        : []),
       '',
       '**Form Responses:**',
     ]
 
+    // An application field holds the application's id: show its name.
+    const formFields = typeof req.request_form === 'string' ? JSON.parse(req.request_form) : req.request_form
+    const shown = await formDisplayValues(orgId, formFields, formData)
     for (const [key, value] of Object.entries(formData)) {
       if (value !== null && value !== undefined && value !== '') {
-        const label = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-        descriptionParts.push(`- ${label}: ${value}`)
+        const label = (shown[key] ? key.replace(/_id$/, '') : key).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+        descriptionParts.push(`- ${label}: ${shown[key] ?? value}`)
       }
     }
 

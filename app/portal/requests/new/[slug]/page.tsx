@@ -16,6 +16,10 @@ interface CatalogItem {
   estimated_fulfillment_days: number | null
   request_form: FormField[]
   category_name: string | null
+  application_name: string | null
+  service_name: string | null
+  /** "<Name> already holds <License> on <Service>." A warning, not a block. */
+  already_holds_message: string | null
 }
 
 export default function NewRequestPage() {
@@ -181,7 +185,19 @@ export default function NewRequestPage() {
             </span>
           )}
         </div>
+        {item.application_name && (
+          <p className="text-sm text-slate-400 mt-2">
+            Application: <span className="text-slate-200">{item.application_name}</span>
+            {item.service_name && <> on <span className="text-slate-200">{item.service_name}</span></>}
+          </p>
+        )}
       </div>
+
+      {item.already_holds_message && (
+        <div role="status" className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-4 text-sm text-amber-300">
+          {item.already_holds_message} You can still ask; IT will check whether another seat is needed.
+        </div>
+      )}
 
       {/* Form */}
       <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">

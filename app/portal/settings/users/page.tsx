@@ -73,6 +73,8 @@ export default function UsersPage() {
   const [roles, setRoles] = useState<Role[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /** "Released N seats: ..." after an account is disabled. */
+  const [notice, setNotice] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
@@ -293,6 +295,8 @@ export default function UsersPage() {
         setError(data.error || 'Failed to update status')
         return
       }
+      const data = await res.json().catch(() => ({}))
+      setNotice(data.released_message || null)
       fetchUsers()
     } catch {
       setError('Failed to update status')
@@ -360,6 +364,12 @@ export default function UsersPage() {
       </div>
 
       {/* Error */}
+      {notice && (
+        <div role="status" className="bg-brand-500/10 border border-brand-500/30 rounded-xl p-4 text-sm text-brand-300">
+          {notice}
+        </div>
+      )}
+
       {error && (
         <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 flex items-start gap-3">
           <ExclamationTriangleIcon className="h-5 w-5 text-red-400 flex-shrink-0 mt-0.5" />
