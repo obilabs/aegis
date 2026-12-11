@@ -4,9 +4,9 @@ import { decideRequest } from '@/lib/request-decisions'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
- * Reject a service request, with a reason. Decided by the same people who
- * may approve it (lib/request-routing.ts); an administrator rejecting in the
- * owner's place is audited as an override.
+ * Reject a service request at its waiting step, with a reason. Decided by the
+ * same people who may approve it (lib/request-routing.ts); IT rejecting in the
+ * approver's place is audited as an override, a stand-in as a stand-in.
  */
 export async function POST(
   request: NextRequest,

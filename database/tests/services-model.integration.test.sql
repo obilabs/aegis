@@ -44,7 +44,7 @@ END $$;
 DO $$
 DECLARE o uuid := pg_temp.sv_v('org'); v_refused int := 0;
 BEGIN
-  ASSERT (SELECT request_handling FROM services WHERE id = pg_temp.sv_v('s')) = 'owner_approves', 'T01: default request handling';
+  ASSERT (SELECT request_handling FROM services WHERE id = pg_temp.sv_v('s')) = 'it_fulfils', 'T01: default request handling';
   BEGIN INSERT INTO services (organization_id, name) VALUES (o, 'MAIL');
   EXCEPTION WHEN unique_violation THEN v_refused := v_refused + 1; END;
   BEGIN INSERT INTO services (organization_id, name, kind) VALUES (o, 'Bad kind', 'saas');

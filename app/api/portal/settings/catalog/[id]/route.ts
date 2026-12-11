@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
+import { REQUIRES_APPROVAL_MOVED, isApprovalChain } from '@/lib/request-routing'
 import { NextRequest, NextResponse } from 'next/server'
 import { CATALOG_OWNER_MOVED, isOrgApplication } from '@/lib/item-links'
 
@@ -19,6 +20,11 @@ export async function PATCH(
 
     if (body.owner_id !== undefined) return NextResponse.json({ error: CATALOG_OWNER_MOVED }, { status: 400 })
     if (body.application_id === '') body.application_id = null
+    if (body.requires_approval !== undefined) return NextResponse.json({ error: REQUIRES_APPROVAL_MOVED }, { status: 400 })
+    if (body.approval_chain === '') body.approval_chain = null
+    if ('approval_chain' in body && body.approval_chain !== null && !isApprovalChain(body.approval_chain)) {
+      return NextResponse.json({ error: 'Unknown approval setting' }, { status: 400 })
+    }
     if (body.application_id && !(await isOrgApplication(orgId, body.application_id))) {
       return NextResponse.json({ error: 'Application not found' }, { status: 400 })
     }
@@ -30,7 +36,7 @@ export async function PATCH(
       description: 'description',
       icon: 'icon',
       category_id: 'category_id',
-      requires_approval: 'requires_approval',
+      approval_chain: 'approval_chain',
       request_form: 'request_form',
       estimated_fulfillment_days: 'estimated_fulfillment_days',
       fulfillment_instructions: 'fulfillment_instructions',

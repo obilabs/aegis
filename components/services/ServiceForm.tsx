@@ -2,11 +2,15 @@
 
 /**
  * The fields of a service (migration 111), for adding and editing. The vendor
- * is a company of type Vendor (Companies); request handling says who approves
- * and who does the work for the service's applications.
+ * is a company of type Vendor (Companies). "Who approves" is the approval chain
+ * for requests for the service's applications (empty: the organization
+ * default); request handling says who does the work once approved.
  */
 import { useEffect, useState } from 'react'
-import { REQUEST_HANDLING, REQUEST_HANDLING_LABELS, type RequestHandling } from '@/lib/request-routing'
+import {
+  APPROVAL_CHAINS, APPROVAL_CHAIN_HELP, APPROVAL_CHAIN_LABELS, REQUEST_HANDLING, REQUEST_HANDLING_LABELS,
+  type ApprovalChain, type RequestHandling,
+} from '@/lib/request-routing'
 import { SERVICE_KINDS, SERVICE_KIND_LABELS, type ServiceKind } from '@/lib/services-display'
 
 export interface ServiceFormValue {
@@ -15,6 +19,8 @@ export interface ServiceFormValue {
   kind: ServiceKind | ''
   vendor_id: string
   request_handling: RequestHandling
+  /** Empty: use the organization default. */
+  approval_chain: ApprovalChain | ''
   login_url: string
   notes: string
 }
@@ -24,16 +30,16 @@ export const emptyServiceForm: ServiceFormValue = {
   description: '',
   kind: '',
   vendor_id: '',
-  request_handling: 'owner_approves',
+  request_handling: 'it_fulfils',
+  approval_chain: '',
   login_url: '',
   notes: '',
 }
 
 /** What each request-handling choice means, shown under the select. */
 export const REQUEST_HANDLING_HELP: Record<RequestHandling, string> = {
-  owner_approves: 'The service owner approves each request; the work goes to the IT queue.',
-  it_only: 'IT approves and does the work; the owner is not asked.',
-  owner_handles: 'The service owner approves each request and the work ticket is assigned to them.',
+  it_fulfils: 'Once approved, the work ticket goes to the IT queue.',
+  owner_fulfils: 'Once approved, the work ticket is assigned to the service owner (the IT queue when there is none).',
 }
 
 const inputClass =
@@ -45,11 +51,14 @@ export function ServiceForm({
   value,
   onChange,
   currentVendor,
+  orgDefault,
 }: {
   value: ServiceFormValue
   onChange: (v: ServiceFormValue) => void
   /** The vendor already set, shown even when it is not (or no longer) of type Vendor. */
   currentVendor?: { id: string; name: string } | null
+  /** The organization default, named in the "Use the organization default" choice. */
+  orgDefault?: ApprovalChain | null
 }) {
   const [vendors, setVendors] = useState<Company[] | null>(null)
 
@@ -96,17 +105,32 @@ export function ServiceForm({
         </div>
       </div>
       <div>
+        <label htmlFor="service-approval-chain" className="block text-sm font-medium text-slate-300 mb-1">
+          Who approves
+        </label>
+        <select id="service-approval-chain" value={value.approval_chain}
+          onChange={e => set('approval_chain', e.target.value as ApprovalChain | '')} className={inputClass}>
+          <option value="">
+            Use the organization default{orgDefault ? ` (${APPROVAL_CHAIN_LABELS[orgDefault]})` : ''}
+          </option>
+          {APPROVAL_CHAINS.map(c => <option key={c} value={c}>{APPROVAL_CHAIN_LABELS[c]}</option>)}
+        </select>
+        <p className="text-xs text-slate-500 mt-1">
+          {value.approval_chain
+            ? APPROVAL_CHAIN_HELP[value.approval_chain]
+            : 'Set in Settings > Services for every service without its own.'}{' '}
+          Nobody approves their own request, and IT can decide in an approver&apos;s place with a reason.
+        </p>
+      </div>
+      <div>
         <label htmlFor="service-request-handling" className="block text-sm font-medium text-slate-300 mb-1">
-          Who approves requests and who does the work
+          Who does the work
         </label>
         <select id="service-request-handling" value={value.request_handling}
           onChange={e => set('request_handling', e.target.value as RequestHandling)} className={inputClass}>
           {REQUEST_HANDLING.map(h => <option key={h} value={h}>{REQUEST_HANDLING_LABELS[h]}</option>)}
         </select>
-        <p className="text-xs text-slate-500 mt-1">
-          {REQUEST_HANDLING_HELP[value.request_handling]} With no owner set, IT approves.
-          An administrator can decide in the owner&apos;s place; that is recorded in the audit log.
-        </p>
+        <p className="text-xs text-slate-500 mt-1">{REQUEST_HANDLING_HELP[value.request_handling]}</p>
       </div>
       <div>
         <label htmlFor="service-login-url" className="block text-sm font-medium text-slate-300 mb-1">Login URL</label>

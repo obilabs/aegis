@@ -12,8 +12,8 @@ const OWNER_USER = '22222222-2222-4222-8222-222222222222'
 
 /**
  * Answers the queries createFulfillmentTicket makes. The request row carries
- * the routing columns (lib/request-routing.ts): the application's request
- * handling and the owner it resolves to.
+ * the routing columns (lib/request-routing.ts): the service's request
+ * handling (who fulfils) and the owner it resolves to.
  */
 function database(opts: { handling: string | null; owner: string | null }) {
   query.mockImplementation(async (sqlArg: unknown) => {
@@ -42,26 +42,26 @@ function insertParams(): unknown[] {
 beforeEach(() => query.mockReset())
 
 describe('createFulfillmentTicket routing', () => {
-  it('sends the ticket to the IT queue when the owner approves (the default)', async () => {
-    database({ handling: 'owner_approves', owner: OWNER_USER })
+  it('sends the ticket to the IT queue by default (it_fulfils)', async () => {
+    database({ handling: 'it_fulfils', owner: OWNER_USER })
     expect(await createFulfillmentTicket('sr-1', ORG)).toBe('ticket-1')
     expect(insertParams()[7]).toBeNull()
   })
 
-  it('sends it to the IT queue for it_only', async () => {
-    database({ handling: 'it_only', owner: OWNER_USER })
+  it('sends it to the IT queue when the service has no handling (no application)', async () => {
+    database({ handling: null, owner: OWNER_USER })
     await createFulfillmentTicket('sr-1', ORG)
     expect(insertParams()[7]).toBeNull()
   })
 
-  it('assigns it to the owner for owner_handles', async () => {
-    database({ handling: 'owner_handles', owner: OWNER_USER })
+  it('assigns it to the owner for owner_fulfils', async () => {
+    database({ handling: 'owner_fulfils', owner: OWNER_USER })
     await createFulfillmentTicket('sr-1', ORG)
     expect(insertParams()[7]).toBe(OWNER_USER)
   })
 
-  it('leaves it unassigned for owner_handles when there is no owner', async () => {
-    database({ handling: 'owner_handles', owner: null })
+  it('leaves it unassigned for owner_fulfils when there is no owner', async () => {
+    database({ handling: 'owner_fulfils', owner: null })
     await createFulfillmentTicket('sr-1', ORG)
     expect(insertParams()[7]).toBeNull()
   })

@@ -4,6 +4,7 @@ import { useState, useEffect, use } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
+import { Modal } from '@/components/ui/Modal'
 import { DEVICE_LICENSES_NOT_REQUESTED, isFull, seatsLabel, type HeldSeat, type SeatLimit } from '@/lib/services-display'
 
 interface RequestDetail {
@@ -36,15 +37,18 @@ interface RequestDetail {
   requester_title: string | null
   approved_by_name: string | null
   rejected_by_name: string | null
-  /** Who decided: the owner, IT, or an administrator in the owner's place (migration 110). */
-  decided_as: 'owner' | 'it' | 'admin_override' | null
-  decision_notes: string | null
-  approver_kind: 'owner' | 'it'
-  approver_name: string | null
+  cancel_reason: string | null
+  cancelled_by_name: string | null
   application_name: string | null
   service_name: string | null
-  owner_source: 'catalog_item' | 'service' | null
+  approval_chain_label: string
+  /** The waiting step: who actually decides it and why (recorded when it started). */
+  waiting_step: { step_order: number | null; kind: string | null; kind_label: string; approver_name: string | null; why: string } | null
+  steps: ApprovalStep[]
+  is_requester: boolean
   can_decide: boolean
+  decide_as: string | null
+  can_cancel: boolean
   service_id: string | null
   /** Answers shown by name (an application field stores the id). */
   form_display: Record<string, string>
@@ -60,10 +64,33 @@ interface RequestDetail {
   seat_given_by_name: string | null
 }
 
-const DECIDED_AS: Record<string, string> = {
-  owner: 'the owner',
-  it: 'IT',
-  admin_override: 'an administrator in place of the owner',
+interface ApprovalStep {
+  step_order: number | null
+  kind: string | null
+  kind_label: string
+  approver_name: string | null
+  why: string
+  decision: 'approved' | 'rejected' | 'cancelled' | 'superseded' | null
+  decided_at: string | null
+  decided_as: string | null
+  decided_as_label: string | null
+  decided_by_name: string | null
+  delegated_from_name: string | null
+  notes: string | null
+  started_at: string
+}
+
+/** How a decided step reads: who decided, and in whose place. */
+function stepDecisionText(st: ApprovalStep): string {
+  const by = st.decided_by_name || 'someone'
+  if (st.decision === 'cancelled') return `Cancelled by ${by}`
+  if (st.decision === 'superseded') return 'Replaced by a later step (upgrade)'
+  const verb = st.decision === 'approved' ? 'Approved' : 'Rejected'
+  if (st.decided_as === 'stand_in') return `${verb} by ${by} as stand-in for ${st.delegated_from_name || st.approver_name || 'the approver'}`
+  if (st.decided_as === 'it_override' || st.decided_as === 'admin_override') {
+    return `${verb} by ${by} (IT) in place of ${st.approver_name || 'the approver'}`
+  }
+  return `${verb} by ${by}`
 }
 
 const statusConfig: Record<string, { color: string; label: string; bg: string }> = {
@@ -80,6 +107,9 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cancelling, setCancelling] = useState(false)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelError, setCancelError] = useState('')
   const [seatLicense, setSeatLicense] = useState('')
   const [seatConfirm, setSeatConfirm] = useState<string | null>(null)
   const [seatError, setSeatError] = useState('')
@@ -141,22 +171,25 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   }
 
   async function handleCancel() {
-    if (!confirm('Are you sure you want to cancel this request?')) return
+    if (!cancelReason.trim()) return
     setCancelling(true)
+    setCancelError('')
     try {
       const res = await fetch(`/api/portal/requests/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'cancel' }),
+        body: JSON.stringify({ action: 'cancel', reason: cancelReason.trim() }),
       })
       if (res.ok) {
+        setCancelOpen(false)
+        setCancelReason('')
         fetchRequest()
       } else {
-        const data = await res.json()
-        alert(data.error || 'Failed to cancel')
+        const data = await res.json().catch(() => ({}))
+        setCancelError(data.error || 'Failed to cancel the request')
       }
     } catch {
-      alert('Failed to cancel request')
+      setCancelError('Failed to cancel the request')
     } finally {
       setCancelling(false)
     }
@@ -199,15 +232,28 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     { label: 'Submitted', date: request.submitted_at, color: 'bg-blue-500' },
   ]
 
+  // Each approval step: who was asked and why, then who decided and how.
+  for (const st of request.steps) {
+    timeline.push({
+      label: `${st.kind_label}${st.approver_name ? `: ${st.approver_name}` : ''}`,
+      date: st.started_at,
+      detail: st.why,
+      color: 'bg-amber-500',
+    })
+    if (st.decision && st.decided_at && st.decision !== 'cancelled') {
+      timeline.push({
+        label: stepDecisionText(st),
+        date: st.decided_at,
+        detail: st.notes || undefined,
+        color: st.decision === 'approved' ? 'bg-brand-500' : 'bg-red-500',
+      })
+    }
+  }
   if (request.approved_at) {
     timeline.push({
       label: 'Approved',
       date: request.approved_at,
-      detail: [
-        request.approved_by_name ? `by ${request.approved_by_name}` : null,
-        request.decided_as ? `as ${DECIDED_AS[request.decided_as]}` : null,
-        request.decided_as === 'admin_override' && request.decision_notes ? `(${request.decision_notes})` : null,
-      ].filter(Boolean).join(' ') || undefined,
+      detail: request.steps.length === 0 ? 'No approval needed' : undefined,
       color: 'bg-brand-500',
     })
   }
@@ -215,10 +261,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     timeline.push({
       label: 'Rejected',
       date: request.rejected_at,
-      detail: [
-        request.rejected_by_name ? `by ${request.rejected_by_name}` : null,
-        request.decided_as ? `as ${DECIDED_AS[request.decided_as]}` : null,
-      ].filter(Boolean).join(' ') || undefined,
+      detail: request.rejected_by_name ? `by ${request.rejected_by_name}` : undefined,
       color: 'bg-red-500',
     })
   }
@@ -226,8 +269,14 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     timeline.push({ label: 'Fulfilled', date: request.fulfilled_at, color: 'bg-brand-500' })
   }
   if (request.cancelled_at) {
-    timeline.push({ label: 'Cancelled', date: request.cancelled_at, color: 'bg-slate-500' })
+    timeline.push({
+      label: `Cancelled${request.cancelled_by_name ? ` by ${request.cancelled_by_name}` : ''}`,
+      date: request.cancelled_at,
+      detail: request.cancel_reason || undefined,
+      color: 'bg-slate-500',
+    })
   }
+  timeline.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -333,11 +382,16 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
           </svg>
           <div className="flex-1">
-            <p className="text-sm font-medium text-amber-400">Awaiting approval</p>
-            <p className="text-xs text-slate-400">
-              {request.approver_kind === 'owner'
-                ? `Waiting for ${request.approver_name || 'the owner'}${request.owner_source === 'service' && request.service_name ? `, owner of ${request.service_name},` : ''} to decide. IT does the work once it is approved.`
-                : 'Waiting for IT to decide.'}
+            <p className="text-sm font-medium text-amber-400">
+              {request.waiting_step
+                ? (request.waiting_step.kind === 'it'
+                  ? 'Waiting for IT'
+                  : `Waiting for ${request.waiting_step.approver_name} (${request.waiting_step.kind_label.toLowerCase()})`)
+                : 'Awaiting approval'}
+            </p>
+            {request.waiting_step && <p className="text-xs text-slate-300">{request.waiting_step.why}</p>}
+            <p className="text-xs text-slate-500">
+              Who approves this request: {request.approval_chain_label} (set when it was submitted).
             </p>
             {request.can_decide && (
               <Link href="/portal/requests/approvals" className="text-xs text-amber-400 hover:underline">
@@ -345,13 +399,20 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               </Link>
             )}
           </div>
-          <button
-            onClick={handleCancel}
-            disabled={cancelling}
-            className="px-3 py-1.5 text-sm text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
-          >
-            {cancelling ? 'Cancelling...' : 'Cancel Request'}
-          </button>
+          {request.can_cancel && (
+            <Button variant="ghost" size="sm" onClick={() => { setCancelOpen(true); setCancelError('') }}>
+              Cancel request
+            </Button>
+          )}
+        </div>
+      )}
+
+      {request.status === 'cancelled' && (
+        <div className="bg-slate-800 rounded-lg border border-slate-700 p-4">
+          <p className="text-sm font-medium text-slate-300">
+            Cancelled{request.cancelled_by_name ? ` by ${request.cancelled_by_name}` : ''}
+          </p>
+          {request.cancel_reason && <p className="text-sm text-slate-400 mt-1">{request.cancel_reason}</p>}
         </div>
       )}
 
@@ -487,6 +548,35 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           <span>Est. fulfillment: ~{request.estimated_fulfillment_days} days</span>
         )}
       </div>
+
+      <Modal open={cancelOpen} onClose={() => { setCancelOpen(false); setCancelError('') }} size="sm">
+        <Modal.Header>
+          <h2 className="text-lg font-semibold text-slate-100">Cancel request</h2>
+          <p className="text-sm text-slate-400 mt-1">REQ-{request.request_number} {request.item_name}</p>
+        </Modal.Header>
+        <Modal.Body>
+          <label htmlFor="cancel-reason" className="block text-sm font-medium text-slate-300 mb-1">
+            Reason <span className="text-red-400">*</span>
+          </label>
+          <textarea
+            id="cancel-reason"
+            value={cancelReason}
+            onChange={e => setCancelReason(e.target.value)}
+            className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-slate-200 focus:outline-none focus:border-brand-500"
+            rows={3}
+            placeholder="Why is this request cancelled?"
+            autoFocus
+          />
+          <p className="text-xs text-slate-500 mt-2">The reason is shown on the request and recorded in the audit log.</p>
+          {cancelError && <p role="alert" className="text-sm text-red-400 mt-2">{cancelError}</p>}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="ghost" onClick={() => { setCancelOpen(false); setCancelError('') }}>Keep it</Button>
+          <Button variant="danger" onClick={handleCancel} isLoading={cancelling} disabled={!cancelReason.trim() || cancelling}>
+            Cancel request
+          </Button>
+        </Modal.Footer>
+      </Modal>
 
       {/* Back */}
       <div className="pt-2">

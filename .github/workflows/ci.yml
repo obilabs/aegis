@@ -197,6 +197,15 @@ jobs:
         # holders, and 113 running twice.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/license-seat-kinds.integration.test.sql
 
+      - name: Approval chain
+        # Migration 115: who approves is set on the service (or the
+        # organization default); request handling is only who fulfils; each
+        # request waiting for approval gets its current step with the reason
+        # (owner, catalog item owner, manager, IT when there is no one or the
+        # requester would approve their own); one waiting step per request;
+        # 115 running twice.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/approval-chain.integration.test.sql
+
       - name: Migration 111 moves real data
         # A second database built up to 110 only, loaded with data in the old
         # shape (applications with costs and owners, software, the old services

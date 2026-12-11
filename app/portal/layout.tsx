@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useState, useEffect, useRef, type JSX } from 'react'
 import { useSession, signOut } from '@/lib/auth-client'
 import { NewItemDropdown } from '@/components/NewItemDropdown'
+import { NotificationBell } from '@/components/NotificationBell'
 import GlobalSearch from '@/components/GlobalSearch'
 import { FeatureProvider, useFeatures } from '@/lib/hooks/useFeatures'
 import { FEATURES } from '@/lib/features'
@@ -514,6 +515,9 @@ function PortalShell({
                 <GlobalSearch />
               </div>
               
+              {/* Notifications (approvals and what happened to your requests) */}
+              <NotificationBell />
+
               {/* Notes Widget */}
               <div className="relative" ref={notesPanelRef}>
                 <button

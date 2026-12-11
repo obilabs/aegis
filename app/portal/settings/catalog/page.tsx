@@ -6,6 +6,7 @@ import type { FormField } from '@/components/features/DynamicFormRenderer'
 import { PeoplePanel } from '@/components/items/PeoplePanel'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
+import { APPROVAL_CHAINS, APPROVAL_CHAIN_LABELS, isApprovalChain, type ApprovalChain } from '@/lib/request-routing'
 
 interface CatalogItem {
   id: string
@@ -16,7 +17,10 @@ interface CatalogItem {
   icon: string | null
   display_order: number
   is_active: boolean
-  requires_approval: boolean
+  /** The item's own approval setting; null uses its service's (or the organization default). */
+  approval_chain: ApprovalChain | null
+  /** What it follows now: its own, its service's or the organization default. */
+  effective_approval_chain: ApprovalChain
   request_form: FormField[] | string
   estimated_fulfillment_days: number | null
   fulfillment_instructions: string | null
@@ -80,7 +84,7 @@ const emptyForm = {
   description: '',
   icon: '',
   category_id: '',
-  requires_approval: false,
+  approval_chain: '' as ApprovalChain | '',
   request_form: [] as FormField[],
   estimated_fulfillment_days: '',
   fulfillment_instructions: '',
@@ -153,7 +157,7 @@ export default function CatalogSettingsPage() {
       description: item.description || '',
       icon: item.icon || '',
       category_id: item.category_id || '',
-      requires_approval: item.requires_approval,
+      approval_chain: item.approval_chain ?? '',
       request_form: parseFormFields(item.request_form),
       estimated_fulfillment_days: item.estimated_fulfillment_days?.toString() || '',
       fulfillment_instructions: item.fulfillment_instructions || '',
@@ -182,6 +186,7 @@ export default function CatalogSettingsPage() {
         auto_category: form.auto_category || null,
         category_id: form.category_id || null,
         application_id: form.application_id || null,
+        approval_chain: form.approval_chain || null,
       }
 
       setSaveError('')
@@ -319,10 +324,13 @@ export default function CatalogSettingsPage() {
                       {item.category_name || '—'}
                     </td>
                     <td className="p-4 text-sm">
-                      {item.requires_approval ? (
-                        <span className="text-amber-400">Required</span>
-                      ) : (
-                        <span className="text-slate-500">None</span>
+                      <span className={item.effective_approval_chain === 'none' ? 'text-slate-500' : 'text-amber-400'}>
+                        {APPROVAL_CHAIN_LABELS[item.effective_approval_chain]}
+                      </span>
+                      {!item.approval_chain && (
+                        <span className="block text-xs text-slate-500">
+                          {item.application_id ? 'From its service' : 'Organization default'}
+                        </span>
                       )}
                     </td>
                     <td className="p-4 text-sm text-slate-300">
@@ -503,21 +511,29 @@ export default function CatalogSettingsPage() {
                     ))}
                   </select>
                   <p className="text-xs text-slate-500 mt-1">
-                    Requests for an application are approved by its service&apos;s owner and done by IT, unless the
-                    service says otherwise (Settings &gt; Services).
+                    Who approves requests for an application, and who does the work, is set on its service
+                    (Settings &gt; Services).
                   </p>
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <label className="flex items-center gap-2 text-sm text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={form.requires_approval}
-                      onChange={(e) => setForm({ ...form, requires_approval: e.target.checked })}
-                      className="rounded border-slate-600 bg-slate-800 text-brand-500"
-                    />
-                    Requires approval
-                  </label>
+                <div>
+                  <label htmlFor="catalog-approval" className="block text-sm font-medium text-slate-300 mb-1">Who approves</label>
+                  <select
+                    id="catalog-approval"
+                    value={form.approval_chain}
+                    onChange={(e) => setForm({ ...form, approval_chain: isApprovalChain(e.target.value) ? e.target.value : '' })}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded-lg text-slate-200 focus:border-brand-500 focus:outline-none"
+                  >
+                    <option value="">
+                      {form.application_id ? 'Use the service\'s setting' : 'Use the organization default'}
+                    </option>
+                    {APPROVAL_CHAINS.map(c => <option key={c} value={c}>{APPROVAL_CHAIN_LABELS[c]}</option>)}
+                  </select>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Leave it on the first choice to follow the application&apos;s service (Settings &gt; Services) or,
+                    with no application, the organization default (also on Settings &gt; Services). A request keeps
+                    the setting it was submitted with.
+                  </p>
                 </div>
 
                 <div>

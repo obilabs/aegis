@@ -2,6 +2,8 @@ import { pool } from '@/lib/db'
 import { requireStaff } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
+import { createStandIn } from '@/lib/stand-ins'
+import { getClientIp } from '@/lib/audit'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -78,37 +80,24 @@ export async function POST(request: NextRequest) {
     if (!body.ends_at) {
       return NextResponse.json({ error: 'End date is required' }, { status: 400 })
     }
-    if (body.delegator_id === body.delegate_id) {
-      return NextResponse.json({ error: 'Delegator and delegate must be different users' }, { status: 400 })
-    }
-    if (new Date(body.starts_at) >= new Date(body.ends_at)) {
-      return NextResponse.json({ error: 'Start date must be before end date' }, { status: 400 })
-    }
-
-    const result = await pool.query(`
-      INSERT INTO delegation_transfers (
-        organization_id, delegator_id, delegate_id,
-        delegation_type, actions,
-        starts_at, ends_at,
-        notify_on_action, reason,
-        created_by
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      RETURNING *
-    `, [
+    // Same checks and audit as My Account's own stand-in (lib/stand-ins.ts).
+    const result = await createStandIn({
       orgId,
-      body.delegator_id,
-      body.delegate_id,
-      body.delegation_type.trim(),
-      body.actions || null,
-      body.starts_at,
-      body.ends_at,
-      body.notify_on_action ?? true,
-      body.reason?.trim() || null,
-      userId,
-    ])
+      delegatorId: body.delegator_id,
+      delegateId: body.delegate_id,
+      delegationType: body.delegation_type.trim(),
+      actions: body.actions || null,
+      startsAt: body.starts_at,
+      endsAt: body.ends_at,
+      notifyOnAction: body.notify_on_action ?? true,
+      reason: body.reason?.trim() || null,
+      createdBy: userId,
+      selfService: false,
+      actorIp: getClientIp(request.headers),
+    })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
-    return NextResponse.json(result.rows[0], { status: 201 })
+    return NextResponse.json(result.row, { status: 201 })
   } catch (error) {
     console.error('Error creating delegation transfer:', error)
     return NextResponse.json({ error: 'Failed to create delegation transfer' }, { status: 500 })

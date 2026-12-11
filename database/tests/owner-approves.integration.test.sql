@@ -1,10 +1,12 @@
 -- Integration test: migration 110 (the owner approves, IT does the work).
 --
---   T01  services.request_handling (applications.request_handling until 111):
---        default owner_approves, CHECK refuses anything else.
+--   T01  services.request_handling (applications.request_handling until 111;
+--        who fulfils since 115): default it_fulfils, CHECK refuses anything
+--        else, the pre-115 values included.
 --   T02  catalog_item_owner: fits a contact and a catalog item only, one per
 --        item, and a hard-deleted catalog item takes its links with it.
---   T03  request_approvals.decided_as takes only owner / it / admin_override;
+--   T03  request_approvals.decided_as takes only the known values (115 added
+--        manager / stand_in / it_override to 110's owner / it / admin_override);
 --        a request's requester is a contact; purging the contact keeps the
 --        request and stamps requester_erased_at (as migration 100 does).
 --   T04  Running 110 on sample rows shaped like a 109 database:
@@ -41,13 +43,17 @@ DO $$
 DECLARE v_svc uuid;
 BEGIN
   INSERT INTO services (organization_id, name) VALUES (oa_v('org'), 'T01 service') RETURNING id INTO v_svc;
-  ASSERT (SELECT request_handling FROM services WHERE id = v_svc) = 'owner_approves',
-    'T01: the default is not owner_approves';
-  UPDATE services SET request_handling = 'it_only' WHERE id = v_svc;
-  UPDATE services SET request_handling = 'owner_handles' WHERE id = v_svc;
+  ASSERT (SELECT request_handling FROM services WHERE id = v_svc) = 'it_fulfils',
+    'T01: the default is not it_fulfils';
+  UPDATE services SET request_handling = 'owner_fulfils' WHERE id = v_svc;
   BEGIN
     UPDATE services SET request_handling = 'manager_approves' WHERE id = v_svc;
     RAISE EXCEPTION 'T01: an unknown request_handling was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE services SET request_handling = 'owner_approves' WHERE id = v_svc;
+    RAISE EXCEPTION 'T01: a request_handling from before 115 was accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   BEGIN
@@ -111,7 +117,7 @@ BEGIN
   INSERT INTO request_approvals (request_id, approver_id, decision, decided_as) VALUES (v_sr, v_u, 'approved', 'owner');
   INSERT INTO request_approvals (request_id, approver_id, decision, decided_as) VALUES (v_sr, v_u, 'approved', 'admin_override');
   BEGIN
-    INSERT INTO request_approvals (request_id, approver_id, decision, decided_as) VALUES (v_sr, v_u, 'approved', 'manager');
+    INSERT INTO request_approvals (request_id, approver_id, decision, decided_as) VALUES (v_sr, v_u, 'approved', 'boss');
     RAISE EXCEPTION 'T03: an unknown decided_as was accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;

@@ -321,7 +321,7 @@ export async function POST(request: NextRequest) {
         category_id: catalogCategoryIds.get('Access & Applications'),
         item_type: 'service_request',
         icon: 'key',
-        requires_approval: true,
+        approval_chain: null, // the organization default
         estimated_fulfillment_days: 1,
         auto_category: 'Account',
         request_form: JSON.stringify([
@@ -339,7 +339,7 @@ export async function POST(request: NextRequest) {
         category_id: catalogCategoryIds.get('Account Management'),
         item_type: 'service_request',
         icon: 'user-plus',
-        requires_approval: false,
+        approval_chain: 'none',
         estimated_fulfillment_days: 2,
         auto_category: 'Account',
         request_form: JSON.stringify([
@@ -359,7 +359,7 @@ export async function POST(request: NextRequest) {
         category_id: catalogCategoryIds.get('Hardware'),
         item_type: 'service_request',
         icon: 'computer-desktop',
-        requires_approval: true,
+        approval_chain: null, // the organization default
         estimated_fulfillment_days: 5,
         auto_category: 'Hardware',
         request_form: JSON.stringify([
@@ -378,7 +378,7 @@ export async function POST(request: NextRequest) {
         category_id: catalogCategoryIds.get('Software'),
         item_type: 'service_request',
         icon: 'window',
-        requires_approval: true,
+        approval_chain: null, // the organization default
         estimated_fulfillment_days: 2,
         auto_category: 'Software',
         request_form: JSON.stringify([
@@ -396,7 +396,7 @@ export async function POST(request: NextRequest) {
         category_id: catalogCategoryIds.get('Account Management'),
         item_type: 'service_request',
         icon: 'user-minus',
-        requires_approval: false,
+        approval_chain: 'none',
         estimated_fulfillment_days: 3,
         auto_category: 'Account',
         request_form: JSON.stringify([
@@ -411,10 +411,10 @@ export async function POST(request: NextRequest) {
 
     for (const item of catalogItems) {
       await pool.query(
-        `INSERT INTO catalog_items (organization_id, name, slug, short_description, description, category_id, item_type, icon, requires_approval, estimated_fulfillment_days, auto_category, request_form)
+        `INSERT INTO catalog_items (organization_id, name, slug, short_description, description, category_id, item_type, icon, approval_chain, estimated_fulfillment_days, auto_category, request_form)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT DO NOTHING`,
-        [orgId, item.name, item.slug, item.short_description, item.description, item.category_id || null, item.item_type, item.icon, item.requires_approval, item.estimated_fulfillment_days, item.auto_category, item.request_form]
+        [orgId, item.name, item.slug, item.short_description, item.description, item.category_id || null, item.item_type, item.icon, item.approval_chain, item.estimated_fulfillment_days, item.auto_category, item.request_form]
       )
     }
 

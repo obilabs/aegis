@@ -4,11 +4,13 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useSession, authClient } from '@/lib/auth-client'
 import { TwoFactorSettings } from '@/components/account/TwoFactorSettings'
+import { StandInSettings } from '@/components/account/StandInSettings'
 
 /**
  * Personal account settings (distinct from org/admin config at /portal/settings).
  * Reached from the user-menu dropdown. Everything here is about YOUR account —
- * identity, password, 2FA, personal API keys — never organization configuration.
+ * identity, password, 2FA, your stand-in while you are away, personal API keys —
+ * never organization configuration.
  */
 export default function AccountPage() {
   const { data: session } = useSession()
@@ -98,6 +100,8 @@ export default function AccountPage() {
       </section>
 
       <TwoFactorSettings />
+
+      <StandInSettings />
 
       {/* Personal keys */}
       <section className="grid sm:grid-cols-2 gap-4">

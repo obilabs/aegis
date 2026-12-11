@@ -94,7 +94,6 @@ const ALLOWED: Record<string, Reason> = {
   'portal/notes/[id] DELETE': "caller's own quick notes (owner in WHERE)",
   'portal/notes/[id] PATCH': "caller's own quick notes (owner in WHERE)",
   'portal/policies/[id] POST': 'caller acknowledges a policy for themselves',
-  'portal/requests POST': 'anyone may request a catalog item for themselves',
   'portal/tasks GET': "caller's own personal tasks",
   'portal/tasks POST': "caller's own personal tasks",
   'portal/tasks/[id] DELETE': "caller's own personal tasks (owner in WHERE)",

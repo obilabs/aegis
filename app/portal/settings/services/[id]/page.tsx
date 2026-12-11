@@ -13,7 +13,9 @@ import { ServiceForm, emptyServiceForm, type ServiceFormValue } from '@/componen
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
-import { REQUEST_HANDLING_LABELS, type RequestHandling } from '@/lib/request-routing'
+import {
+  APPROVAL_CHAIN_HELP, APPROVAL_CHAIN_LABELS, REQUEST_HANDLING_LABELS, type ApprovalChain, type RequestHandling,
+} from '@/lib/request-routing'
 import {
   BILLING_PERIODS,
   BILLING_PERIOD_LABELS,
@@ -63,6 +65,7 @@ interface Service {
   vendor_id: string | null
   vendor_name: string | null
   request_handling: RequestHandling
+  approval_chain: ApprovalChain | null
   login_url: string | null
   notes: string | null
   is_active: boolean
@@ -107,6 +110,14 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
   const [licHolders, setLicHolders] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [orgDefault, setOrgDefault] = useState<ApprovalChain | null>(null)
+
+  useEffect(() => {
+    fetch('/api/portal/settings/request-approvals')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => setOrgDefault(d?.chain ?? null))
+      .catch(() => setOrgDefault(null))
+  }, [])
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/portal/settings/services/${id}`)
@@ -150,6 +161,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
       kind: service.kind || '',
       vendor_id: service.vendor_id || '',
       request_handling: service.request_handling,
+      approval_chain: service.approval_chain || '',
       login_url: service.login_url || '',
       notes: service.notes || '',
     })
@@ -253,7 +265,18 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
           <div><dt className="text-slate-500">Vendor</dt><dd className="text-slate-200">{service.vendor_name || 'None (in-house)'}</dd></div>
           <div><dt className="text-slate-500">Kind</dt><dd className="text-slate-200">{service.kind ? SERVICE_KIND_LABELS[service.kind] : 'Not set'}</dd></div>
-          <div><dt className="text-slate-500">Requests</dt><dd className="text-slate-200">{REQUEST_HANDLING_LABELS[service.request_handling]}</dd></div>
+          <div>
+            <dt className="text-slate-500">Who approves</dt>
+            <dd className="text-slate-200">
+              {service.approval_chain
+                ? APPROVAL_CHAIN_LABELS[service.approval_chain]
+                : `The organization default${orgDefault ? `: ${APPROVAL_CHAIN_LABELS[orgDefault]}` : ''}`}
+              {(service.approval_chain || orgDefault) && (
+                <p className="text-xs text-slate-500 mt-0.5">{APPROVAL_CHAIN_HELP[(service.approval_chain || orgDefault)!]}</p>
+              )}
+            </dd>
+          </div>
+          <div><dt className="text-slate-500">Who does the work</dt><dd className="text-slate-200">{REQUEST_HANDLING_LABELS[service.request_handling]}</dd></div>
           <div>
             <dt className="text-slate-500">Login URL</dt>
             <dd className="text-slate-200 break-all">
@@ -370,7 +393,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
       <Modal open={editing} onClose={() => setEditing(false)} size="lg">
         <Modal.Header><h2 className="text-lg font-semibold text-slate-100">Edit service</h2></Modal.Header>
         <Modal.Body className="space-y-4">
-          <ServiceForm value={form} onChange={setForm}
+          <ServiceForm value={form} onChange={setForm} orgDefault={orgDefault}
             currentVendor={service.vendor_id ? { id: service.vendor_id, name: service.vendor_name || 'Current vendor' } : null} />
           {saveError && <p role="alert" className="text-sm text-red-400">{saveError}</p>}
         </Modal.Body>

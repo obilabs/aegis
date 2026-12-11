@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { ITEM_CHAIN_SQL } from '@/lib/request-routing'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
     const items = await pool.query(`
       SELECT
         ci.id, ci.name, ci.slug, ci.short_description, ci.description,
-        ci.icon, ci.image_url, ci.requires_approval,
+        ci.icon, ci.image_url, (${ITEM_CHAIN_SQL} <> 'none') AS requires_approval,
         ci.estimated_fulfillment_days, ci.has_cost, ci.cost_amount,
         ci.display_order, ci.auto_category,
         sc.id as category_id, sc.name as category_name, sc.icon as category_icon

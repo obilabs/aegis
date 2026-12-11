@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
  * and licenses.
  *
  *   GET   staff    every service, with applications, licenses and seats used
- *   POST  admins   { name, description?, kind?, vendor_id?, request_handling?, login_url?, notes? }
+ *   POST  admins   { name, description?, kind?, vendor_id?, request_handling?, approval_chain?, login_url?, notes? }
  */
 export async function GET(request: NextRequest) {
   const ctx = await requireStaff(request)
@@ -34,11 +34,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Vendor not found' }, { status: 400 })
     }
     const res = await pool.query(
-      `INSERT INTO services (organization_id, name, description, kind, vendor_id, request_handling, login_url, notes, is_active)
-       VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'owner_approves'), $7, $8, COALESCE($9, true))
+      `INSERT INTO services (organization_id, name, description, kind, vendor_id, request_handling, approval_chain, login_url, notes, is_active)
+       VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'it_fulfils'), $7, $8, $9, COALESCE($10, true))
        RETURNING id, name`,
       [admin.orgId, f.name, f.description ?? null, f.kind ?? null, f.vendor_id ?? null,
-       f.request_handling ?? null, f.login_url ?? null, f.notes ?? null, f.is_active ?? null],
+       f.request_handling ?? null, f.approval_chain ?? null, f.login_url ?? null, f.notes ?? null, f.is_active ?? null],
     )
     const row = res.rows[0]
     logAudit({

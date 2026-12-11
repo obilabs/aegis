@@ -147,10 +147,6 @@
     "rawButton": 1,
     "adhocPill": 0
   },
-  "app/portal/requests/[id]/page.tsx": {
-    "rawButton": 1,
-    "adhocPill": 0
-  },
   "app/portal/reset-password/page.tsx": {
     "rawButton": 3,
     "adhocPill": 0
