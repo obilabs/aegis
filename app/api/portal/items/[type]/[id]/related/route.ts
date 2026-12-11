@@ -2,7 +2,9 @@ import { requireUser, type AccessContext } from '@/lib/access'
 import { auth } from '@/lib/auth'
 import { getClientIp } from '@/lib/audit'
 import { addLink, listLinks, normalizeRole, removeLinks, type ItemRef } from '@/lib/item-links'
-import { RELATED_ADDABLE_TYPES, linkRolesFor } from '@/lib/item-types'
+import { RELATED_ADDABLE_TYPES, isPeopleRole, linkRolesFor } from '@/lib/item-types'
+import { getTrackedRoles, isRoleShown, roleTurnedOffMessage } from '@/lib/people-role-settings'
+import { pool } from '@/lib/db'
 import {
   isRelatedType,
   loadRelated,
@@ -26,7 +28,8 @@ import { NextRequest, NextResponse } from 'next/server'
  * its type's own rule (lib/related-items.ts); the rest are counted in
  * `hidden`, with no names. Adding or removing a link needs edit rights on
  * both ends. Everything goes through lib/item-links.ts, and the database
- * audits each change with the actor passed here.
+ * audits each change with the actor passed here. People roles turned off in
+ * Settings > People roles are neither listed, offered nor changed.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -86,7 +89,9 @@ export async function GET(request: NextRequest, { params }: Params) {
   try {
     const r = await resolve(request, params)
     if (r instanceof NextResponse) return r
-    const links = await listLinks({ orgId: r.ctx.orgId, item: r.ref })
+    const tracked = await getTrackedRoles(r.ctx.orgId, pool)
+    // People roles turned off in Settings > People roles are hidden; their links stay.
+    const links = (await listLinks({ orgId: r.ctx.orgId, item: r.ref })).filter(l => isRoleShown(l.role, tracked))
     const related = await loadRelated(r.viewer, r.ref, links)
     const staff = allows(r.ctx.perms, { level: 'staff' })
     const addTypes = !r.item.canEdit || !staff ? [] : RELATED_ADDABLE_TYPES.filter(t =>
@@ -95,7 +100,7 @@ export async function GET(request: NextRequest, { params }: Params) {
       item: { type: r.ref.type, id: r.ref.id, name: r.item.name, url: r.item.url },
       ...related,
       canEdit: r.item.canEdit,
-      addTypes: addTypes.map(t => ({ type: t, roles: linkRolesFor(r.ref.type, t) })),
+      addTypes: addTypes.map(t => ({ type: t, roles: linkRolesFor(r.ref.type, t, tracked) })),
     })
   } catch (error) {
     console.error('Error listing related items:', error)
@@ -119,6 +124,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
     if (role !== null && !linkRolesFor(r.ref.type, other.ref.type).includes(role)) {
       return NextResponse.json({ error: 'That role does not fit these two items' }, { status: 400 })
+    }
+    if (isPeopleRole(role) && !(await getTrackedRoles(r.ctx.orgId, pool)).includes(role)) {
+      return NextResponse.json({ error: roleTurnedOffMessage(role) }, { status: 400 })
     }
     const note = typeof body?.note === 'string' ? body.note.trim() : ''
     if (note.length > MAX_NOTE) {
@@ -147,6 +155,9 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     if (other instanceof NextResponse) return other
     if (body?.role !== null && typeof body?.role !== 'string') {
       return NextResponse.json({ error: 'role must be the link\'s role, or null' }, { status: 400 })
+    }
+    if (isPeopleRole(body.role) && !(await getTrackedRoles(r.ctx.orgId, pool)).includes(body.role)) {
+      return NextResponse.json({ error: roleTurnedOffMessage(body.role) }, { status: 400 })
     }
 
     const removed = await removeLinks({

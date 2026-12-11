@@ -10,6 +10,7 @@ import {
   removePerson,
   type ItemType,
 } from '@/lib/item-links'
+import { getTrackedRoles } from '@/lib/people-role-settings'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -24,7 +25,9 @@ import { NextRequest, NextResponse } from 'next/server'
  * Checked like the item itself: staff read every type here; changing the
  * people of an application, catalog item, service or license needs admin, as
  * editing them does; the others need staff, as editing them does. Reads and writes go through
- * lib/item-links.ts, so every change is audited with the actor.
+ * lib/item-links.ts, so every change is audited with the actor. A role turned
+ * off in Settings > People roles is not listed and is refused (400); its links
+ * are kept.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -113,9 +116,14 @@ export async function GET(
     if (ctx instanceof NextResponse) return ctx
     const r = await resolve(ctx, params)
     if (r instanceof NextResponse) return r
-    const people = await listPeople({ orgId: r.ctx.orgId, item: { type: r.type, id: r.id } })
+    const [people, tracked] = await Promise.all([
+      listPeople({ orgId: r.ctx.orgId, item: { type: r.type, id: r.id } }),
+      getTrackedRoles(r.ctx.orgId, pool),
+    ])
     return NextResponse.json({
-      roles: peopleRolesFor(r.type).map(role => ({ role, label: PEOPLE_ROLE_LABELS[role] })),
+      roles: peopleRolesFor(r.type)
+        .filter(role => tracked.includes(role))
+        .map(role => ({ role, label: PEOPLE_ROLE_LABELS[role] })),
       people,
       canEdit: mayWrite(r),
     })

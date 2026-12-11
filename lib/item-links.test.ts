@@ -290,9 +290,11 @@ describe('people roles', () => {
   })
 
   it('adds a role the item can have, and refuses one it cannot', async () => {
+    query.mockResolvedValueOnce({ rows: [{ settings: {} }], rowCount: 1 }) // every role tracked
     query.mockResolvedValueOnce({ rows: [{ id: 'new' }], rowCount: 1 })
     expect(await addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'sme' })).toBe(true)
-    expect(query.mock.calls[0][1].slice(3, 8)).toEqual(['asset', LOW, 'contact', CONTACT, 'sme'])
+    expect(String(query.mock.calls[0][0])).toContain('FROM organizations')
+    expect(query.mock.calls[1][1].slice(3, 8)).toEqual(['asset', LOW, 'contact', CONTACT, 'sme'])
 
     await expect(addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'site_contact' }))
       .rejects.toBeInstanceOf(PeopleRoleError)
@@ -324,10 +326,39 @@ describe('people roles', () => {
   })
 
   it('removes a role and says whether anything was removed', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 }) // settings: every role tracked
     query.mockResolvedValueOnce({ rows: [], rowCount: 1 })
     expect(await removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' })).toBe(true)
-    expect(query.mock.calls[0][1].slice(2)).toEqual([ORG, 'contact', CONTACT, 'location', LOW, false, 'site_contact'])
+    expect(query.mock.calls[1][1].slice(2)).toEqual([ORG, 'contact', CONTACT, 'location', LOW, false, 'site_contact'])
     expect(await removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' })).toBe(false)
+  })
+
+  it('refuses to give or take away a role that is turned off, and changes no link', async () => {
+    const off = { rows: [{ settings: { people_roles_tracked: ['owner', 'service_owner'] } }], rowCount: 1 }
+    query.mockResolvedValue(off)
+    await expect(addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'sme' }))
+      .rejects.toThrow('The Subject matter expert role is turned off in Settings > People roles')
+    await expect(removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' }))
+      .rejects.toBeInstanceOf(PeopleRoleError)
+    expect(query.mock.calls.every(c => !/INSERT|DELETE/.test(String(c[0])))).toBe(true)
+
+    // A role one person holds at a time is checked inside its transaction, which is rolled back.
+    client.query.mockImplementation(async (sql: string) =>
+      sql.includes('FROM organizations')
+        ? { rows: [{ settings: { people_roles_tracked: [] } }], rowCount: 1 }
+        : { rows: [], rowCount: 0 })
+    await expect(addPerson({ orgId: ORG, item: { type: 'service', id: LOW }, contactId: CONTACT, role: 'service_owner' }))
+      .rejects.toThrow(/Service owner role is turned off/)
+    const sqls = client.query.mock.calls.map(c => String(c[0]))
+    expect(sqls.some(q => /INSERT|DELETE/.test(q))).toBe(false)
+    expect(sqls[sqls.length - 1]).toBe('ROLLBACK')
+  })
+
+  it('lists only tracked roles, reading the setting in the same query', async () => {
+    await listPeople({ orgId: ORG, item: { type: 'service', id: LOW } })
+    const sql = String(query.mock.calls[0][0])
+    expect(sql).toContain('JOIN organizations org ON org.id = $1')
+    expect(sql).toContain("org.settings -> 'people_roles_tracked'")
   })
 
   it('resolves the service owner to a user account', async () => {

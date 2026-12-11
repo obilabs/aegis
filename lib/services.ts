@@ -14,6 +14,7 @@
  */
 
 import { pool } from '@/lib/db'
+import { roleTrackedSql } from '@/lib/people-role-settings'
 import { REQUEST_HANDLING, isRequestHandling, type RequestHandling } from '@/lib/request-routing'
 import { BILLING_PERIODS, SERVICE_KINDS, type BillingPeriod, type ServiceKind } from '@/lib/services-display'
 
@@ -187,7 +188,7 @@ export async function isOrgCompany(orgId: string, companyId: string): Promise<bo
   return res.rows.length > 0
 }
 
-/** The person holding the service_owner role, for lists. */
+/** The person holding the service_owner role, for lists (none while the role is turned off). */
 const OWNER_JOIN = `
   LEFT JOIN LATERAL (
     SELECT c.id AS contact_id,
@@ -195,8 +196,10 @@ const OWNER_JOIN = `
            COALESCE(c.is_deleted, false) AS former
       FROM item_links il
       JOIN contacts c ON c.id = il.a_id
+      JOIN organizations org ON org.id = il.organization_id
      WHERE il.organization_id = s.organization_id AND il.b_type = 'service' AND il.b_id = s.id
        AND il.a_type = 'contact' AND il.role = 'service_owner'
+       AND ${roleTrackedSql('org.settings', 'il.role')}
      LIMIT 1
   ) o ON true`
 

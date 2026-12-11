@@ -130,6 +130,11 @@ export function PeoplePanel({
       </div>
       <div className="p-4 space-y-4">
         {!loaded && <p className="text-sm text-slate-500">Loading...</p>}
+        {loaded && !error && roles.length === 0 && (
+          <p className="text-sm text-slate-500">
+            These roles are turned off in <Link href="/portal/settings/people-roles" className="text-brand-400 hover:text-brand-300">Settings &gt; People roles</Link>.
+          </p>
+        )}
         {loaded && roles.map(r => {
           const holders = people.filter(p => p.role === r.role)
           return (

@@ -30,6 +30,7 @@ import {
   type ItemType,
   type PeopleRole,
 } from '@/lib/item-types'
+import { getTrackedRoles, roleTrackedSql, roleTurnedOffMessage } from '@/lib/people-role-settings'
 
 // Re-exported so callers keep one import for links.
 export {
@@ -233,7 +234,8 @@ export async function countLinkedItems(
  * For each of several items of one type, how many distinct items it is linked
  * to, of any type: the "Used on (N)" and Related panel count. Leaves out the
  * people roles that the item's People section shows instead (see
- * isShownInPeople), so the number matches the Related panel's total.
+ * isShownInPeople) and people roles the organization does not track
+ * (lib/people-role-settings.ts), so the number matches the Related panel's total.
  */
 export async function countRelatedItems(
   input: { orgId: string; itemType: ItemType; itemIds: string[] },
@@ -251,7 +253,9 @@ export async function countRelatedItems(
        SELECT b_id, a_type, a_id, role FROM item_links
         WHERE organization_id = $1 AND b_type = $2 AND b_id = ANY($3::uuid[])
      ) l
+     CROSS JOIN (SELECT settings FROM organizations WHERE id = $1) org
      WHERE NOT (COALESCE(role, '') = ANY($4::text[]))
+       AND ${roleTrackedSql('org.settings', 'l.role')}
      GROUP BY item_id`,
     [input.orgId, input.itemType, input.itemIds, skipRoles],
   )
@@ -309,6 +313,7 @@ export interface ItemPerson {
 
 /**
  * The people roles of one item, departed people included (shown as former).
+ * Roles the organization does not track are left out; their links stay.
  * Ordered by role, then name.
  */
 export async function listPeople(
@@ -330,7 +335,9 @@ export async function listPeople(
        ) l
        JOIN contacts c ON c.id = l.contact_id
        LEFT JOIN companies co ON co.id = c.company_id
+       JOIN organizations org ON org.id = $1
       WHERE l.role = ANY($4::text[])
+        AND ${roleTrackedSql('org.settings', 'l.role')}
       ORDER BY array_position($4::text[], l.role), c.is_deleted, name, l.id`,
     [input.orgId, item.type, item.id, [...PEOPLE_ROLES]],
   )
@@ -357,6 +364,15 @@ function checkPeopleRole(item: ItemRef, role: unknown): PeopleRole {
 }
 
 /**
+ * Refuse a role the organization does not track. Its links are kept as they
+ * are, hidden, until the role is turned back on, so they are neither added
+ * to nor removed.
+ */
+export async function assertTracked(orgId: string, role: PeopleRole, db: Queryable = pool): Promise<void> {
+  if (!(await getTrackedRoles(orgId, db)).includes(role)) throw new PeopleRoleError(roleTurnedOffMessage(role))
+}
+
+/**
  * Give a contact a people role on an item. For a role one person holds at a
  * time (service owner) the previous holder is replaced, in one
  * transaction. Returns false when the contact already holds the role.
@@ -372,11 +388,13 @@ export async function addPerson(input: {
   const role = checkPeopleRole(item, input.role)
   const contact: ItemRef = { type: 'contact', id: input.contactId }
   if (!SINGLE_HOLDER_ROLES.includes(role)) {
+    await assertTracked(input.orgId, role)
     return (await addLink({ orgId: input.orgId, from: item, to: contact, role, actor: input.actor })) !== null
   }
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    await assertTracked(input.orgId, role, client)
     const current = await listPeople({ orgId: input.orgId, item }, client)
     const holders = current.filter(p => p.role === role)
     if (holders.some(p => p.contactId === contact.id.toLowerCase())) {
@@ -397,7 +415,7 @@ export async function addPerson(input: {
   }
 }
 
-/** Take a people role away from a contact. Returns whether a link was removed. */
+/** Take a people role away from a contact (not one that is turned off). Returns whether a link was removed. */
 export async function removePerson(input: {
   orgId: string
   item: ItemRef
@@ -407,6 +425,7 @@ export async function removePerson(input: {
 }): Promise<boolean> {
   const item = checkRef(input.item)
   const role = checkPeopleRole(item, input.role)
+  await assertTracked(input.orgId, role)
   const n = await removeLinks({
     orgId: input.orgId, from: item, to: { type: 'contact', id: input.contactId }, role, actor: input.actor,
   })

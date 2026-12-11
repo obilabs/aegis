@@ -178,6 +178,13 @@ describe('countRelatedItems (Used on)', () => {
     expect(query.mock.calls[1][1][3]).toEqual([...PEOPLE_ROLES])
     expect(String(query.mock.calls[1][0])).toContain('count(DISTINCT (other_type, other_id))')
   })
+
+  it('leaves out people roles the organization does not track, as the panel does', async () => {
+    await countRelatedItems({ orgId: ORG, itemType: 'credential', itemIds: [C1] })
+    const sql = String(query.mock.calls[0][0])
+    expect(sql).toContain('FROM organizations WHERE id = $1')
+    expect(sql).toContain("org.settings -> 'people_roles_tracked'")
+  })
 })
 
 describe('link roles', () => {
@@ -189,6 +196,12 @@ describe('link roles', () => {
     expect(linkRolesFor('document', 'domain')).toEqual([])
     expect(linkRolesFor('service', 'contact')).toEqual(['owner', 'sme'])
     expect(linkRolesFor('contact', 'license')).toEqual(['license_holder'])
+  })
+
+  it('offers only the people roles the organization tracks', () => {
+    expect(linkRolesFor('kb_article', 'contact', ['owner', 'license_holder'])).toEqual(['owner'])
+    expect(linkRolesFor('contact', 'location', ['license_holder'])).toEqual([])
+    expect(linkRolesFor('asset', 'credential', [])).toEqual(['admin_login', 'service_account'])
   })
 
   it('labels fixed roles and makes stored free text readable', () => {

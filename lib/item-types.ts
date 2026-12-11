@@ -151,14 +151,15 @@ const LINK_ROLE_LABELS: Record<LinkRole, string> = {
 
 /**
  * The roles offered for a link between these two types: the people roles that
- * fit (except a role one person holds at a time, which is set in People), a
+ * fit (except a role one person holds at a time, which is set in People, and
+ * any not in `tracked`, the roles the organization tracks; default all), a
  * credential's login kinds, and "runs on" between assets and what they run.
  */
-export function linkRolesFor(x: ItemType, y: ItemType): string[] {
+export function linkRolesFor(x: ItemType, y: ItemType, tracked: readonly PeopleRole[] = PEOPLE_ROLES): string[] {
   const roles: string[] = []
   const other = x === 'contact' ? y : y === 'contact' ? x : null
   if (other && other !== 'contact') {
-    for (const r of peopleRolesFor(other)) if (!SINGLE_HOLDER_ROLES.includes(r)) roles.push(r)
+    for (const r of peopleRolesFor(other)) if (!SINGLE_HOLDER_ROLES.includes(r) && tracked.includes(r)) roles.push(r)
   }
   if (x === 'credential' || y === 'credential') roles.push('admin_login', 'service_account')
   const runs: ItemType[] = ['application', 'service']

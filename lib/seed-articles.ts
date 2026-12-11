@@ -23,7 +23,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     articles: [
       'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
-      'aegis-request-approvals', 'aegis-services-licenses',
+      'aegis-request-approvals', 'aegis-services-licenses', 'aegis-people-roles-settings',
     ],
   },
   {
@@ -98,7 +98,10 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // services model (migration 111); `aegis-request-approvals` and
 // `aegis-people-and-ownership` now put request handling and the owner on the
 // service, and describe license holders.
-export const CONTENT_VERSION = 26
+// Bumped to 27 (2026-12-11) for `aegis-people-roles-settings`, added with
+// Settings > People roles (which roles an organization tracks);
+// `aegis-services-licenses` links to it.
+export const CONTENT_VERSION = 27
 
 interface SystemArticle {
   slug: string
@@ -1958,10 +1961,54 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <ul>
 <li><a href="/portal/kb/aegis-request-approvals">Who Approves a Service Request</a></li>
 <li><a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible: People Roles and Asset Ownership</a></li>
+<li><a href="/portal/kb/aegis-people-roles-settings">People Roles: Which Ones to Track</a></li>
 <li><a href="/portal/kb/aegis-related-items">Related Items</a></li>
 <li><a href="/portal/kb/aegis-companies">Company Management</a></li>
 </ul>`,
     contentPlain: `Services, Applications and Licenses. Aegis keeps what your organization uses in one model, each fact written once. Vendor: a company of type Vendor under Companies (none for in-house). Service: what you use (Microsoft 365, payroll), Cloud or Internal, with a vendor, login address, owner and request handling. Applications: what people ask for (Outlook, Teams), shown in catalog request forms with access levels. Licenses: what you pay for, with cost, how often it is charged, seat count and renewal date. Seats: who holds a license, each a person from Contacts. Admins manage them in Settings > Services; staff can look. Open a service to change details, add or deactivate applications and licenses, and set people; open a license to give or take back seats. The service owner (People panel on the service) approves requests for all its applications and the service's request handling says whether IT or the owner does the work; other owners and experts do not decide requests (see Who approves a service request). A seat is a license holder link, given from the license's Seats panel and recorded in the activity log; seats show as used / total, or only used when the total is left empty (not counted). More holders than seats is recorded and marked, not refused. A cost nobody entered shows as No cost entered, never zero. The My Software dashboard card lists the licenses a person holds. Deactivate rather than delete: history stays readable, and a service with applications or licenses cannot be deleted. Upgrading from earlier versions made one service per application name, carried vendor, cost and license type into the service and a license, turned software records into services and made the application owner the service owner (other application owners of the same service became its owners); records that did not fit were kept in backup tables.`,
+  },
+  {
+    slug: 'aegis-people-roles-settings',
+    title: 'People Roles: Which Ones to Track',
+    summary: 'Choose which people roles your organization keeps track of in Settings > People roles. Turning a role off hides it; nothing is deleted.',
+    content: `<h2>People Roles: Which Ones to Track</h2>
+<p>Aegis can record who is responsible for things: who owns a service, who knows an asset well, who to ask about a location. Not every organization keeps all of these. In <em>Settings &gt; People roles</em> an administrator ticks the roles your organization cares about, then fills them in where they exist. Staff can look at the page; only an administrator can change it.</p>
+
+<h3>The roles and why each exists</h3>
+<ul>
+<li><strong>Service owner</strong>: approves who gets access to a service before they use it. One person per service.</li>
+<li><strong>Subject matter expert</strong>: knows a service or asset well and answers people's questions before they go to the admins.</li>
+<li><strong>Site contact</strong>: the person to ask about a location.</li>
+<li><strong>Owner</strong>: accountable for an asset, application, service or knowledge base article.</li>
+<li><strong>Vendor contact</strong>: the person to reach at a vendor company.</li>
+<li><strong>Catalog item owner</strong>: approves one catalog item instead of the service owner.</li>
+</ul>
+<p>Beside each role the page shows how many people hold it, counted from the links that exist, so you can see what you would be hiding before you turn one off.</p>
+<p><strong>License holders</strong> are always tracked, because they are how seats are counted (see <a href="/portal/kb/aegis-services-licenses">Services, applications and licenses</a>). <strong>Reporting managers</strong> are not a role here: they come from each person's manager field.</p>
+
+<h3>What turning a role off does</h3>
+<ul>
+<li>The role disappears from every <em>People</em> panel and from the role choices in <em>Related</em>, and the people who hold it are no longer listed there or in the services and catalog lists.</li>
+<li>Nobody can be given the role, and nobody can be taken off it, until it is turned back on. Aegis answers that the role is turned off in Settings &gt; People roles.</li>
+<li><strong>Service owner off</strong>: access requests no longer wait for the service owner; they go to IT for approval, as they do for a service with no owner.</li>
+<li><strong>Catalog item owner off</strong>: a catalog item's own owner no longer decides; the service owner does, or IT when there is none.</li>
+</ul>
+<p>Before a role with holders is turned off, Aegis asks you to confirm and says how many links will be kept but hidden.</p>
+
+<h3>Nothing is deleted</h3>
+<p>Turning a role off never removes anyone's role. The links stay exactly as they were, hidden. Turn the role back on and every holder shows again, in the same places. Each change to this setting is recorded in the activity log with the roles tracked before and after.</p>
+
+<h3>A fresh install</h3>
+<p>Every role starts turned on, and so does every role on an install from before this setting existed, so nothing you recorded earlier is hidden until you choose.</p>
+
+<h3>Related articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible: People Roles and Asset Ownership</a></li>
+<li><a href="/portal/kb/aegis-services-licenses">Services, Applications and Licenses</a></li>
+<li><a href="/portal/kb/aegis-request-approvals">Who Approves a Service Request</a></li>
+<li><a href="/portal/kb/aegis-related-items">Related Items</a></li>
+</ul>`,
+    contentPlain: `People Roles: Which Ones to Track. In Settings > People roles an administrator ticks the people roles the organization keeps track of, then fills them in where they exist; staff can look, only an administrator can change it. Service owner: approves who gets access to a service before they use it. Subject matter expert: knows a service or asset well and answers people's questions before they go to the admins. Site contact: the person to ask about a location. Owner: accountable for an asset, application, service or knowledge base article. Vendor contact: the person to reach at a vendor company. Catalog item owner: approves one catalog item instead of the service owner. The page shows how many people hold each role. License holders are always tracked because they count seats (see Services, applications and licenses). Reporting managers come from each person's manager field and are not a role here. Turning a role off hides it from People panels, Related role choices and listings, and the services and catalog lists; the role cannot be given or taken away until it is turned back on. Service owner off: access requests go to IT for approval. Catalog item owner off: the service owner decides, or IT. Turning off a role with holders asks for confirmation and says how many links are kept but hidden. Nothing is deleted: links stay as they were and show again when the role is turned back on. Each change is recorded in the activity log with before and after. Every role starts on, including on installs from before this setting.`,
   },
   {
     slug: 'aegis-related-items',

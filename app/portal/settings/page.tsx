@@ -30,6 +30,7 @@ import {
   ArchiveBoxIcon,
   LockClosedIcon,
   LightBulbIcon,
+  IdentificationIcon,
 } from '@heroicons/react/24/outline'
 
 interface SettingsSection {
@@ -104,6 +105,12 @@ const settingsSections: SettingsSection[] = [
         description: 'Define role capabilities and access ceilings',
         href: '/portal/settings/roles',
         icon: <ShieldCheckIcon className="h-6 w-6" />,
+      },
+      {
+        name: 'People roles',
+        description: 'Which roles you track: owners, experts, site and vendor contacts',
+        href: '/portal/settings/people-roles',
+        icon: <IdentificationIcon className="h-6 w-6" />,
       },
       {
         name: 'Company Email',

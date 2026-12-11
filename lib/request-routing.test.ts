@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { UserPermissions } from './permissions'
 import {
   REQUEST_HANDLING,
+  ROUTING_JOIN,
   approverOf,
   decide,
   fulfilmentAssignee,
@@ -83,5 +84,33 @@ describe('owner_handles', () => {
     const none = routing('owner_handles', null)
     expect(approverOf(none)).toEqual({ kind: 'it' })
     expect(fulfilmentAssignee(none)).toBeNull()
+  })
+})
+
+describe('people roles turned off in Settings > People roles', () => {
+  // The owner subqueries, split at UNION ALL: the catalog item owner first, then the service owner.
+  const [catalogBranch, serviceBranch] = ROUTING_JOIN.split('UNION ALL')
+
+  it('reads the setting from the organization, in the join every reader uses', () => {
+    expect(ROUTING_JOIN).toContain('LEFT JOIN organizations rr_org ON rr_org.id = ci.organization_id')
+  })
+
+  it('ignores a catalog item owner while that role is off', () => {
+    expect(catalogBranch).toContain("il.role = 'catalog_item_owner'")
+    expect(catalogBranch).toContain("rr_org.settings -> 'people_roles_tracked') @> to_jsonb(('catalog_item_owner')::text)")
+    expect(catalogBranch).not.toContain("to_jsonb(('service_owner')::text)")
+  })
+
+  it('ignores a service owner while that role is off, so IT approves', () => {
+    expect(serviceBranch).toContain("il.role = 'service_owner'")
+    expect(serviceBranch).toContain("rr_org.settings -> 'people_roles_tracked') @> to_jsonb(('service_owner')::text)")
+    // No owner found is the existing path: IT decides, the ticket goes to the IT queue.
+    const none = routingFromRow({ rr_handling: 'owner_approves', rr_owner_user_id: null })
+    expect(approverOf(none)).toEqual({ kind: 'it' })
+    expect(fulfilmentAssignee({ ...none, handling: 'owner_handles' })).toBeNull()
+  })
+
+  it('keeps every role on when the setting was never saved', () => {
+    expect(ROUTING_JOIN).toContain("jsonb_typeof(rr_org.settings -> 'people_roles_tracked') IS DISTINCT FROM 'array'")
   })
 })

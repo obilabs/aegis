@@ -5,6 +5,7 @@ import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
 import { NextRequest, NextResponse } from 'next/server'
 import { CATALOG_OWNER_MOVED, isOrgApplication } from '@/lib/item-links'
+import { roleTrackedSql } from '@/lib/people-role-settings'
 
 /**
  * GET all catalog items for admin management (including inactive).
@@ -35,14 +36,17 @@ export async function GET(request: NextRequest) {
       FROM catalog_items ci
       LEFT JOIN service_categories sc ON ci.category_id = sc.id
       LEFT JOIN applications app ON app.id = ci.application_id AND app.organization_id = ci.organization_id
-      -- The item's own owner is a catalog_item_owner link to a contact (migration 110).
+      -- The item's own owner is a catalog_item_owner link to a contact (migration 110),
+      -- shown only while the role is tracked (Settings > People roles).
       LEFT JOIN LATERAL (
         SELECT NULLIF(btrim(concat_ws(' ', oc.first_name, oc.last_name)), '') as name,
                COALESCE(oc.is_deleted, false) as former
           FROM item_links il
           JOIN contacts oc ON oc.id = il.b_id
+          JOIN organizations org ON org.id = il.organization_id
          WHERE il.organization_id = ci.organization_id AND il.a_type = 'catalog_item'
            AND il.a_id = ci.id AND il.b_type = 'contact' AND il.role = 'catalog_item_owner'
+           AND ${roleTrackedSql('org.settings', 'il.role')}
          LIMIT 1
       ) o ON true
       WHERE ci.organization_id = $1

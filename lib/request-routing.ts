@@ -13,9 +13,10 @@
  *   owner_handles   the owner approves and the ticket is assigned to them
  *
  * A catalog item with no application follows the default. When no owner can
- * be found (none set, or the owner has left or their account is disabled) IT
- * approves. "IT" here is what could approve before: an administrator or a
- * role with the triage capability. An administrator may also decide a
+ * be found (none set, the owner has left or their account is disabled, or the
+ * role is turned off in Settings > People roles) IT approves. "IT" here is
+ * what could approve before: an administrator or a role with the triage
+ * capability. An administrator may also decide a
  * request that waits on an owner; that is an override, needs a reason and is
  * written to the audit log.
  *
@@ -25,6 +26,7 @@
  */
 
 import type { UserPermissions } from '@/lib/permissions'
+import { roleTrackedSql } from '@/lib/people-role-settings'
 
 export const REQUEST_HANDLING = ['owner_approves', 'it_only', 'owner_handles'] as const
 export type RequestHandling = (typeof REQUEST_HANDLING)[number]
@@ -43,13 +45,16 @@ export function isRequestHandling(value: unknown): value is RequestHandling {
  * Joins for a query over `catalog_items ci`: the item's application, its
  * service and the owner. A departed owner (deleted contact, inactive or
  * disabled account) is skipped, so the request falls back to the service
- * owner, then to IT.
+ * owner, then to IT. So is an owner whose role the organization does not
+ * track (Settings > People roles): with catalog_item_owner off the service
+ * owner decides; with service_owner off as well, IT does.
  */
 export const ROUTING_JOIN = `
   LEFT JOIN applications rr_app
          ON rr_app.id = ci.application_id AND rr_app.organization_id = ci.organization_id
   LEFT JOIN services rr_svc
          ON rr_svc.id = rr_app.service_id AND rr_svc.organization_id = ci.organization_id
+  LEFT JOIN organizations rr_org ON rr_org.id = ci.organization_id
   LEFT JOIN LATERAL (
     SELECT u.id AS user_id, o.source,
            COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS name
@@ -58,11 +63,13 @@ export const ROUTING_JOIN = `
           FROM item_links il
          WHERE il.organization_id = ci.organization_id AND il.a_type = 'catalog_item'
            AND il.a_id = ci.id AND il.b_type = 'contact' AND il.role = 'catalog_item_owner'
+           AND ${roleTrackedSql('rr_org.settings', "'catalog_item_owner'")}
         UNION ALL
         SELECT 2, 'service', il.a_id
           FROM item_links il
          WHERE il.organization_id = ci.organization_id AND il.b_type = 'service'
            AND il.b_id = rr_svc.id AND il.a_type = 'contact' AND il.role = 'service_owner'
+           AND ${roleTrackedSql('rr_org.settings', "'service_owner'")}
       ) o
       JOIN contacts c ON c.id = o.contact_id AND COALESCE(c.is_deleted, false) = false
       JOIN users u ON u.contact_id = c.id AND u.organization_id = ci.organization_id
