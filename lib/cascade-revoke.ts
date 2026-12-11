@@ -30,6 +30,7 @@
  */
 
 import { pool } from './db'
+import { releaseSeatsAtOffboarding, type HeldSeat } from './services'
 
 // ============================================================================
 // Types
@@ -47,6 +48,8 @@ export interface CascadeCommitResult {
   child_keys_revoked: number
   users_disabled: number
   sessions_killed: number
+  /** Seats the disabled users held, given back in the same transaction. */
+  seats_released: HeldSeat[]
 }
 
 // ============================================================================
@@ -280,7 +283,7 @@ export async function commitCascade(opts: {
         WHERE msp_pairing_key_id = $1
           AND user_origin = 'msp_provisioned'
           AND (status IS NULL OR status != 'disabled')
-        RETURNING id, email`,
+        RETURNING id, email, contact_id`,
       [pairing_key_id],
     )
     for (const u of affectedUsers.rows) {
@@ -307,6 +310,13 @@ export async function commitCascade(opts: {
       )
     }
     const userCount = affectedUsers.rowCount ?? 0
+
+    // 6b. Give back the seats those people held (lib/services.ts).
+    const seatsReleased = await releaseSeatsAtOffboarding(client, {
+      orgId: organization_id,
+      contactIds: affectedUsers.rows.map(r => r.contact_id),
+      actor: { userId: actor_user_id },
+    })
 
     // 7. Kill Better Auth sessions for those users. Bridge from
     //    application users.email → Better Auth "user".id → session."userId".
@@ -342,6 +352,7 @@ export async function commitCascade(opts: {
       child_keys_revoked: childCount,
       users_disabled: userCount,
       sessions_killed: sessionsKilled,
+      seats_released: seatsReleased,
     }
   } catch (err) {
     await client.query('ROLLBACK')

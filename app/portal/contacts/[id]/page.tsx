@@ -59,6 +59,7 @@ export default function ContactDetailPage() {
   const router = useRouter()
   const [contact, setContact] = useState<ContactDetail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [deletedMessage, setDeletedMessage] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -210,11 +211,29 @@ export default function ContactDetailPage() {
         body: JSON.stringify({ delete_reason: reason }),
       })
       if (!res.ok) throw new Error('Failed to delete')
+      const data = await res.json().catch(() => ({}))
+      // Seats given back at offboarding are named before leaving the page.
+      if (data.released_message) {
+        setShowDeleteDialog(false)
+        setDeletedMessage(data.released_message)
+        return
+      }
       router.push('/portal/contacts')
     } catch {
       setError('Failed to delete contact')
       setShowDeleteDialog(false)
     }
+  }
+
+  if (deletedMessage) {
+    return (
+      <div className="max-w-xl mx-auto py-12 space-y-4">
+        <p role="status" className="text-slate-200">Contact deleted. {deletedMessage}.</p>
+        <Link href="/portal/contacts" className="text-brand-400 hover:text-brand-300 text-sm">
+          Back to contacts
+        </Link>
+      </div>
+    )
   }
 
   if (loading) {

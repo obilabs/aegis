@@ -184,6 +184,12 @@ jobs:
         # longer item types.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/services-model.integration.test.sql
 
+      - name: Requests give seats
+        # Migration 112: the license a request's seat was given on (RESTRICT),
+        # one seat per license per person, the reason (such as "released at
+        # offboarding") in the link audit, and 112 running twice.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/request-seats.integration.test.sql
+
       - name: Migration 111 moves real data
         # A second database built up to 110 only, loaded with data in the old
         # shape (applications with costs and owners, software, the old services

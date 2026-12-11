@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/Button'
 import { ServiceForm, emptyServiceForm, type ServiceFormValue } from '@/components/services/ServiceForm'
 import { Modal } from '@/components/ui/Modal'
 import { REQUEST_HANDLING_LABELS, type RequestHandling } from '@/lib/request-routing'
-import { SERVICE_KIND_LABELS, seatsLabel, type ServiceKind } from '@/lib/services-display'
+import { SERVICE_KIND_LABELS, seatsFreeLabel, type ServiceKind } from '@/lib/services-display'
 
 interface ServiceRow {
   id: string
@@ -138,7 +138,7 @@ export default function ServicesSettingsPage() {
                       <span className="text-slate-500">None</span>
                     ) : (
                       <ul className="space-y-0.5">
-                        {lics.map(l => <li key={l.id}>{l.name} <span className="text-slate-500">({seatsLabel(l.seats_used, l.seat_count)})</span></li>)}
+                        {lics.map(l => <li key={l.id}>{l.name} <span className="text-slate-500">({seatsFreeLabel(l.seats_used, l.seat_count)})</span></li>)}
                       </ul>
                     )}
                   </td>

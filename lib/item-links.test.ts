@@ -137,8 +137,21 @@ describe('addLink', () => {
     expect(sql).toContain("set_config('aegis.actor_user_id'")
     expect(sql).toContain('ON CONFLICT DO NOTHING')
     expect(params).toEqual([
-      USER, '203.0.113.1', ORG, 'kb_article', HIGH, 'ticket', LOW, 'reference', null, USER, false,
+      USER, '203.0.113.1', ORG, 'kb_article', HIGH, 'ticket', LOW, 'reference', null, USER, false, '',
     ])
+  })
+
+  it('hands a reason to the audit trigger, and clears it when there is none (migration 112)', async () => {
+    await addLink({
+      orgId: ORG, from: { type: 'contact', id: LOW }, to: { type: 'license', id: HIGH }, role: 'license_holder',
+      actor: { userId: USER, reason: ' given for request #7 ' },
+    })
+    const [sql, params] = query.mock.calls[0]
+    expect(sql).toContain("set_config('aegis.actor_reason', $12::text, true)")
+    expect(params[11]).toBe('given for request #7')
+    await removeLinks({ orgId: ORG, from: { type: 'contact', id: LOW }, to: { type: 'license', id: HIGH } })
+    expect(query.mock.calls[1][0]).toContain("set_config('aegis.actor_reason', $10::text, true)")
+    expect(query.mock.calls[1][1][9]).toBe('')
   })
 
   it('returns null when the link already existed, and passes onePerPair through', async () => {
@@ -170,14 +183,14 @@ describe('removeLinks', () => {
     const n = await removeLinks({ orgId: ORG, from: { type: 'ticket', id: LOW }, to: { type: 'asset', id: HIGH } })
     expect(n).toBe(2)
     const params = query.mock.calls[0][1]
-    expect(params.slice(2)).toEqual([ORG, 'asset', HIGH, 'ticket', LOW, true, null])
+    expect(params.slice(2)).toEqual([ORG, 'asset', HIGH, 'ticket', LOW, true, null, ''])
   })
 
   it('removes only the given role, null meaning the link without one', async () => {
     await removeLinks({ orgId: ORG, from: { type: 'asset', id: HIGH }, to: { type: 'ticket', id: LOW }, role: 'primary' })
-    expect(query.mock.calls[0][1].slice(7)).toEqual([false, 'primary'])
+    expect(query.mock.calls[0][1].slice(7, 9)).toEqual([false, 'primary'])
     await removeLinks({ orgId: ORG, from: { type: 'asset', id: HIGH }, to: { type: 'ticket', id: LOW }, role: null })
-    expect(query.mock.calls[1][1].slice(7)).toEqual([false, null])
+    expect(query.mock.calls[1][1].slice(7, 9)).toEqual([false, null])
   })
 })
 
@@ -329,7 +342,7 @@ describe('people roles', () => {
     query.mockResolvedValueOnce({ rows: [], rowCount: 0 }) // settings: every role tracked
     query.mockResolvedValueOnce({ rows: [], rowCount: 1 })
     expect(await removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' })).toBe(true)
-    expect(query.mock.calls[1][1].slice(2)).toEqual([ORG, 'contact', CONTACT, 'location', LOW, false, 'site_contact'])
+    expect(query.mock.calls[1][1].slice(2)).toEqual([ORG, 'contact', CONTACT, 'location', LOW, false, 'site_contact', ''])
     expect(await removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' })).toBe(false)
   })
 

@@ -9,7 +9,7 @@ import { use, useCallback, useEffect, useState } from 'react'
 import { PeoplePanel } from '@/components/items/PeoplePanel'
 import { RelatedPanel } from '@/components/items/RelatedPanel'
 import { Badge } from '@/components/ui/Badge'
-import { costLabel, seatsLabel, type BillingPeriod } from '@/lib/services-display'
+import { costLabel, seatsFree, seatsFreeLabel, seatsLabel, type BillingPeriod } from '@/lib/services-display'
 
 interface License {
   id: string
@@ -53,7 +53,7 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
     )
   }
 
-  const full = license.seat_count !== null && license.seats_used >= license.seat_count
+  const full = seatsFree(license.seats_used, license.seat_count) === 0
 
   return (
     <div className="space-y-6">
@@ -79,7 +79,7 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
             <dt className="text-slate-500">Seats</dt>
             <dd className="text-slate-200">
               {seatsLabel(license.seats_used, license.seat_count)}
-              {license.seat_count === null && <span className="text-slate-500"> (seats not counted)</span>}
+              <span className="text-slate-500"> ({seatsFreeLabel(license.seats_used, license.seat_count)})</span>
             </dd>
           </div>
           <div><dt className="text-slate-500">Renews on</dt><dd className="text-slate-200">{license.renews_on || 'Not set'}</dd></div>

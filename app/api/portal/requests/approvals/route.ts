@@ -8,6 +8,7 @@ import {
   decide,
   routingFromRow,
 } from '@/lib/request-routing'
+import { alreadyHoldsMessage, formDisplayValues, seatsHeldOnService } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
         sr.form_responses, sr.justification, sr.submitted_at,
         sr.total_cost,
         ci.name as item_name, ci.slug as item_slug, ci.icon as item_icon,
-        ci.requires_approval,
+        ci.requires_approval, ci.request_form, sr.requester_id,
         CONCAT(req.first_name, ' ', req.last_name) as requester_name,
         req.email as requester_email,
         COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) as requester_department,
@@ -70,6 +71,12 @@ export async function GET(request: NextRequest) {
         owner_source: routing.ownerSource,
         request_handling: routing.handling,
         request_handling_label: REQUEST_HANDLING_LABELS[routing.handling],
+        // The approver sees what the requester already holds on the service
+        // (a warning, not a block) and application answers by name.
+        already_holds_message: !countOnly && routing.serviceId
+          ? alreadyHoldsMessage(row.requester_name, await seatsHeldOnService(ctx.orgId, row.requester_id, routing.serviceId))
+          : null,
+        form_display: countOnly ? {} : await formDisplayValues(ctx.orgId, parseJson(row.request_form), parseJson(row.form_responses)),
       })
       ;(d.as === 'admin_override' ? waiting : approvals).push(out)
     }
@@ -80,4 +87,9 @@ export async function GET(request: NextRequest) {
     console.error('Error fetching approvals:', error)
     return NextResponse.json({ error: 'Failed to fetch approvals' }, { status: 500 })
   }
+}
+
+function parseJson(v: unknown): unknown {
+  if (typeof v !== 'string') return v
+  try { return JSON.parse(v) } catch { return null }
 }

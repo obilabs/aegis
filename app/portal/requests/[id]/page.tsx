@@ -2,6 +2,9 @@
 
 import { useState, useEffect, use } from 'react'
 import Link from 'next/link'
+import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
+import { seatsFree, seatsFreeLabel, type HeldSeat } from '@/lib/services-display'
 
 interface RequestDetail {
   id: string
@@ -42,6 +45,17 @@ interface RequestDetail {
   service_name: string | null
   owner_source: 'catalog_item' | 'service' | null
   can_decide: boolean
+  service_id: string | null
+  /** Answers shown by name (an application field stores the id). */
+  form_display: Record<string, string>
+  held_seats: HeldSeat[]
+  already_holds_message: string | null
+  can_give_seat: boolean
+  seat_options: { id: string; name: string; seat_count: number | null; seats_used: number }[]
+  license_id: string | null
+  seat_license_name: string | null
+  seat_given_at: string | null
+  seat_given_by_name: string | null
 }
 
 const DECIDED_AS: Record<string, string> = {
@@ -64,6 +78,42 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cancelling, setCancelling] = useState(false)
+  const [seatLicense, setSeatLicense] = useState('')
+  const [seatConfirm, setSeatConfirm] = useState<string | null>(null)
+  const [seatError, setSeatError] = useState('')
+  const [seatNotice, setSeatNotice] = useState('')
+  const [givingSeat, setGivingSeat] = useState(false)
+
+  async function giveSeat(confirmNoFreeSeat: boolean) {
+    if (!seatLicense) {
+      setSeatError('Choose a license')
+      return
+    }
+    setGivingSeat(true)
+    setSeatError('')
+    try {
+      const res = await fetch(`/api/portal/requests/${id}/seat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ license_id: seatLicense, confirm_no_free_seat: confirmNoFreeSeat }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setSeatConfirm(null)
+        setSeatNotice(`Seat given on ${data.license_name} (${data.seats}).`)
+        fetchRequest()
+      } else if (data.needs_confirm) {
+        setSeatConfirm(data.error)
+      } else {
+        setSeatConfirm(null)
+        setSeatError(data.error || 'Failed to give a seat')
+      }
+    } catch {
+      setSeatError('Failed to give a seat')
+    } finally {
+      setGivingSeat(false)
+    }
+  }
 
   useEffect(() => {
     fetchRequest()
@@ -191,11 +241,85 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
         <div>
           <h1 className="text-2xl font-bold text-slate-100">{request.item_name}</h1>
           <p className="text-slate-400 mt-1">Request #{request.request_number}</p>
+          {request.application_name && (
+            <p className="text-sm text-slate-400 mt-1">
+              Application: <span className="text-slate-200">{request.application_name}</span>
+              {request.service_name && <> on <span className="text-slate-200">{request.service_name}</span></>}
+            </p>
+          )}
         </div>
         <span className={`px-3 py-1.5 rounded-full text-sm font-medium ${sc.color} ${sc.bg}`}>
           {sc.label}
         </span>
       </div>
+
+      {request.already_holds_message && (
+        <div role="status" className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-4 text-sm text-amber-300">
+          {request.already_holds_message}
+        </div>
+      )}
+
+      {request.license_id && (
+        <div className="bg-slate-800 rounded-lg border border-slate-700 p-4 text-sm text-slate-300">
+          Seat given on <span className="text-slate-100">{request.seat_license_name}</span>
+          {request.service_name ? ` (${request.service_name})` : ''}
+          {request.seat_given_by_name ? ` by ${request.seat_given_by_name}` : ''}
+          {request.seat_given_at ? `, ${formatDate(request.seat_given_at)}` : ''}.
+        </div>
+      )}
+
+      {seatNotice && !request.can_give_seat && (
+        <div role="status" className="text-sm text-brand-400">{seatNotice}</div>
+      )}
+
+      {request.can_give_seat && (
+        <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
+          <h2 className="text-lg font-semibold text-slate-100">Give a seat</h2>
+          <p className="text-sm text-slate-400 mt-1 mb-4">
+            Choose the license of {request.service_name} to give {request.requester_name.trim() || 'the requester'} a seat on.
+          </p>
+          {request.seat_options.length === 0 ? (
+            <p className="text-sm text-slate-400">{request.service_name} has no active licenses. Add one in Settings &gt; Services.</p>
+          ) : (
+            <fieldset className="space-y-2">
+              <legend className="sr-only">License</legend>
+              {request.seat_options.map(l => {
+                const free = seatsFree(l.seats_used, l.seat_count)
+                return (
+                  <label key={l.id} className="flex items-center gap-3 text-sm text-slate-200">
+                    <input
+                      type="radio"
+                      name="seat-license"
+                      value={l.id}
+                      checked={seatLicense === l.id}
+                      onChange={() => { setSeatLicense(l.id); setSeatConfirm(null); setSeatError('') }}
+                    />
+                    <span>{l.name}</span>
+                    <span className="text-slate-400">{seatsFreeLabel(l.seats_used, l.seat_count)}</span>
+                    {free === 0 && <Badge tone="amber">Full</Badge>}
+                    {request.held_seats.some(h => h.license_id === l.id) && <Badge tone="slate">Already holds</Badge>}
+                  </label>
+                )
+              })}
+            </fieldset>
+          )}
+          {seatConfirm && (
+            <div role="alert" className="mt-4 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-sm text-amber-300">
+              <p>{seatConfirm}</p>
+              <div className="flex gap-2 mt-3">
+                <Button size="sm" onClick={() => giveSeat(true)} isLoading={givingSeat}>Give it anyway</Button>
+                <Button size="sm" variant="secondary" onClick={() => setSeatConfirm(null)}>Choose another</Button>
+              </div>
+            </div>
+          )}
+          {seatError && <p role="alert" className="mt-3 text-sm text-red-400">{seatError}</p>}
+          {!seatConfirm && request.seat_options.length > 0 && (
+            <div className="mt-4">
+              <Button onClick={() => giveSeat(false)} isLoading={givingSeat} disabled={!seatLicense}>Give a seat</Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Status-specific info banners */}
       {request.status === 'pending_approval' && (
@@ -262,7 +386,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <div key={field.name}>
                 <dt className="text-sm font-medium text-slate-400">{field.label || field.name}</dt>
                 <dd className="text-sm text-slate-200 mt-0.5">
-                  {typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)}
+                  {request.form_display?.[field.name] ?? (typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value))}
                 </dd>
               </div>
             )

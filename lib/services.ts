@@ -14,9 +14,14 @@
  */
 
 import { pool } from '@/lib/db'
+import { addLink, removeLinks, type LinkActor, type Queryable } from '@/lib/item-links'
 import { roleTrackedSql } from '@/lib/people-role-settings'
-import { REQUEST_HANDLING, isRequestHandling, type RequestHandling } from '@/lib/request-routing'
-import { BILLING_PERIODS, SERVICE_KINDS, type BillingPeriod, type ServiceKind } from '@/lib/services-display'
+import {
+  REQUEST_HANDLING, ROUTING_COLUMNS, ROUTING_JOIN, isRequestHandling, routingFromRow, type RequestHandling,
+} from '@/lib/request-routing'
+import {
+  BILLING_PERIODS, RELEASED_AT_OFFBOARDING, SERVICE_KINDS, noFreeSeatMessage, seatsFree, type BillingPeriod, type HeldSeat, type ServiceKind,
+} from '@/lib/services-display'
 
 export * from '@/lib/services-display'
 
@@ -291,4 +296,215 @@ export function setClause(fields: Record<string, unknown>, start: number): { sql
   const values = keys.map(k => (k === 'access_levels' ? JSON.stringify(fields[k]) : fields[k]))
   const sql = [...keys.map((k, i) => `${k} = $${start + i}`), 'updated_at = now()'].join(', ')
   return { sql, values }
+}
+
+// ---------------------------------------------------------------------------
+// Seats (Requesting, migration 112). A seat is a license_holder link from a
+// contact to a license; seats used is SEATS_USED and seats free is
+// seatsFree() over it. Nothing here stores a count.
+// ---------------------------------------------------------------------------
+
+/** Seats a person holds on any license of one service, by license name. */
+export async function seatsHeldOnService(
+  orgId: string,
+  contactId: string,
+  serviceId: string,
+  db: Queryable = pool,
+): Promise<HeldSeat[]> {
+  if (!isUuid(contactId) || !isUuid(serviceId)) return []
+  const res = await db.query(
+    `SELECT l.id AS license_id, l.name AS license_name, s.id AS service_id, s.name AS service_name
+       FROM item_links il
+       JOIN service_licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
+       JOIN services s ON s.id = l.service_id
+      WHERE il.organization_id = $1 AND il.a_type = 'contact' AND il.a_id = $2
+        AND il.b_type = 'license' AND il.role = 'license_holder' AND l.service_id = $3
+      ORDER BY lower(l.name)`,
+    [orgId, contactId, serviceId],
+  )
+  return res.rows
+}
+
+/** The active licenses of a service, with seats used, for choosing one to give a seat on. */
+export async function seatOptions(orgId: string, serviceId: string, db: Queryable = pool) {
+  if (!isUuid(serviceId)) return []
+  const res = await db.query(
+    `SELECT l.id, l.name, l.seat_count, ${SEATS_USED} AS seats_used
+       FROM service_licenses l
+      WHERE l.organization_id = $1 AND l.service_id = $2 AND l.is_active = true
+      ORDER BY lower(l.name)`,
+    [orgId, serviceId],
+  )
+  return res.rows as { id: string; name: string; seat_count: number | null; seats_used: number }[]
+}
+
+export type GiveSeatResult =
+  | { ok: true; license: { id: string; name: string; seat_count: number | null; seats_used: number }; serviceName: string }
+  | { ok: false; status: number; error: string; needsConfirm?: true }
+
+/**
+ * IT gives the requester a seat on one license of the request's service: a
+ * license_holder link (audited with the actor and the request) and the
+ * license recorded on the request, in one transaction. Refused when the
+ * person already holds that license, when the request already has a seat or
+ * is not approved, or when the license is not an active license of the
+ * service. With no seat free it needs `confirmNoFreeSeat` (they may have
+ * bought one); it is never blocked outright. The caller checks that the user
+ * is IT (isIt in lib/request-routing.ts).
+ */
+export async function giveSeat(input: {
+  orgId: string
+  requestId: string
+  licenseId: unknown
+  confirmNoFreeSeat?: boolean
+  actor: { userId: string; ip?: string | null }
+}): Promise<GiveSeatResult> {
+  const { orgId, requestId, actor } = input
+  if (!isUuid(requestId)) return { ok: false, status: 404, error: 'Request not found' }
+  if (!isUuid(input.licenseId)) return { ok: false, status: 400, error: 'Choose a license' }
+  const licenseId = input.licenseId.toLowerCase()
+
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const found = await client.query(
+      `SELECT sr.id, sr.request_number, sr.status, sr.requester_id, sr.license_id,
+              COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS requester_name,
+              COALESCE(c.is_deleted, false) AS requester_deleted,
+              ${ROUTING_COLUMNS}
+         FROM service_requests sr
+         JOIN catalog_items ci ON ci.id = sr.catalog_item_id
+         LEFT JOIN contacts c ON c.id = sr.requester_id
+         ${ROUTING_JOIN}
+        WHERE sr.id = $1 AND sr.organization_id = $2
+          FOR UPDATE OF sr`,
+      [requestId, orgId],
+    )
+    const row = found.rows[0]
+    const refuse = async (status: number, error: string, needsConfirm?: true): Promise<GiveSeatResult> => {
+      await client.query('ROLLBACK')
+      return needsConfirm ? { ok: false, status, error, needsConfirm } : { ok: false, status, error }
+    }
+    if (!row) return refuse(404, 'Request not found')
+    const routing = routingFromRow(row)
+    if (!routing.serviceId) return refuse(400, 'This request is not for an application, so there is no license to give')
+    if (row.status !== 'approved' && row.status !== 'fulfilled') return refuse(409, 'Give a seat once the request is approved')
+    if (row.license_id) return refuse(409, 'A seat was already given for this request')
+    if (row.requester_deleted) return refuse(409, `${row.requester_name || 'The requester'} has left; no seat given`)
+
+    // Lock the license so two people giving its last seat see each other.
+    const lic = await client.query(
+      `SELECT l.id, l.name, l.seat_count, ${SEATS_USED} AS seats_used
+         FROM service_licenses l
+        WHERE l.organization_id = $1 AND l.service_id = $2 AND l.id = $3 AND l.is_active = true
+          FOR UPDATE OF l`,
+      [orgId, routing.serviceId, licenseId],
+    )
+    const license = lic.rows[0]
+    if (!license) return refuse(400, `Choose an active license of ${routing.serviceName ?? 'the service'}`)
+
+    const held = await seatsHeldOnService(orgId, row.requester_id, routing.serviceId, client)
+    if (held.some(s => s.license_id === license.id)) {
+      return refuse(409, `${row.requester_name || 'This person'} already holds ${license.name}`)
+    }
+    if (seatsFree(license.seats_used, license.seat_count) === 0 && input.confirmNoFreeSeat !== true) {
+      return refuse(409, noFreeSeatMessage(license.name), true)
+    }
+
+    const linkActor: LinkActor = { userId: actor.userId, ip: actor.ip, reason: `given for request #${row.request_number}` }
+    const linkId = await addLink(
+      { orgId, from: { type: 'contact', id: row.requester_id }, to: { type: 'license', id: license.id }, role: 'license_holder', actor: linkActor },
+      client,
+    )
+    if (!linkId) return refuse(409, `${row.requester_name || 'This person'} already holds ${license.name}`)
+
+    await client.query(
+      `UPDATE service_requests
+          SET license_id = $1, seat_given_at = now(), seat_given_by = $2, updated_at = now()
+        WHERE id = $3 AND organization_id = $4`,
+      [license.id, actor.userId, requestId, orgId],
+    )
+    await client.query('COMMIT')
+    return {
+      ok: true,
+      license: { ...license, seats_used: license.seats_used + 1 },
+      serviceName: routing.serviceName ?? '',
+    }
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+/**
+ * Give back every seat these people hold, at offboarding: called by every
+ * path that soft-deletes a contact or disables a user account, on the
+ * caller's client so it commits or fails with the deactivation. Each removed
+ * link is audited with the actor and the reason "released at offboarding".
+ * Restoring the person later does not give the seats back. Returns what was
+ * released, for the "Released N seats: ..." message.
+ *
+ * lib/seat-release-guard.test.ts fails when a route that sets
+ * contacts.is_deleted or disables a user does not call this.
+ */
+export async function releaseSeatsAtOffboarding(
+  db: Queryable,
+  input: { orgId: string; contactIds: (string | null | undefined)[]; actor?: { userId?: string | null; ip?: string | null } },
+): Promise<HeldSeat[]> {
+  const ids = [...new Set(input.contactIds.filter((id): id is string => isUuid(id)).map(id => id.toLowerCase()))]
+  if (ids.length === 0) return []
+  const res = await db.query(
+    `SELECT il.a_id AS contact_id, l.id AS license_id, l.name AS license_name,
+            s.id AS service_id, s.name AS service_name
+       FROM item_links il
+       JOIN service_licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
+       JOIN services s ON s.id = l.service_id
+      WHERE il.organization_id = $1 AND il.a_type = 'contact' AND il.a_id = ANY($2::uuid[])
+        AND il.b_type = 'license' AND il.role = 'license_holder'
+      ORDER BY lower(s.name), lower(l.name)`,
+    [input.orgId, ids],
+  )
+  const actor: LinkActor = { userId: input.actor?.userId, ip: input.actor?.ip, reason: RELEASED_AT_OFFBOARDING }
+  const released: HeldSeat[] = []
+  for (const r of res.rows) {
+    const n = await removeLinks(
+      { orgId: input.orgId, from: { type: 'contact', id: r.contact_id }, to: { type: 'license', id: r.license_id }, role: 'license_holder', actor },
+      db,
+    )
+    if (n > 0) {
+      released.push({ license_id: r.license_id, license_name: r.license_name, service_id: r.service_id, service_name: r.service_name })
+    }
+  }
+  return released
+}
+
+/**
+ * Request form answers as shown: a field whose options are applications
+ * (source 'applications') stores the application's id, so it is shown as
+ * "<Application> (<Service>)". Returns only the fields it changed.
+ */
+export async function formDisplayValues(
+  orgId: string,
+  fields: unknown,
+  responses: unknown,
+  db: Queryable = pool,
+): Promise<Record<string, string>> {
+  const list = Array.isArray(fields) ? fields as { name?: unknown; source?: unknown }[] : []
+  const answers = responses && typeof responses === 'object' ? responses as Record<string, unknown> : {}
+  const wanted = list
+    .filter(f => f.source === 'applications' && typeof f.name === 'string' && isUuid(answers[f.name]))
+    .map(f => ({ name: f.name as string, id: (answers[f.name as string] as string).toLowerCase() }))
+  if (wanted.length === 0) return {}
+  const res = await db.query(
+    `SELECT a.id, a.name, s.name AS service_name
+       FROM applications a JOIN services s ON s.id = a.service_id
+      WHERE a.organization_id = $1 AND a.id = ANY($2::uuid[])`,
+    [orgId, [...new Set(wanted.map(w => w.id))]],
+  )
+  const names = new Map<string, string>(res.rows.map(r => [r.id, r.service_name && r.service_name !== r.name ? `${r.name} (${r.service_name})` : r.name]))
+  const out: Record<string, string> = {}
+  for (const w of wanted) out[w.name] = names.get(w.id) ?? 'An application that no longer exists'
+  return out
 }

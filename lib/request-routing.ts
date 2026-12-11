@@ -81,7 +81,9 @@ export const ROUTING_JOIN = `
 /** Columns ROUTING_JOIN adds; read them with routingFromRow(). */
 export const ROUTING_COLUMNS = `
   COALESCE(rr_svc.request_handling, 'owner_approves') AS rr_handling,
+  rr_app.id AS rr_application_id,
   rr_app.name AS rr_application_name,
+  rr_svc.id AS rr_service_id,
   rr_svc.name AS rr_service_name,
   rr_owner.user_id AS rr_owner_user_id,
   rr_owner.name AS rr_owner_name,
@@ -89,7 +91,9 @@ export const ROUTING_COLUMNS = `
 
 export interface Routing {
   handling: RequestHandling
+  applicationId: string | null
   applicationName: string | null
+  serviceId: string | null
   /** The service the application belongs to; its owner and request handling apply. */
   serviceName: string | null
   ownerUserId: string | null
@@ -101,7 +105,9 @@ export interface Routing {
 export function routingFromRow(row: Record<string, unknown>): Routing {
   return {
     handling: isRequestHandling(row.rr_handling) ? row.rr_handling : 'owner_approves',
+    applicationId: (row.rr_application_id as string | null) ?? null,
     applicationName: (row.rr_application_name as string | null) ?? null,
+    serviceId: (row.rr_service_id as string | null) ?? null,
     serviceName: (row.rr_service_name as string | null) ?? null,
     ownerUserId: (row.rr_owner_user_id as string | null) ?? null,
     ownerName: (row.rr_owner_name as string | null) ?? null,
@@ -120,7 +126,15 @@ export function fulfilmentAssignee(r: Routing): string | null {
   return r.handling === 'owner_handles' && r.ownerUserId ? r.ownerUserId : null
 }
 
-export type DecidedAs = 'owner' | 'it' | 'admin_override'
+/**
+ * "IT" for requests: an administrator or a role with the triage capability.
+ * IT decides requests nobody else owns and gives seats when fulfilling.
+ */
+export function isIt(perms: UserPermissions): boolean {
+  return perms.adminAccess || perms.capabilities.includes('triage')
+}
+
+export type DecidedAs ='owner' | 'it' | 'admin_override'
 
 export type Decision =
   | { allowed: true; as: DecidedAs }
@@ -138,6 +152,6 @@ export function decide(r: Routing, user: { userId: string; perms: UserPermission
     if (user.perms.adminAccess) return { allowed: true, as: 'admin_override' }
     return { allowed: false, error: `This request is waiting for ${approver.name || 'its owner'} to decide` }
   }
-  if (user.perms.adminAccess || user.perms.capabilities.includes('triage')) return { allowed: true, as: 'it' }
+  if (isIt(user.perms)) return { allowed: true, as: 'it' }
   return { allowed: false, error: 'This request is decided by IT' }
 }

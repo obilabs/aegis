@@ -21,7 +21,7 @@ const helpdesk: UserPermissions = { capabilities: ['triage'], ticketAccess: 'all
 const admin: UserPermissions = { capabilities: [], ticketAccess: 'all', adminAccess: true }
 
 function routing(handling: Routing['handling'], owner: string | null = OWNER): Routing {
-  return { handling, applicationName: 'Slack', serviceName: 'Slack', ownerUserId: owner, ownerName: owner ? 'Olive Owner' : null, ownerSource: owner ? 'service' : null }
+  return { handling, applicationId: null, applicationName: 'Slack', serviceId: null, serviceName: 'Slack', ownerUserId: owner, ownerName: owner ? 'Olive Owner' : null, ownerSource: owner ? 'service' : null }
 }
 
 describe('request handling', () => {

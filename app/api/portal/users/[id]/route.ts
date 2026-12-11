@@ -4,6 +4,7 @@ import { getOrgId, getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin, isAdmin } from '@/lib/permissions'
 import { decideLastAdmin, decidePrivilegedUpdate, lookupRole, userHasAdminRole } from '@/lib/role-grants'
 import { logAudit, getClientIp } from '@/lib/audit'
+import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -244,15 +245,35 @@ export async function PATCH(
       priorPrivileged = prev.rows[0] ?? null
     }
 
-    const result = await pool.query(
-      `UPDATE users SET ${updates.join(', ')}
-       WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}
-       RETURNING id, email, first_name, last_name, role_id, status, contact_id, updated_at`,
-      values
-    )
-
-    if (result.rows.length === 0) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    // Disabling an account gives back the seats its person holds, in the same
+    // transaction as the status change (lib/services.ts).
+    const actorIp = getClientIp(request.headers)
+    let released: HeldSeat[] = []
+    const client = await pool.connect()
+    let result
+    try {
+      await client.query('BEGIN')
+      result = await client.query(
+        `UPDATE users SET ${updates.join(', ')}
+         WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}
+         RETURNING id, email, first_name, last_name, role_id, status, contact_id, updated_at`,
+        values
+      )
+      if (result.rows.length === 0) {
+        await client.query('ROLLBACK')
+        return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      }
+      if (willDeactivate) {
+        released = await releaseSeatsAtOffboarding(client, {
+          orgId, contactIds: [result.rows[0].contact_id], actor: { userId, ip: actorIp },
+        })
+      }
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
     }
 
     // Audit privileged mutations (role/status/contact) — append-only trail so a
@@ -295,7 +316,11 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json(result.rows[0])
+    return NextResponse.json({
+      ...result.rows[0],
+      released_seats: released,
+      released_message: releasedSeatsMessage(released),
+    })
   } catch (error) {
     console.error('Error updating user:', error)
     return NextResponse.json({ error: 'Failed to update user' }, { status: 500 })
