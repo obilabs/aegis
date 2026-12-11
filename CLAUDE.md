@@ -157,6 +157,15 @@ number. Read and write through `lib/services.ts` and
 `services` tables are gone; tables that held rows were kept as
 `*_legacy_backup` with no foreign keys. Do not bring any of them back.
 
+**Which people roles are tracked** (Settings > People roles) is stored once, in
+`organizations.settings.people_roles_tracked`; a missing key means all.
+`license_holder` is always tracked. Read it only through
+`lib/people-role-settings.ts` (`trackedRoles`, `getTrackedRoles`, and
+`roleTrackedSql` for queries such as `ROUTING_JOIN` and the owner lists). An
+untracked role is hidden from People, Related and lists and refused on add and
+remove; its links are never deleted. Routing ignores an untracked
+`service_owner` / `catalog_item_owner`, so the request falls to IT.
+
 The **Related panel** (`components/items/RelatedPanel.tsx`, API
 `/api/portal/items/[type]/[id]/related`) shows an item's links grouped by type.
 Who may see and change each type is decided once, in `lib/related-items.ts`,
