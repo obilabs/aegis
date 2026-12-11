@@ -14,7 +14,20 @@
 --        says manager); requests that are not waiting, or already have a
 --        waiting step, are left alone; rows from 110 get decided_by and
 --        approver_kind; both moves are audited
---   T04  115 runs again and changes nothing
+--        Also: each waiting request gets its chain recorded (catalog item,
+--        else service, else organization default); catalog_items
+--        requires_approval false -> approval_chain none, true -> NULL, then
+--        the column is dropped (audited); legacy request_approvals rows are
+--        made to fit (a 'pending' row superseded and a fresh step added, two
+--        undecided rows -> the newest kept, 'Approve' -> approved); a
+--        manager without an account -> IT (manager_left); a catalog item
+--        with no application uses the organization default
+--   T04  115 runs again and changes nothing, even after the service and the
+--        catalog item settings change: submitted requests keep their chain
+--   T05  contacts.reports_to_id trigger: refuses self, a loop, a manager in
+--        another organization, a deleted new manager; an unchanged deleted
+--        manager stays; existing bad lines are counted (no names) and stop
+--        the migration; request_approvals(decided_by) is indexed
 --
 -- Self-sufficient: creates its own organizations. Wrapped in BEGIN/ROLLBACK.
 
@@ -37,6 +50,7 @@ DECLARE
   k_def uuid; k_it uuid; k_hand uuid; k_none uuid; k_own uuid;
   c2 uuid; u2 uuid; co2 uuid; uo2 uuid; s2 uuid; a2 uuid; k2 uuid;
   c3a uuid; c3m uuid; u3a uuid; u3m uuid; c3n uuid; u3n uuid; s3 uuid; a3 uuid; k3 uuid;
+  c3x uuid; c3l uuid; k_noapp uuid; k_noappr uuid;
 BEGIN
   INSERT INTO organizations (name) VALUES ('approval chain test') RETURNING id INTO o;
   INSERT INTO contacts (organization_id, first_name, last_name) VALUES (o, 'Mia', 'Manager') RETURNING id INTO cm;
@@ -63,6 +77,9 @@ BEGIN
   INSERT INTO catalog_items (organization_id, name, item_type, application_id) VALUES (o, 'Hand access', 'service_request', a_hand) RETURNING id INTO k_hand;
   INSERT INTO catalog_items (organization_id, name, item_type, application_id) VALUES (o, 'None access', 'service_request', a_none) RETURNING id INTO k_none;
   INSERT INTO catalog_items (organization_id, name, item_type, application_id) VALUES (o, 'Own item', 'service_request', a_def) RETURNING id INTO k_own;
+  -- Catalog items with no application: one asking for approval, one not.
+  INSERT INTO catalog_items (organization_id, name, item_type) VALUES (o, 'No app item', 'service_request') RETURNING id INTO k_noapp;
+  INSERT INTO catalog_items (organization_id, name, item_type) VALUES (o, 'No approval item', 'service_request') RETURNING id INTO k_noappr;
 
   -- Olive owns three services; Cat owns one catalog item of the default service.
   INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id, role) VALUES
@@ -91,6 +108,10 @@ BEGIN
   INSERT INTO users (organization_id, email, contact_id) VALUES (o3, 'b3@ac.example', c3m) RETURNING id INTO u3m;
   INSERT INTO users (organization_id, email, contact_id) VALUES (o3, 'w3@ac.example', c3a) RETURNING id INTO u3a;
   INSERT INTO users (organization_id, email, contact_id) VALUES (o3, 'l3@ac.example', c3n) RETURNING id INTO u3n;
+  -- A worker whose manager has no account (left).
+  INSERT INTO contacts (organization_id, first_name) VALUES (o3, 'Gone3') RETURNING id INTO c3x;
+  INSERT INTO contacts (organization_id, first_name, reports_to_id) VALUES (o3, 'Left3', c3x) RETURNING id INTO c3l;
+  INSERT INTO users (organization_id, email, contact_id) VALUES (o3, 'left3@ac.example', c3l);
   INSERT INTO services (organization_id, name) VALUES (o3, 'Svc3') RETURNING id INTO s3;
   INSERT INTO applications (organization_id, service_id, name) VALUES (o3, s3, 'App3') RETURNING id INTO a3;
   INSERT INTO catalog_items (organization_id, name, item_type, application_id) VALUES (o3, 'Item3', 'service_request', a3) RETURNING id INTO k3;
@@ -101,7 +122,8 @@ BEGIN
     ('ca', ca), ('cm', cm), ('co', co), ('ua', ua), ('um', um), ('uo', uo), ('ui', ui), ('ux', ux),
     ('s_def', s_def), ('s_it', s_it), ('s_hand', s_hand), ('s_none', s_none),
     ('k_def', k_def), ('k_it', k_it), ('k_hand', k_hand), ('k_none', k_none), ('k_own', k_own),
-    ('c2', c2), ('k2', k2), ('c3a', c3a), ('c3n', c3n), ('u3m', u3m), ('k3', k3);
+    ('c2', c2), ('k2', k2), ('c3a', c3a), ('c3n', c3n), ('u3m', u3m), ('k3', k3),
+    ('c3l', c3l), ('k_noapp', k_noapp), ('k_noappr', k_noappr), ('cx', cx), ('ci_c', ci_c), ('o2c', c2);
 END $$;
 
 -- ===========================================================================
@@ -185,6 +207,13 @@ UPDATE services SET request_handling = 'owner_approves' WHERE id IN (pg_temp.ac_
 UPDATE services SET request_handling = 'it_only' WHERE id = pg_temp.ac_v('s_it');
 UPDATE services SET request_handling = 'owner_handles' WHERE id = pg_temp.ac_v('s_hand');
 UPDATE services SET request_handling = 'owner_approves' WHERE organization_id IN (pg_temp.ac_v('org2'), pg_temp.ac_v('org3'));
+-- Catalog items as 114 left them: requires_approval, no approval_chain.
+ALTER TABLE catalog_items ADD COLUMN requires_approval boolean DEFAULT true;
+UPDATE catalog_items SET approval_chain = NULL;
+UPDATE catalog_items SET requires_approval = false WHERE id = pg_temp.ac_v('k_noappr');
+-- request_approvals before the checks: any decision text, several undecided rows.
+ALTER TABLE request_approvals DROP CONSTRAINT request_approvals_decision_check;
+DROP INDEX request_approvals_one_waiting;
 
 DO $$
 DECLARE o uuid := pg_temp.ac_v('org'); v_sr uuid;
@@ -214,6 +243,34 @@ BEGIN
   INSERT INTO service_requests (organization_id, requester_id, catalog_item_id, status)
     VALUES (pg_temp.ac_v('org3'), pg_temp.ac_v('c3n'), pg_temp.ac_v('k3'), 'pending_approval') RETURNING id INTO v_sr;
   INSERT INTO ac_fx VALUES ('r_nomgr', v_sr);
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id, status)
+    VALUES (pg_temp.ac_v('org3'), pg_temp.ac_v('c3l'), pg_temp.ac_v('k3'), 'pending_approval') RETURNING id INTO v_sr;
+  INSERT INTO ac_fx VALUES ('r_left', v_sr);
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id, status)
+    VALUES (o, pg_temp.ac_v('ca'), pg_temp.ac_v('k_noapp'), 'pending_approval') RETURNING id INTO v_sr;
+  INSERT INTO ac_fx VALUES ('r_noapp', v_sr);
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id, status)
+    VALUES (o, pg_temp.ac_v('ca'), pg_temp.ac_v('k_noappr'), 'pending_approval') RETURNING id INTO v_sr;
+  INSERT INTO ac_fx VALUES ('r_noappr', v_sr);
+
+  -- Legacy rows: an undecided 'pending' row from before 115; two undecided
+  -- steps of one request; a decision spelled 'Approve'.
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id, status)
+    VALUES (o, pg_temp.ac_v('ca'), pg_temp.ac_v('k_def'), 'pending_approval') RETURNING id INTO v_sr;
+  INSERT INTO ac_fx VALUES ('r_legacy', v_sr);
+  INSERT INTO request_approvals (request_id, approver_id, decision) VALUES (v_sr, pg_temp.ac_v('uo'), 'pending');
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id, status)
+    VALUES (o, pg_temp.ac_v('ca'), pg_temp.ac_v('k_def'), 'pending_approval') RETURNING id INTO v_sr;
+  INSERT INTO ac_fx VALUES ('r_two', v_sr);
+  INSERT INTO request_approvals (request_id, step_order, approver_kind, approver_id, route_reason, created_at)
+    VALUES (v_sr, 1, 'owner', pg_temp.ac_v('uo'), 'service_owner', now() - interval '1 hour');
+  INSERT INTO request_approvals (request_id, step_order, approver_kind, approver_id, route_reason)
+    VALUES (v_sr, 1, 'manager', pg_temp.ac_v('um'), 'manager');
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id, status)
+    VALUES (o, pg_temp.ac_v('ca'), pg_temp.ac_v('k_def'), 'approved') RETURNING id INTO v_sr;
+  INSERT INTO ac_fx VALUES ('r_mapped', v_sr);
+  INSERT INTO request_approvals (request_id, approver_id, decision, decided_at, decided_as)
+    VALUES (v_sr, pg_temp.ac_v('uo'), 'Approve', now(), 'owner');
 
   -- Left alone: an approved request with its 110 decision, and a waiting
   -- request that already has its step.
@@ -237,9 +294,14 @@ END $$;
 
 -- The legacy rows as 110 wrote them.
 UPDATE request_approvals SET decided_by = NULL, approver_kind = NULL
- WHERE request_id IN (pg_temp.ac_v('r_done'), pg_temp.ac_v('r_override'));
+ WHERE request_id IN (pg_temp.ac_v('r_done'), pg_temp.ac_v('r_override'), pg_temp.ac_v('r_legacy'), pg_temp.ac_v('r_mapped'));
+UPDATE service_requests SET approval_chain = NULL
+ WHERE organization_id IN (pg_temp.ac_v('org'), pg_temp.ac_v('org2'), pg_temp.ac_v('org3'));
 
-CREATE TEMP TABLE ac_audit_before AS SELECT count(*) AS n FROM audit_log WHERE action IN ('services_approval_chain_split', 'service_request_steps_recorded');
+CREATE TEMP TABLE ac_audit_before AS
+  SELECT (SELECT count(*) FROM audit_log WHERE action = 'services_approval_chain_split') AS n,
+         (SELECT count(*) FROM audit_log WHERE action = 'service_request_steps_recorded') AS steps,
+         (SELECT count(*) FROM audit_log WHERE action = 'catalog_items_approval_chain_set') AS items;
 
 \set item_links_outer_txn 1
 \ir ../migrations/115_approval_chain.sql
@@ -271,6 +333,40 @@ BEGIN
   ASSERT pg_temp.ac_step('r_roleoff') = '1/it/-/owner_role_off', format('T03: r_roleoff %s', pg_temp.ac_step('r_roleoff'));
   ASSERT pg_temp.ac_step('r_mgr') = format('1/manager/%s/manager_is_owner', pg_temp.ac_v('u3m')), format('T03: r_mgr %s', pg_temp.ac_step('r_mgr'));
   ASSERT pg_temp.ac_step('r_nomgr') = '1/it/-/no_manager', format('T03: r_nomgr %s', pg_temp.ac_step('r_nomgr'));
+  ASSERT pg_temp.ac_step('r_left') = '1/it/-/manager_left', format('T03: r_left %s', pg_temp.ac_step('r_left'));
+  -- No application: the organization default (the service owner); no owner, so IT.
+  ASSERT pg_temp.ac_step('r_noapp') = '1/it/-/no_owner', format('T03: r_noapp %s', pg_temp.ac_step('r_noapp'));
+  ASSERT pg_temp.ac_step('r_noappr') = '1/it/-/it_setting', format('T03: r_noappr %s', pg_temp.ac_step('r_noappr'));
+
+  -- The chain each waiting request follows is recorded on it.
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_owner')) = 'service_owner', 'T03: r_owner chain';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_it')) = 'it', 'T03: r_it chain';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_mgr')) = 'manager_then_owner', 'T03: r_mgr chain';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_noapp')) = 'service_owner', 'T03: r_noapp chain';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_noappr')) = 'none', 'T03: r_noappr chain';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_done')) IS NULL, 'T03: a request not waiting got a chain';
+
+  -- Catalog items: requires_approval moved to approval_chain and dropped.
+  ASSERT (SELECT approval_chain FROM catalog_items WHERE id = pg_temp.ac_v('k_noappr')) = 'none', 'T03: requires_approval false is not none';
+  ASSERT NOT EXISTS (SELECT 1 FROM catalog_items WHERE organization_id = pg_temp.ac_v('org') AND id <> pg_temp.ac_v('k_noappr') AND approval_chain IS NOT NULL),
+    'T03: requires_approval true did not become the service setting (NULL)';
+  ASSERT NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'catalog_items' AND column_name = 'requires_approval'),
+    'T03: catalog_items.requires_approval was not dropped';
+  ASSERT (SELECT new_values FROM audit_log WHERE action = 'catalog_items_approval_chain_set' AND organization_id = pg_temp.ac_v('org')
+           ORDER BY created_at DESC LIMIT 1)
+       = '{"migration": "115_approval_chain", "requires_approval_false_to_none": 1, "requires_approval_true_to_service_setting": 6}'::jsonb,
+    'T03: the catalog item move was not audited with its counts';
+  ASSERT (SELECT count(*) FROM audit_log WHERE action = 'catalog_items_approval_chain_set') - (SELECT items FROM ac_audit_before) >= 3,
+    'T03: the catalog item move was not audited for each organization';
+
+  -- Legacy rows made to fit.
+  ASSERT (SELECT decision FROM request_approvals WHERE request_id = pg_temp.ac_v('r_legacy') AND approver_kind IS NULL) = 'superseded',
+    'T03: a legacy pending row was not superseded';
+  ASSERT pg_temp.ac_step('r_legacy') = format('1/owner/%s/service_owner', pg_temp.ac_v('uo')), format('T03: r_legacy %s', pg_temp.ac_step('r_legacy'));
+  ASSERT pg_temp.ac_step('r_two') = format('1/manager/%s/manager', pg_temp.ac_v('um')), format('T03: r_two kept %s, not the newest', pg_temp.ac_step('r_two'));
+  ASSERT (SELECT count(*) FROM request_approvals WHERE request_id = pg_temp.ac_v('r_two') AND decision = 'superseded') = 1,
+    'T03: the older undecided row was not superseded';
+  ASSERT (SELECT decision FROM request_approvals WHERE request_id = pg_temp.ac_v('r_mapped')) = 'approved', 'T03: Approve was not mapped to approved';
 
   -- Left alone.
   ASSERT pg_temp.ac_step('r_has') = format('1/manager/%s/manager', pg_temp.ac_v('um')), 'T03: a waiting step was replaced';
@@ -280,7 +376,7 @@ BEGIN
                       AND NOT EXISTS (SELECT 1 FROM request_approvals ra WHERE ra.request_id = sr.id AND ra.decision IS NULL)),
     'T03: a waiting request has no step';
   ASSERT (SELECT count(*) FROM service_requests WHERE status = 'pending_approval'
-           AND organization_id IN (pg_temp.ac_v('org'), pg_temp.ac_v('org2'), pg_temp.ac_v('org3'))) = 9,
+           AND organization_id IN (pg_temp.ac_v('org'), pg_temp.ac_v('org2'), pg_temp.ac_v('org3'))) = 14,
     'T03: the migration changed a request''s status';
 
   -- 110 rows: who decided, and as what.
@@ -292,22 +388,28 @@ BEGIN
   -- Audited, once per organization moved.
   ASSERT (SELECT count(*) FROM audit_log WHERE action = 'services_approval_chain_split') - (SELECT n FROM ac_audit_before) = 3,
     'T03: the service split was not audited once for each organization';
-  ASSERT (SELECT count(*) FROM audit_log WHERE action = 'service_request_steps_recorded') = 3,
+  ASSERT (SELECT count(*) FROM audit_log WHERE action = 'service_request_steps_recorded') - (SELECT steps FROM ac_audit_before) = 3,
     'T03: the steps were not audited once for each organization';
   ASSERT (SELECT (new_values ->> 'it_only_to_it')::int FROM audit_log
            WHERE action = 'services_approval_chain_split' AND organization_id = pg_temp.ac_v('org')
            ORDER BY created_at DESC LIMIT 1) = 1, 'T03: the audit row miscounts it_only';
   ASSERT (SELECT (new_values ->> 'steps')::int FROM audit_log
            WHERE action = 'service_request_steps_recorded' AND organization_id = pg_temp.ac_v('org')
-           ORDER BY created_at DESC LIMIT 1) = 5, 'T03: the audit row miscounts the steps of the main organization';
+           ORDER BY created_at DESC LIMIT 1) = 8, 'T03: the audit row miscounts the steps of the main organization';
   RAISE NOTICE 'T03 passed (services split, waiting requests given their step, 110 rows kept, audited)';
 END $$;
 
 -- ===========================================================================
 -- T04: 115 again changes nothing
 -- ===========================================================================
+-- The settings change after the requests were submitted.
+UPDATE services SET approval_chain = 'none' WHERE id = pg_temp.ac_v('s_def');
+UPDATE catalog_items SET approval_chain = 'none' WHERE id = pg_temp.ac_v('k_it');
+UPDATE organizations SET settings = '{"request_approval_chain": "it"}' WHERE id = pg_temp.ac_v('org3');
+
 CREATE TEMP TABLE ac_before AS
   SELECT (SELECT string_agg(format('%s:%s:%s', id, request_handling, approval_chain), ',' ORDER BY id) FROM services) AS svc,
+         (SELECT string_agg(format('%s:%s', id, approval_chain), ',' ORDER BY id) FROM service_requests) AS chains,
          (SELECT string_agg(format('%s:%s:%s:%s:%s:%s', id, request_id, approver_kind, approver_id, route_reason, decided_by), ',' ORDER BY id) FROM request_approvals) AS steps,
          (SELECT count(*) FROM audit_log) AS audits;
 
@@ -322,7 +424,70 @@ BEGIN
   ASSERT (SELECT steps FROM ac_before) = (SELECT string_agg(format('%s:%s:%s:%s:%s:%s', id, request_id, approver_kind, approver_id, route_reason, decided_by), ',' ORDER BY id) FROM request_approvals),
     'T04: a second run changed the steps';
   ASSERT (SELECT audits FROM ac_before) = (SELECT count(*) FROM audit_log), 'T04: a second run wrote audit rows';
+  ASSERT (SELECT chains FROM ac_before) = (SELECT string_agg(format('%s:%s', id, approval_chain), ',' ORDER BY id) FROM service_requests),
+    'T04: a second run changed a request''s recorded chain';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_owner')) = 'service_owner',
+    'T04: a submitted request followed its service''s new setting';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_it')) = 'it',
+    'T04: a submitted request followed its catalog item''s new setting';
+  ASSERT (SELECT approval_chain FROM service_requests WHERE id = pg_temp.ac_v('r_mgr')) = 'manager_then_owner',
+    'T04: a submitted request followed the new organization default';
   RAISE NOTICE 'T04 passed (115 runs again and changes nothing)';
+END $$;
+
+-- ===========================================================================
+-- T05: contacts.reports_to_id
+-- ===========================================================================
+DO $$
+DECLARE
+  v_refused int := 0; v_msg text; o uuid := pg_temp.ac_v('org');
+  ca uuid := pg_temp.ac_v('ca'); cm uuid := pg_temp.ac_v('cm'); cx uuid := pg_temp.ac_v('cx'); cdel uuid;
+BEGIN
+  -- Ada reports to Mia.
+  BEGIN UPDATE contacts SET reports_to_id = ca WHERE id = ca;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; v_msg := SQLERRM; END;
+  ASSERT v_msg = 'A person cannot be their own manager', format('T05: self refused with %s', v_msg);
+  BEGIN UPDATE contacts SET reports_to_id = ca WHERE id = cm;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'That person reports to this one%', format('T05: loop refused with %s', v_msg);
+  -- A longer loop: Ivy reports to Ada; Mia to Ivy would close Mia > Ada > Ivy > Mia.
+  UPDATE contacts SET reports_to_id = ca WHERE id = cx;
+  BEGIN UPDATE contacts SET reports_to_id = cx WHERE id = cm;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
+  BEGIN UPDATE contacts SET reports_to_id = pg_temp.ac_v('o2c') WHERE id = ca;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; v_msg := SQLERRM; END;
+  ASSERT v_msg = 'Manager not found in this organization', format('T05: another organization refused with %s', v_msg);
+  INSERT INTO contacts (organization_id, first_name, is_deleted) VALUES (o, 'Former', true) RETURNING id INTO cdel;
+  BEGIN UPDATE contacts SET reports_to_id = cdel WHERE id = cx;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
+  BEGIN INSERT INTO contacts (organization_id, first_name, reports_to_id) VALUES (o, 'New', cdel);
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
+  ASSERT v_refused = 6, format('T05: expected 6 refusals, got %s', v_refused);
+
+  -- A manager deleted since stays; saving the person with the same manager works.
+  UPDATE contacts SET is_deleted = true WHERE id = cm;
+  UPDATE contacts SET reports_to_id = cm, first_name = 'Ada' WHERE id = ca;
+  UPDATE contacts SET is_deleted = false WHERE id = cm;
+
+  -- Lines that break the rule already: counted, no names, and 115 stops.
+  ALTER TABLE contacts DISABLE TRIGGER contacts_reports_to_check;
+  UPDATE contacts SET reports_to_id = cm WHERE id = pg_temp.ac_v('ci_c');
+  UPDATE contacts SET reports_to_id = pg_temp.ac_v('ci_c') WHERE id = cm;      -- Cat <> Mia loop
+  UPDATE contacts SET reports_to_id = pg_temp.ac_v('o2c') WHERE id = pg_temp.ac_v('co');
+  UPDATE contacts SET reports_to_id = pg_temp.ac_v('c3n') WHERE id = pg_temp.ac_v('c3n');  -- the manager is the requester
+  ALTER TABLE contacts ENABLE TRIGGER contacts_reports_to_check;
+  v_msg := NULL;
+  BEGIN PERFORM public.contacts_reporting_check();
+  EXCEPTION WHEN raise_exception THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%: 1 contacts are their own manager, % are in a reporting loop, 1 have a manager in another organization.%',
+    format('T05: existing lines reported as %s', v_msg);
+  -- Mia and Cat are in the loop (Ada and Ivy only report up into it).
+  ASSERT v_msg LIKE '%, 2 are in a reporting loop,%', format('T05: loop count in %s', v_msg);
+  ASSERT v_msg NOT LIKE '%Mia%' AND v_msg NOT LIKE '%Cat%' AND v_msg NOT LIKE '%Loner3%', 'T05: the message names a person';
+
+  ASSERT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'request_approvals_decided_by_idx'),
+    'T05: request_approvals(decided_by) has no index';
+  RAISE NOTICE 'T05 passed (reporting lines: no self, no loop, same organization; existing data checked)';
 END $$;
 
 ROLLBACK;

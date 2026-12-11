@@ -41,7 +41,7 @@ export async function GET(
         sr.license_id, sr.seat_given_at, seat_lic.name as seat_license_name,
         NULLIF(btrim(concat_ws(' ', giver.first_name, giver.last_name)), '') as seat_given_by_name,
         ci.name as item_name, ci.slug as item_slug, ci.description as item_description,
-        ci.icon as item_icon, ci.requires_approval, ci.request_form,
+        ci.icon as item_icon, ci.request_form,
         ci.estimated_fulfillment_days,
         CONCAT(req.first_name, ' ', req.last_name) as requester_name,
         req.email as requester_email, COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) as requester_department,
@@ -93,7 +93,8 @@ export async function GET(
       request_handling_label: REQUEST_HANDLING_LABELS[routing.handling],
       approval_chain: view.chain,
       approval_chain_label: APPROVAL_CHAIN_LABELS[view.chain],
-      approval_chain_is_default: routing.chainIsDefault,
+      // Fixed when the request was submitted (catalog item, else service, else organization default).
+      requires_approval: view.chain !== 'none',
       // The waiting step: its actual approver and why, not the service's setting.
       waiting_step: view.waiting ? {
         step_order: view.waiting.step_order,

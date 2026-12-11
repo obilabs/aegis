@@ -9,9 +9,10 @@
  *                   next step starts, or the request is approved
  *   cancelRequest   cancels a request waiting for approval, with a reason
  *
- * A step's approver is resolved when it starts and written to
- * request_approvals (approver_kind, approver_id, route_reason); a waiting
- * step keeps it. Each change, its request_approvals row, its audit row and
+ * The chain is fixed when the request is submitted
+ * (service_requests.approval_chain). A step's approver is resolved when it
+ * starts and written to request_approvals (approver_kind, approver_id,
+ * route_reason); a waiting step keeps it. Each change, its request_approvals row, its audit row and
  * its in-app notifications commit together, or none of them does. Emails go
  * out after the commit (lib/notifications.ts). The caller creates the
  * fulfilment ticket when the outcome is 'approved'.
@@ -29,10 +30,13 @@ import {
   STEP_KIND_LABELS,
   decideStep,
   decisionSummary,
+  isApprovalChain,
   mayCancel,
   nextStep,
   routeReasonText,
   routingFromRow,
+  samePerson,
+  type Person,
   type ApprovalChain,
   type DecidedAs,
   type ResolvedStep,
@@ -64,7 +68,9 @@ type Db = Pick<PoolClient, 'query'>
 
 const REQUEST_SELECT = `
   SELECT sr.id, sr.request_number, sr.status, sr.requester_id, sr.organization_id,
-         ci.name AS item_name, ci.requires_approval,
+         sr.approval_chain AS sr_approval_chain,
+         ci.name AS item_name,
+         (SELECT au.contact_id FROM users au WHERE au.id = $3::uuid) AS actor_contact_id,
          COALESCE(NULLIF(btrim(concat_ws(' ', rc.first_name, rc.last_name)), ''), rc.email) AS requester_name,
          (SELECT u.id FROM users u
            WHERE u.contact_id = sr.requester_id AND u.organization_id = sr.organization_id
@@ -95,7 +101,8 @@ export interface RequestRow {
   status: string
   requester_id: string | null
   item_name: string
-  requires_approval: boolean | null
+  sr_approval_chain: string | null
+  actor_contact_id: string | null
   requester_name: string | null
   requester_user_id: string | null
   manager_contact_id: string | null
@@ -104,8 +111,9 @@ export interface RequestRow {
   [key: string]: unknown
 }
 
-async function loadRequest(db: Db, orgId: string, requestId: string, lock: boolean): Promise<RequestRow | null> {
-  const res = await db.query(`${REQUEST_SELECT}${lock ? ' FOR UPDATE OF sr' : ''}`, [requestId, orgId])
+/** One request, with `actorUserId`'s contact (actor_contact_id) to tell whether it is their own. */
+async function loadRequest(db: Db, orgId: string, requestId: string, lock: boolean, actorUserId: string | null): Promise<RequestRow | null> {
+  const res = await db.query(`${REQUEST_SELECT}${lock ? ' FOR UPDATE OF sr' : ''}`, [requestId, orgId, actorUserId])
   return (res.rows[0] as RequestRow) ?? null
 }
 
@@ -113,13 +121,16 @@ async function loadRequest(db: Db, orgId: string, requestId: string, lock: boole
 export function factsFromRow(row: RequestRow, routing: Routing): StepFacts {
   return {
     requesterUserId: row.requester_user_id,
+    requesterContactId: row.requester_id,
     manager: {
       state: !row.manager_contact_id ? 'none' : row.manager_user_id ? 'ok' : 'left',
       userId: row.manager_user_id,
       name: row.manager_name,
+      contactId: row.manager_contact_id,
     },
     owner: {
       userId: routing.ownerUserId,
+      contactId: routing.ownerContactId,
       name: routing.ownerName,
       source: routing.ownerSource,
       roleOff: routing.ownerRoleOff,
@@ -127,9 +138,18 @@ export function factsFromRow(row: RequestRow, routing: Routing): StepFacts {
   }
 }
 
-/** The chain this request follows: none when its catalog item needs no approval. */
+/** The requester as the rules compare people. */
+const requesterOf = (row: RequestRow): Person => ({ userId: row.requester_user_id, contactId: row.requester_id })
+
+/**
+ * The chain this request follows: the one recorded when it was submitted
+ * (service_requests.approval_chain). A request without one (only while it
+ * is being submitted) gets the current setting: the catalog item's own,
+ * else its service's, else the organization default.
+ */
 export function requestChain(row: RequestRow, routing: Routing): ApprovalChain {
-  return row.requires_approval === false ? 'none' : routing.chain
+  if (isApprovalChain(row.sr_approval_chain)) return row.sr_approval_chain
+  return routing.chain
 }
 
 export interface StepRow {
@@ -169,9 +189,9 @@ export async function listSteps(db: Db, requestId: string): Promise<StepRow[]> {
 }
 
 /** The approver's stand-in right now (Settings > Delegation), or null. */
-export async function activeStandIn(db: Db, orgId: string, approverUserId: string): Promise<{ userId: string; name: string } | null> {
+export async function activeStandIn(db: Db, orgId: string, approverUserId: string): Promise<{ userId: string; contactId: string | null; name: string } | null> {
   const res = await db.query(
-    `SELECT dt.delegate_id AS user_id, ${userName('u')} AS name
+    `SELECT dt.delegate_id AS user_id, u.contact_id, ${userName('u')} AS name
        FROM delegation_transfers dt
        JOIN users u ON u.id = dt.delegate_id AND u.organization_id = dt.organization_id
                    AND u.status = 'active' AND u.disabled_at IS NULL
@@ -181,7 +201,7 @@ export async function activeStandIn(db: Db, orgId: string, approverUserId: strin
     [orgId, approverUserId],
   )
   const r = res.rows[0]
-  return r ? { userId: r.user_id, name: r.name } : null
+  return r ? { userId: r.user_id, contactId: r.contact_id ?? null, name: r.name } : null
 }
 
 /** Is `userId` an active stand-in for `approverUserId` right now? */
@@ -196,16 +216,21 @@ export async function standsInFor(db: Db, orgId: string, userId: string, approve
   return res.rows.length > 0
 }
 
-/** Everyone who decides IT steps: active administrators and roles with triage. */
-async function itUserIds(db: Db, orgId: string): Promise<string[]> {
+/**
+ * Everyone who decides an IT step of this request: active administrators
+ * and roles with triage, except the requester (any account of their contact).
+ */
+async function itUserIds(db: Db, orgId: string, requester: Person): Promise<string[]> {
   const res = await db.query(
-    `SELECT u.id FROM users u
+    `SELECT u.id, u.contact_id FROM users u
        JOIN user_roles r ON r.id = u.role_id
       WHERE u.organization_id = $1 AND u.status = 'active' AND u.disabled_at IS NULL
         AND ((r.permissions ->> 'admin_access') = 'true' OR (r.permissions -> 'capabilities') ? 'triage')`,
     [orgId],
   )
-  return res.rows.map(r => r.id)
+  return res.rows
+    .filter(r => !samePerson({ userId: r.id, contactId: r.contact_id ?? null }, requester))
+    .map(r => r.id)
 }
 
 // ---------------------------------------------------------------------------
@@ -240,11 +265,11 @@ async function startStep(db: Db, orgId: string, row: RequestRow, step: ResolvedS
   }
   let notices: NewNotification[]
   if (step.kind === 'it') {
-    const it = (await itUserIds(db, orgId)).filter(u => u !== row.requester_user_id)
+    const it = await itUserIds(db, orgId, requesterOf(row))
     notices = it.map(userId => ({ ...base, userId, message: `${who} asked for ${row.item_name}. ${routeReasonText(step.reason, null)}` }))
   } else {
     const standIn = await activeStandIn(db, orgId, step.approverUserId!)
-    const to = standIn && standIn.userId !== row.requester_user_id ? standIn : null
+    const to = standIn && !samePerson(standIn, requesterOf(row)) ? standIn : null
     notices = [{
       ...base,
       userId: to ? to.userId : step.approverUserId!,
@@ -292,9 +317,13 @@ export async function submitRequest(input: {
        RETURNING id`,
       [actor.orgId, input.requesterContactId, input.catalogItemId, JSON.stringify(input.formResponses || {}), input.justification],
     )
-    const row = (await loadRequest(client, actor.orgId, ins.rows[0].id, true))!
+    const row = (await loadRequest(client, actor.orgId, ins.rows[0].id, true, actor.userId))!
     const routing = routingFromRow(row)
     const chain = requestChain(row, routing)
+    // The chain is fixed now: later changes to the service, the organization
+    // default or the catalog item do not change a submitted request.
+    await client.query(`UPDATE service_requests SET approval_chain = $2 WHERE id = $1`, [row.id, chain])
+    row.sr_approval_chain = chain
     const first = nextStep(chain, null, factsFromRow(row, routing))
     if (first) {
       notices.push(...await startStep(client, actor.orgId, row, first))
@@ -345,6 +374,18 @@ async function waitingStep(db: Db, requestId: string, lock: boolean): Promise<St
   return (res.rows[0] as StepRow) ?? null
 }
 
+/** The steps of a request approved so far: the last one's place and who decided each. */
+async function approvedSoFar(db: Db, requestId: string): Promise<{ stepOrder: number; decidedBy: (string | null)[] } | null> {
+  const res = await db.query(
+    `SELECT step_order, decided_by FROM request_approvals
+      WHERE request_id = $1 AND decision = 'approved' ORDER BY step_order NULLS FIRST, decided_at`, [requestId])
+  if (res.rows.length === 0) return null
+  return {
+    stepOrder: Math.max(...res.rows.map(r => r.step_order ?? 1)),
+    decidedBy: res.rows.map(r => r.decided_by ?? null),
+  }
+}
+
 /**
  * A request waiting for approval without a waiting step (written before
  * migration 115 ran, or in between): start its step now.
@@ -353,12 +394,9 @@ async function ensureWaitingStep(db: Db, orgId: string, row: RequestRow): Promis
   const existing = await waitingStep(db, row.id, true)
   if (existing) return { step: existing, notices: [] }
   const routing = routingFromRow(row)
-  const last = await db.query(
-    `SELECT step_order, approver_id, decided_as FROM request_approvals
-      WHERE request_id = $1 AND decision = 'approved' ORDER BY step_order DESC NULLS LAST LIMIT 1`, [row.id])
-  const l = last.rows[0]
-  const step = nextStep(requestChain(row, routing), l ? { stepOrder: l.step_order ?? 1, approverUserId: l.approver_id, decidedAs: l.decided_as } : null, factsFromRow(row, routing))
-    ?? { kind: 'it' as const, approverUserId: null, approverName: null, reason: 'it_setting' as const, stepOrder: (l?.step_order ?? 0) + 1 }
+  const done = await approvedSoFar(db, row.id)
+  const step = nextStep(requestChain(row, routing), done, factsFromRow(row, routing))
+    ?? { kind: 'it' as const, approverUserId: null, approverName: null, reason: 'it_setting' as const, stepOrder: (done?.stepOrder ?? 0) + 1 }
   const notices = await startStep(db, orgId, row, step)
   return { step: await waitingStep(db, row.id, true), notices }
 }
@@ -382,7 +420,7 @@ export async function decideRequest(input: {
       await client.query('ROLLBACK')
       return { ok: false, status, error }
     }
-    const row = await loadRequest(client, actor.orgId, requestId, true)
+    const row = await loadRequest(client, actor.orgId, requestId, true, actor.userId)
     if (!row) return refuse(404, 'Request not found')
     if (row.status !== 'pending_approval') return refuse(400, 'Request is not pending approval')
 
@@ -393,8 +431,8 @@ export async function decideRequest(input: {
       && await standsInFor(client, actor.orgId, actor.userId, step.approver_id)
     const d = decideStep(
       { kind: step.approver_kind ?? 'it', approverUserId: step.approver_id, approverName: step.approver_name },
-      { userId: actor.userId, perms: actor.perms, standsIn },
-      row.requester_user_id,
+      { userId: actor.userId, contactId: row.actor_contact_id, perms: actor.perms, standsIn },
+      requesterOf(row),
     )
     if (!d.allowed) return refuse(403, d.error)
     if (decision === 'reject' && !reason) return refuse(400, 'Rejection reason is required')
@@ -402,14 +440,15 @@ export async function decideRequest(input: {
       return refuse(400, `This step is waiting for ${step.approver_name || 'its approver'}. Give a reason to decide it in their place.`)
     }
 
-    await client.query(
+    const updated = await client.query(
       `UPDATE request_approvals
           SET decision = $2, decision_notes = $3, decided_at = NOW(), decided_as = $4,
               decided_by = $5, delegated_from = $6
-        WHERE id = $1`,
+        WHERE id = $1 AND decision IS NULL`,
       [step.id, decision === 'approve' ? 'approved' : 'rejected', reason || null, d.as, actor.userId,
        d.as === 'stand_in' ? step.approver_id : null],
     )
+    if (updated.rowCount !== 1) return refuse(409, 'This step was already decided. Reload the request.')
 
     let outcome: 'approved' | 'rejected' | 'waiting'
     let next: (ResolvedStep & { stepOrder: number }) | null = null
@@ -425,9 +464,7 @@ export async function decideRequest(input: {
         `Request rejected: ${requestLabel(row)}`, `Your request for ${row.item_name} was rejected: ${reason}`)))
     } else {
       const routing = routingFromRow(row)
-      next = nextStep(requestChain(row, routing),
-        { stepOrder: step.step_order ?? 1, approverUserId: step.approver_id, decidedAs: d.as },
-        factsFromRow(row, routing))
+      next = nextStep(requestChain(row, routing), await approvedSoFar(client, requestId), factsFromRow(row, routing))
       if (next) {
         outcome = 'waiting'
         notices.push(...await startStep(client, actor.orgId, row, next))
@@ -507,7 +544,7 @@ export async function cancelRequest(input: {
       await client.query('ROLLBACK')
       return { ok: false as const, status, error }
     }
-    const row = await loadRequest(client, actor.orgId, requestId, true)
+    const row = await loadRequest(client, actor.orgId, requestId, true, actor.userId)
     if (!row) return refuse(404, 'Request not found')
     const routing = routingFromRow(row)
     const steps = await listSteps(client, requestId)
@@ -515,8 +552,10 @@ export async function cancelRequest(input: {
     const standsIn = waiting ? await standsInFor(client, actor.orgId, actor.userId, waiting.approver_id) : false
     const allowed = standsIn || mayCancel({
       userId: actor.userId,
+      contactId: row.actor_contact_id,
       perms: actor.perms,
       requesterUserId: row.requester_user_id,
+      requesterContactId: row.requester_id,
       managerUserId: row.manager_user_id,
       ownerUserId: routing.ownerUserId,
       approverUserIds: steps.flatMap(s => [s.approver_id, s.decided_by, s.delegated_from]),
@@ -538,7 +577,7 @@ export async function cancelRequest(input: {
         WHERE request_id = $1 AND decision IS NULL`,
       [requestId, actor.userId],
     )
-    if (actor.userId !== row.requester_user_id) {
+    if (!samePerson({ userId: actor.userId, contactId: row.actor_contact_id }, requesterOf(row))) {
       notices.push(...await addNotifications(client, requesterNotice(row, actor.orgId, 'request_cancelled',
         `Request cancelled: ${requestLabel(row)}`, `Your request for ${row.item_name} was cancelled: ${reason}`)))
     }
@@ -610,21 +649,26 @@ export interface ApprovalView {
 /** The approval state of one request as this user sees it, or null when not found. */
 export async function approvalView(actor: RequestActor, requestId: string): Promise<ApprovalView | null> {
   if (!UUID_RE.test(requestId)) return null
-  const row = await loadRequest(pool, actor.orgId, requestId, false)
+  const row = await loadRequest(pool, actor.orgId, requestId, false, actor.userId)
   if (!row) return null
   const routing = routingFromRow(row)
   const chain = requestChain(row, routing)
+  const me: Person = { userId: actor.userId, contactId: row.actor_contact_id }
   const steps = await listSteps(pool, requestId)
   const waiting = row.status === 'pending_approval' ? steps.find(s => s.decision === null) ?? null : null
   const standsIn = waiting && waiting.approver_kind !== 'it'
     ? await standsInFor(pool, actor.orgId, actor.userId, waiting.approver_id) : false
   const d = waiting
     ? decideStep({ kind: waiting.approver_kind ?? 'it', approverUserId: waiting.approver_id, approverName: waiting.approver_name },
-      { userId: actor.userId, perms: actor.perms, standsIn }, row.requester_user_id)
+      { userId: actor.userId, contactId: row.actor_contact_id, perms: actor.perms, standsIn }, requesterOf(row))
     : null
   let override: OverrideWarning | null = null
   if (waiting && d?.allowed && d.as === 'it_override') {
-    const after = nextStep(chain, { stepOrder: waiting.step_order ?? 1, approverUserId: waiting.approver_id, decidedAs: 'it_override' }, factsFromRow(row, routing))
+    const before = await approvedSoFar(pool, requestId)
+    const after = nextStep(chain, {
+      stepOrder: waiting.step_order ?? 1,
+      decidedBy: [...(before?.decidedBy ?? []), actor.userId],
+    }, factsFromRow(row, routing))
     override = {
       inPlaceOf: `${waiting.approver_name || 'the approver'} (${waiting.approver_kind === 'manager' ? 'the requester\'s manager' : 'the owner'})`,
       skips: [`${STEP_KIND_LABELS[waiting.approver_kind ?? 'it']} by ${waiting.approver_name || 'the approver'}`],
@@ -634,11 +678,13 @@ export async function approvalView(actor: RequestActor, requestId: string): Prom
       costs: await serviceCosts(pool, actor.orgId, routing.serviceId),
     }
   }
-  const isRequester = !!row.requester_user_id && row.requester_user_id === actor.userId
+  const isRequester = samePerson(me, requesterOf(row))
   const involved = standsIn || mayCancel({
     userId: actor.userId,
+    contactId: row.actor_contact_id,
     perms: actor.perms,
     requesterUserId: row.requester_user_id,
+    requesterContactId: row.requester_id,
     managerUserId: row.manager_user_id,
     ownerUserId: routing.ownerUserId,
     approverUserIds: steps.flatMap(s => [s.approver_id, s.decided_by, s.delegated_from]),
@@ -666,13 +712,14 @@ export async function waitingRequests(actor: RequestActor) {
     `SELECT sr.id, sr.request_number, sr.status, sr.priority,
             sr.form_responses, sr.justification, sr.submitted_at, sr.total_cost,
             ci.name AS item_name, ci.slug AS item_slug, ci.icon AS item_icon,
-            ci.requires_approval, ci.request_form, sr.requester_id,
+            (sr.approval_chain IS DISTINCT FROM 'none') AS requires_approval, ci.request_form, sr.requester_id,
             CONCAT(req.first_name, ' ', req.last_name) AS requester_name,
             req.email AS requester_email,
             COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) AS requester_department,
             req.title AS requester_title,
             (SELECT u.id FROM users u WHERE u.contact_id = sr.requester_id AND u.organization_id = sr.organization_id
               ORDER BY u.created_at, u.id LIMIT 1) AS requester_user_id,
+            (SELECT me.contact_id FROM users me WHERE me.id = $2) AS actor_contact_id,
             ra.step_order, ra.approver_kind, ra.approver_id, ${userName('au')} AS approver_name, ra.route_reason,
             EXISTS (SELECT 1 FROM delegation_transfers dt
                      WHERE dt.organization_id = sr.organization_id AND dt.delegator_id = ra.approver_id
@@ -698,7 +745,7 @@ export async function waitingRequests(actor: RequestActor) {
  */
 export async function notifySeatGiven(orgId: string, requestId: string, licenseName: string, serviceName: string): Promise<void> {
   try {
-    const row = await loadRequest(pool, orgId, requestId, false)
+    const row = await loadRequest(pool, orgId, requestId, false, null)
     if (!row) return
     const notices = await addNotifications(pool, requesterNotice(row, orgId, 'seat_given',
       `Seat given: ${requestLabel(row)}`,

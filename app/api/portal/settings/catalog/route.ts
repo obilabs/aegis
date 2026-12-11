@@ -3,6 +3,7 @@ import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
+import { ITEM_CHAIN_SQL, REQUIRES_APPROVAL_MOVED, isApprovalChain } from '@/lib/request-routing'
 import { NextRequest, NextResponse } from 'next/server'
 import { CATALOG_OWNER_MOVED, isOrgApplication } from '@/lib/item-links'
 import { roleTrackedSql } from '@/lib/people-role-settings'
@@ -25,7 +26,8 @@ export async function GET(request: NextRequest) {
     const result = await pool.query(`
       SELECT
         ci.id, ci.name, ci.slug, ci.short_description, ci.description,
-        ci.icon, ci.display_order, ci.is_active, ci.requires_approval,
+        ci.icon, ci.display_order, ci.is_active, ci.approval_chain,
+        ${ITEM_CHAIN_SQL} AS effective_approval_chain,
         ci.request_form, ci.estimated_fulfillment_days, ci.fulfillment_instructions,
         ci.auto_category, ci.auto_subcategory, ci.application_id, ci.category_id,
         ci.created_at,
@@ -79,11 +81,16 @@ export async function POST(request: NextRequest) {
 
     const {
       name, slug, short_description, description, icon,
-      category_id, requires_approval, request_form,
+      category_id, request_form,
       estimated_fulfillment_days, fulfillment_instructions,
       auto_category, auto_subcategory, application_id,
       display_order,
     } = body
+    const approvalChain = body.approval_chain ?? null
+    if (approvalChain !== null && !isApprovalChain(approvalChain)) {
+      return NextResponse.json({ error: 'Unknown approval setting' }, { status: 400 })
+    }
+    if (body.requires_approval !== undefined) return NextResponse.json({ error: REQUIRES_APPROVAL_MOVED }, { status: 400 })
 
     if (!name?.trim()) {
       return NextResponse.json({ error: 'Name is required' }, { status: 400 })
@@ -108,7 +115,7 @@ export async function POST(request: NextRequest) {
     const result = await pool.query(`
       INSERT INTO catalog_items (
         organization_id, name, slug, short_description, description, icon,
-        category_id, requires_approval, request_form,
+        category_id, approval_chain, request_form,
         estimated_fulfillment_days, fulfillment_instructions,
         auto_category, auto_subcategory, application_id,
         display_order, is_active, item_type
@@ -117,7 +124,7 @@ export async function POST(request: NextRequest) {
     `, [
       orgId, name.trim(), itemSlug,
       short_description || null, description || null, icon || null,
-      category_id || null, requires_approval ?? false,
+      category_id || null, approvalChain,
       JSON.stringify(request_form || []),
       estimated_fulfillment_days || null, fulfillment_instructions || null,
       auto_category || null, auto_subcategory || null,

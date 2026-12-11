@@ -33,8 +33,8 @@ export async function GET(request: NextRequest) {
       const kind: StepKind = row.approver_kind ?? 'it'
       const d = decideStep(
         { kind, approverUserId: row.approver_id, approverName: row.approver_name },
-        { userId: ctx.userId, perms: ctx.perms, standsIn: row.stands_in === true },
-        row.requester_user_id,
+        { userId: ctx.userId, contactId: row.actor_contact_id ?? null, perms: ctx.perms, standsIn: row.stands_in === true },
+        { userId: row.requester_user_id, contactId: row.requester_id },
       )
       if (!d.allowed) continue
       if (countOnly) {

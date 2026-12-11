@@ -142,8 +142,17 @@ on the service since 111. Migration 115 splits it: `services.approval_chain`
 `it`; NULL = the organization default in
 `organizations.settings.request_approval_chain`, default `service_owner`) and
 `services.request_handling` (who fulfils: `it_fulfils` / `owner_fulfils`).
+`catalog_items.approval_chain` (same values; NULL = its service's, or the
+organization default without an application) replaced
+`catalog_items.requires_approval`; the portal APIs return a derived
+`requires_approval` (`ITEM_CHAIN_SQL`). The chain is fixed at submit in
+`service_requests.approval_chain`; read that, never the live setting, for a
+submitted request. The requester is their contact: any account of
+`requester_id` is the requester (`samePerson`).
 The rules (no self-approval, missing approver or role off goes to IT with a
-reason, manager == owner approves once, stand-ins from `delegation_transfers`,
+reason, nobody approves twice, compared by who decided (`decided_by`), stand-ins from `delegation_transfers`
+(created only through `lib/stand-ins.ts`: Settings > Delegation, or the
+person's own in My Account),
 IT override with a reason, who may cancel) are pure functions in
 `lib/request-routing.ts` (`resolveStep`, `nextStep`, `decideStep`,
 `mayCancel`, `ROUTING_JOIN`, `fulfilmentAssignee`). Each step is resolved when
@@ -155,6 +164,8 @@ notifications (`lib/notifications.ts`: only the person whose step it is, plus
 the requester's outcomes; email after commit, never failing the request).
 Every user account has a contact (setup creates it; 110 backfilled), and
 `service_requests.requester_id` is a contact.
+`contacts.reports_to_id` is guarded by the trigger `contacts_reports_to_check`
+(115): no self, no loop, a current contact of the same organization.
 
 Migration 111 is the **services model**: Vendor (`companies`) > `services`
 (cloud / internal, vendor, `request_handling`, login URL) > `applications`

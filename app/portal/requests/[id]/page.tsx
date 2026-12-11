@@ -42,7 +42,6 @@ interface RequestDetail {
   application_name: string | null
   service_name: string | null
   approval_chain_label: string
-  approval_chain_is_default: boolean
   /** The waiting step: who actually decides it and why (recorded when it started). */
   waiting_step: { step_order: number | null; kind: string | null; kind_label: string; approver_name: string | null; why: string } | null
   steps: ApprovalStep[]
@@ -71,7 +70,7 @@ interface ApprovalStep {
   kind_label: string
   approver_name: string | null
   why: string
-  decision: 'approved' | 'rejected' | 'cancelled' | null
+  decision: 'approved' | 'rejected' | 'cancelled' | 'superseded' | null
   decided_at: string | null
   decided_as: string | null
   decided_as_label: string | null
@@ -85,6 +84,7 @@ interface ApprovalStep {
 function stepDecisionText(st: ApprovalStep): string {
   const by = st.decided_by_name || 'someone'
   if (st.decision === 'cancelled') return `Cancelled by ${by}`
+  if (st.decision === 'superseded') return 'Replaced by a later step (upgrade)'
   const verb = st.decision === 'approved' ? 'Approved' : 'Rejected'
   if (st.decided_as === 'stand_in') return `${verb} by ${by} as stand-in for ${st.delegated_from_name || st.approver_name || 'the approver'}`
   if (st.decided_as === 'it_override' || st.decided_as === 'admin_override') {
@@ -391,8 +391,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             </p>
             {request.waiting_step && <p className="text-xs text-slate-300">{request.waiting_step.why}</p>}
             <p className="text-xs text-slate-500">
-              Who approves {request.service_name || 'this'}: {request.approval_chain_label}
-              {request.approval_chain_is_default ? ' (organization default)' : ''}.
+              Who approves this request: {request.approval_chain_label} (set when it was submitted).
             </p>
             {request.can_decide && (
               <Link href="/portal/requests/approvals" className="text-xs text-amber-400 hover:underline">

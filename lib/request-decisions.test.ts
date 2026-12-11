@@ -27,7 +27,7 @@ const actor = (userId: string, perms: UserPermissions) => ({ userId, orgId: ORG,
 
 /** A request for an application of a manager_then_owner service. */
 const request = {
-  id: REQ, request_number: 3, status: 'pending_approval', item_name: 'Slack access', requires_approval: true,
+  id: REQ, request_number: 3, status: 'pending_approval', item_name: 'Slack access',
   requester_id: 'c-1', requester_name: 'Ada Asker', requester_user_id: REQUESTER,
   manager_contact_id: 'c-2', manager_user_id: MANAGER, manager_name: 'Mia Manager',
   rr_handling: 'it_fulfils', rr_service_chain: 'manager_then_owner', rr_org_settings: {},
@@ -41,12 +41,25 @@ function database(opts: {
   waiting?: Record<string, unknown> | null
   standIn?: string | null
   steps?: Record<string, unknown>[]
+  /** Steps approved before this call: { step_order, decided_by }. */
+  approved?: { step_order: number; decided_by: string }[]
+  /** Someone else decided the waiting step first: the guarded UPDATE matches nothing. */
+  stepTaken?: boolean
+  /** IT people: { id, contact_id }. */
+  it?: { id: string; contact_id: string | null }[]
 } = {}) {
   const row = opts.row === undefined ? request : opts.row
   const waiting = opts.waiting === undefined ? managerStep : opts.waiting
+  const approved = [...(opts.approved ?? [])]
   const handler = async (sql: string, params?: unknown[]) => {
     if (sql.includes('INSERT INTO service_requests')) return { rows: [{ id: REQ }], rowCount: 1 }
-    if (sql.includes('FROM service_requests sr')) return { rows: row ? [row] : [], rowCount: row ? 1 : 0 }
+    if (sql.includes('FROM service_requests sr')) return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 }
+    if (sql.includes('UPDATE request_approvals') && sql.includes('decided_as = $4')) {
+      if (opts.stepTaken) return { rows: [], rowCount: 0 }
+      if (params?.[1] === 'approved') approved.push({ step_order: (waiting?.step_order as number) ?? 1, decided_by: params[4] as string })
+      return { rows: [], rowCount: 1 }
+    }
+    if (sql.includes("decision = 'approved'") && sql.includes('FROM request_approvals')) return { rows: approved, rowCount: approved.length }
     if (sql.includes('FROM request_approvals ra') && sql.includes('decision IS NULL')) {
       return { rows: waiting ? [waiting] : [], rowCount: waiting ? 1 : 0 }
     }
@@ -56,9 +69,12 @@ function database(opts: {
       if (!s) return { rows: [], rowCount: 0 }
       // standsInFor asks about one delegate ($3); activeStandIn lists the delegate.
       if (params && params.length === 3) return { rows: params[2] === s ? [{ '?column?': 1 }] : [], rowCount: 1 }
-      return { rows: [{ user_id: s, name: 'Dee Standin' }], rowCount: 1 }
+      return { rows: [{ user_id: s, contact_id: 'c-dee', name: 'Dee Standin' }], rowCount: 1 }
     }
-    if (sql.includes('JOIN user_roles r')) return { rows: [{ id: IT }, { id: REQUESTER }], rowCount: 2 }
+    if (sql.includes('JOIN user_roles r')) {
+      const it = opts.it ?? [{ id: IT, contact_id: 'c-it' }, { id: REQUESTER, contact_id: 'c-1' }]
+      return { rows: it, rowCount: it.length }
+    }
     return { rows: [], rowCount: 1 }
   }
   client.query.mockImplementation(handler)
@@ -83,6 +99,8 @@ describe('submitRequest', () => {
     expect(r).toMatchObject({ ok: true, status: 'pending_approval' })
     const step = find('INSERT INTO request_approvals')[0]
     expect(step.params).toEqual([REQ, 1, 'manager', MANAGER, 'manager'])
+    // The chain is recorded on the request when it is submitted.
+    expect(find('SET approval_chain = $2')[0].params).toEqual([REQ, 'manager_then_owner'])
     expect(notices()).toEqual([expect.objectContaining({ user: MANAGER, type: 'approval_needed' })])
     expect(calls().at(-1)!.sql).toBe('COMMIT')
   })
@@ -99,6 +117,22 @@ describe('submitRequest', () => {
     await submitRequest({ actor: actor(REQUESTER, endUser), requesterContactId: 'c-1', catalogItemId: 'ci-1', formResponses: {}, justification: null })
     expect(find('INSERT INTO request_approvals')[0].params).toEqual([REQ, 1, 'it', null, 'no_manager'])
     expect(notices().map(n => n.user)).toEqual([IT])
+  })
+
+  it('an IT step does not tell the requester, under any of their accounts', async () => {
+    database({
+      row: { ...request, manager_contact_id: null, manager_user_id: null },
+      it: [{ id: IT, contact_id: 'c-it' }, { id: 'u-ada-admin', contact_id: 'c-1' }],
+    })
+    await submitRequest({ actor: actor(REQUESTER, endUser), requesterContactId: 'c-1', catalogItemId: 'ci-1', formResponses: {}, justification: null })
+    expect(notices().map(n => n.user)).toEqual([IT])
+  })
+
+  it('a catalog item set to no approval records chain none', async () => {
+    database({ row: { ...request, rr_item_chain: 'none' } })
+    const r = await submitRequest({ actor: actor(REQUESTER, endUser), requesterContactId: 'c-1', catalogItemId: 'ci-1', formResponses: {}, justification: null })
+    expect(r).toMatchObject({ ok: true, status: 'approved' })
+    expect(find('SET approval_chain = $2')[0].params).toEqual([REQ, 'none'])
   })
 
   it('with no approval the request is approved at once and nobody is asked', async () => {
@@ -134,7 +168,7 @@ describe('decideRequest', () => {
   })
 
   it('the last step approved: the request is approved and the requester told', async () => {
-    database({ waiting: { ...managerStep, id: 'step-2', step_order: 2, approver_kind: 'owner', approver_id: OWNER, approver_name: 'Olive Owner', route_reason: 'service_owner' } })
+    database({ approved: [{ step_order: 1, decided_by: MANAGER }], waiting: { ...managerStep, id: 'step-2', step_order: 2, approver_kind: 'owner', approver_id: OWNER, approver_name: 'Olive Owner', route_reason: 'service_owner' } })
     const r = await decideRequest({ actor: actor(OWNER, endUser), requestId: REQ, decision: 'approve' })
     expect(r).toEqual({ ok: true, decidedAs: 'owner', outcome: 'approved' })
     expect(find("SET status = 'approved'")).toHaveLength(1)
@@ -180,6 +214,39 @@ describe('decideRequest', () => {
       .toMatchObject({ ok: true, outcome: 'rejected' })
     expect(find('INSERT INTO request_approvals')).toHaveLength(0)
     expect(notices()).toEqual([expect.objectContaining({ user: REQUESTER, type: 'request_rejected' })])
+  })
+
+  it('follows the chain recorded at submission, not the service setting now', async () => {
+    // Submitted as manager_then_owner; the service has since been set to no approval.
+    database({ row: { ...request, sr_approval_chain: 'manager_then_owner', rr_service_chain: 'none', rr_item_chain: 'none' } })
+    const r = await decideRequest({ actor: actor(MANAGER, endUser), requestId: REQ, decision: 'approve' })
+    expect(r).toEqual({ ok: true, decidedAs: 'manager', outcome: 'waiting' })
+    expect(find('INSERT INTO request_approvals')[0].params).toEqual([REQ, 2, 'owner', OWNER, 'service_owner'])
+  })
+
+  it('IT who decided the manager step and owns the service is not asked again', async () => {
+    database({ row: { ...request, sr_approval_chain: 'manager_then_owner', rr_owner_user_id: IT, rr_owner_name: 'Ivy', rr_owner_contact_id: 'c-it' } })
+    const r = await decideRequest({ actor: actor(IT, helpdesk), requestId: REQ, decision: 'approve', reason: 'Mia is away' })
+    expect(r).toEqual({ ok: true, decidedAs: 'it_override', outcome: 'approved' })
+    expect(find('INSERT INTO request_approvals')).toHaveLength(0)
+  })
+
+  it('refuses another account of the requester\'s contact, even an administrator account', async () => {
+    database({
+      row: { ...request, actor_contact_id: 'c-1' },
+      waiting: { ...managerStep, approver_kind: 'it', approver_id: null, approver_name: null, route_reason: 'no_manager' },
+    })
+    expect(await decideRequest({ actor: actor('99999999-9999-4999-8999-999999999999', admin), requestId: REQ, decision: 'approve' }))
+      .toMatchObject({ ok: false, status: 403, error: 'You cannot approve or reject your own request' })
+    expect(calls().map(c => c.sql)).not.toContain('COMMIT')
+  })
+
+  it('a step someone else decided first is not decided twice', async () => {
+    database({ stepTaken: true })
+    expect(await decideRequest({ actor: actor(MANAGER, endUser), requestId: REQ, decision: 'approve' }))
+      .toMatchObject({ ok: false, status: 409 })
+    expect(find('INSERT INTO request_approvals')).toHaveLength(0)
+    expect(calls().map(c => c.sql)).not.toContain('COMMIT')
   })
 
   it('refuses a request that is not pending', async () => {

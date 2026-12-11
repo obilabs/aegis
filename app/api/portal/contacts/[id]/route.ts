@@ -107,6 +107,9 @@ export async function PATCH(
 
     // A manager is a current contact of the organization, not the person
     // themselves, and not someone who (directly or not) reports to them.
+    // These checks give a friendly answer; the rule itself is the database
+    // trigger contacts_reports_to_check (migration 115), which also holds
+    // when two changes race.
     if (data.reports_to_id) {
       if (data.reports_to_id === id) {
         return NextResponse.json({ error: 'A person cannot be their own manager' }, { status: 400 })
@@ -190,6 +193,9 @@ export async function PATCH(
 
     return NextResponse.json(contact)
   } catch (error: any) {
+    if (error?.code === '23514' && error?.constraint === 'contacts_reports_to_check') {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     if (error?.code === '23505') {
       return NextResponse.json({ error: 'A contact with this email already exists' }, { status: 409 })
     }

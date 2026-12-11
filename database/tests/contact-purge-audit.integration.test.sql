@@ -588,8 +588,12 @@ BEGIN
     VALUES (p_org, p_label || ' ticket', v_c);
   INSERT INTO projects (organization_id, name, contact_id)
     VALUES (p_org, p_label || ' project', v_c);
+  -- The reportee was given this manager before the manager left: a deleted
+  -- contact cannot become someone's manager (trigger, migration 115).
+  UPDATE contacts SET is_deleted = false WHERE id = v_c;
   INSERT INTO contacts (organization_id, contact_type, first_name, last_name, reports_to_id)
     VALUES (p_org, 'employee', p_label, 'Reportee', v_c);
+  UPDATE contacts SET is_deleted = true WHERE id = v_c;
 
   -- The three request tables: `detach` since migration 100, and the reason it
   -- exists. Both contact columns point at the same person, so the purge has to

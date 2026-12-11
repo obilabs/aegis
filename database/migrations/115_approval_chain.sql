@@ -44,6 +44,36 @@
 --    decided_as.
 --
 -- 4. service_requests.cancel_reason: cancelling needs a reason.
+--    service_requests.approval_chain: the chain the request follows, fixed
+--    when it is submitted (none when its catalog item does not ask for
+--    approval). Changing the service, the organization default or the
+--    catalog item later does not change a submitted request. Requests waiting
+--    for approval get the chain they follow today.
+--
+-- 6. catalog_items.approval_chain replaces catalog_items.requires_approval:
+--    one setting per thing. NULL uses the item's application's service (or
+--    the organization default when it has no application); the same five
+--    values otherwise. requires_approval = false becomes none, true (or
+--    unset) becomes NULL; counted per organization and audited, then
+--    requires_approval is dropped. The portal APIs still return a
+--    requires_approval derived from the chain.
+--
+-- 7. contacts.reports_to_id is checked by a trigger (the rule, like Helios's
+--    reporting_manager_id trigger): a person is not their own manager, a
+--    manager is not someone who (directly or not) reports to them, and a new
+--    manager is a current contact of the same organization. Existing data is
+--    checked first; a loop or a cross-organization manager stops the
+--    migration with counts only.
+--
+-- 3a. Before the new checks, request_approvals rows from before 115 are made
+--    to fit: a decision outside approved / rejected / cancelled is mapped
+--    (pending, waiting or empty: not decided; approve, reject, deny, cancel
+--    and their spellings to the decision they mean) and anything else stops
+--    the migration with the values found. A row still undecided from before
+--    115 (no approver_kind) is not a step this model knows, so it is marked
+--    superseded and kept as history; the request then gets its step from 5.
+--    If a request still has more than one undecided row, the newest is kept
+--    and the others are superseded.
 --
 -- 5. Every request waiting for approval without a waiting step gets one,
 --    resolved once with the rules of lib/request-routing.ts (resolveStep):
@@ -51,7 +81,8 @@
 --    (catalog item owner, else service owner, a tracked role and an active
 --    account), else IT with the reason; an approver who is the requester goes
 --    to IT. Nobody is notified for these. Requests keep waiting; nothing is
---    approved by the migration.
+--    approved by the migration. The requester is their contact: any user
+--    account of it counts as the requester.
 --
 -- Wrapped in one transaction (skipped when the database tests set
 -- item_links_outer_txn). Every step can run again on a database that already
@@ -136,6 +167,55 @@ COMMENT ON COLUMN public.services.request_handling IS
   'Who fulfils approved requests: it_fulfils (the IT queue; default) or owner_fulfils (assigned to the owner). Who approves is approval_chain. Migration 115.';
 
 -- ---------------------------------------------------------------------------
+-- 6. catalog_items.approval_chain replaces requires_approval.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.catalog_items ADD COLUMN IF NOT EXISTS approval_chain character varying(30);
+ALTER TABLE public.catalog_items DROP CONSTRAINT IF EXISTS catalog_items_approval_chain_check;
+ALTER TABLE public.catalog_items ADD CONSTRAINT catalog_items_approval_chain_check
+  CHECK (approval_chain IS NULL OR approval_chain IN ('none', 'manager', 'service_owner', 'manager_then_owner', 'it'));
+COMMENT ON COLUMN public.catalog_items.approval_chain IS
+  'Who approves requests for this item: none, manager, service_owner, manager_then_owner or it. NULL uses its application''s service, or the organization default when it has no application. Replaces requires_approval (migration 115).';
+
+DO $$
+DECLARE
+  v_items   bigint;
+  v_none    bigint;
+  v_inherit bigint;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'catalog_items'
+                    AND column_name = 'requires_approval') THEN
+    RETURN;  -- already moved
+  END IF;
+  SELECT count(*) INTO v_items FROM public.catalog_items;
+  DROP TABLE IF EXISTS m115_items;
+  CREATE TEMP TABLE m115_items ON COMMIT DROP AS
+  SELECT id, organization_id AS org_id, (requires_approval IS NOT DISTINCT FROM false) AS no_approval
+    FROM public.catalog_items WHERE approval_chain IS NULL;
+  EXECUTE 'UPDATE public.catalog_items ci SET approval_chain = ''none''
+             FROM m115_items m WHERE ci.id = m.id AND m.no_approval';
+  GET DIAGNOSTICS v_none = ROW_COUNT;
+  SELECT count(*) INTO v_inherit FROM m115_items WHERE NOT no_approval;
+  IF v_none + v_inherit + (SELECT count(*) FROM public.catalog_items ci
+                            WHERE NOT EXISTS (SELECT 1 FROM m115_items m WHERE m.id = ci.id)) <> v_items THEN
+    RAISE EXCEPTION 'catalog_items 115: % items; % to none + % to the service setting do not add up', v_items, v_none, v_inherit;
+  END IF;
+  RAISE NOTICE 'catalog_items: requires_approval moved: none=% service setting=%', v_none, v_inherit;
+
+  INSERT INTO public.audit_log (organization_id, actor_type, action, action_category,
+                                entity_type, new_values, success)
+  SELECT o.id, 'system', 'catalog_items_approval_chain_set', 'update', 'catalog_item',
+         jsonb_build_object(
+           'migration', '115_approval_chain',
+           'requires_approval_false_to_none', (SELECT count(*) FROM m115_items m WHERE m.org_id = o.id AND m.no_approval),
+           'requires_approval_true_to_service_setting', (SELECT count(*) FROM m115_items m WHERE m.org_id = o.id AND NOT m.no_approval)),
+         true
+    FROM public.organizations o
+   WHERE EXISTS (SELECT 1 FROM m115_items m WHERE m.org_id = o.id);
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- 3. request_approvals: one row per step, its approver recorded at the start.
 -- ---------------------------------------------------------------------------
 
@@ -156,6 +236,67 @@ END $$;
 -- An IT step has no single approver.
 ALTER TABLE public.request_approvals ALTER COLUMN approver_id DROP NOT NULL;
 
+-- 3a. Rows from before 115 made to fit the checks below.
+ALTER TABLE public.request_approvals DROP CONSTRAINT IF EXISTS request_approvals_decision_check;
+DROP INDEX IF EXISTS public.request_approvals_one_waiting;
+DO $$
+DECLARE
+  v_bad       text;
+  v_mapped    bigint;
+  v_legacy    bigint;
+  v_dupes     bigint;
+BEGIN
+  UPDATE public.request_approvals
+     SET decision = CASE
+           WHEN lower(btrim(decision)) IN ('pending', 'waiting', '') THEN NULL
+           WHEN lower(btrim(decision)) IN ('approve', 'approved') THEN 'approved'
+           WHEN lower(btrim(decision)) IN ('reject', 'rejected', 'deny', 'denied') THEN 'rejected'
+           WHEN lower(btrim(decision)) IN ('cancel', 'cancelled', 'canceled') THEN 'cancelled'
+           ELSE decision END
+   WHERE decision IS NOT NULL
+     AND decision NOT IN ('approved', 'rejected', 'cancelled', 'superseded')
+     AND lower(btrim(decision)) IN ('pending', 'waiting', '', 'approve', 'approved', 'reject', 'rejected',
+                                    'deny', 'denied', 'cancel', 'cancelled', 'canceled');
+  GET DIAGNOSTICS v_mapped = ROW_COUNT;
+
+  SELECT string_agg(DISTINCT quote_literal(decision), ', ') INTO v_bad
+    FROM public.request_approvals
+   WHERE decision IS NOT NULL AND decision NOT IN ('approved', 'rejected', 'cancelled', 'superseded');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'request_approvals 115: decision values this migration cannot map: %. Map them by hand, then run it again.', v_bad;
+  END IF;
+  SELECT string_agg(DISTINCT quote_literal(decided_as), ', ') INTO v_bad
+    FROM public.request_approvals
+   WHERE decided_as IS NOT NULL
+     AND decided_as NOT IN ('manager', 'owner', 'it', 'stand_in', 'it_override', 'admin_override');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'request_approvals 115: decided_as values this migration cannot map: %. Map them by hand, then run it again.', v_bad;
+  END IF;
+
+  -- Undecided rows from before 115 are not steps of this model.
+  UPDATE public.request_approvals
+     SET decision = 'superseded',
+         decision_notes = COALESCE(decision_notes || ' ', '') || '[Superseded by migration 115: an undecided row from before approval steps were recorded.]'
+   WHERE decision IS NULL AND approver_kind IS NULL;
+  GET DIAGNOSTICS v_legacy = ROW_COUNT;
+
+  -- At most one undecided row per request: the newest stays.
+  WITH ranked AS (
+    SELECT id, row_number() OVER (PARTITION BY request_id ORDER BY created_at DESC, id DESC) AS n
+      FROM public.request_approvals WHERE decision IS NULL
+  )
+  UPDATE public.request_approvals ra
+     SET decision = 'superseded',
+         decision_notes = COALESCE(ra.decision_notes || ' ', '') || '[Superseded by migration 115: a newer undecided step of the same request was kept.]'
+    FROM ranked r WHERE ra.id = r.id AND r.n > 1;
+  GET DIAGNOSTICS v_dupes = ROW_COUNT;
+
+  IF v_mapped + v_legacy + v_dupes > 0 THEN
+    RAISE NOTICE 'request_approvals: decisions mapped=%, undecided rows from before 115 superseded=%, extra undecided rows superseded=%',
+      v_mapped, v_legacy, v_dupes;
+  END IF;
+END $$;
+
 -- Rows from before 115: the approver decided, and decided_as says as what.
 UPDATE public.request_approvals SET decided_by = approver_id
  WHERE decided_by IS NULL AND decided_at IS NOT NULL AND approver_id IS NOT NULL;
@@ -172,13 +313,15 @@ ALTER TABLE public.request_approvals ADD CONSTRAINT request_approvals_approver_c
 ALTER TABLE public.request_approvals DROP CONSTRAINT IF EXISTS request_approvals_decided_as_check;
 ALTER TABLE public.request_approvals ADD CONSTRAINT request_approvals_decided_as_check
   CHECK (decided_as IS NULL OR decided_as IN ('manager', 'owner', 'it', 'stand_in', 'it_override', 'admin_override'));
-ALTER TABLE public.request_approvals DROP CONSTRAINT IF EXISTS request_approvals_decision_check;
 ALTER TABLE public.request_approvals ADD CONSTRAINT request_approvals_decision_check
-  CHECK (decision IS NULL OR decision IN ('approved', 'rejected', 'cancelled'));
+  CHECK (decision IS NULL OR decision IN ('approved', 'rejected', 'cancelled', 'superseded'));
 
 -- One waiting step per request.
 CREATE UNIQUE INDEX IF NOT EXISTS request_approvals_one_waiting
   ON public.request_approvals (request_id) WHERE decision IS NULL;
+-- Who decided: the approvals of one person, and the RESTRICT check on users.
+CREATE INDEX IF NOT EXISTS request_approvals_decided_by_idx
+  ON public.request_approvals (decided_by) WHERE decided_by IS NOT NULL;
 
 COMMENT ON COLUMN public.request_approvals.approver_kind IS
   'manager, owner or it: whose step this is. Migration 115.';
@@ -201,6 +344,31 @@ ALTER TABLE public.service_requests ADD COLUMN IF NOT EXISTS cancel_reason text;
 COMMENT ON COLUMN public.service_requests.cancel_reason IS
   'Why the request was cancelled (required since migration 115).';
 
+ALTER TABLE public.service_requests ADD COLUMN IF NOT EXISTS approval_chain character varying(30);
+ALTER TABLE public.service_requests DROP CONSTRAINT IF EXISTS service_requests_approval_chain_check;
+ALTER TABLE public.service_requests ADD CONSTRAINT service_requests_approval_chain_check
+  CHECK (approval_chain IS NULL OR approval_chain IN ('none', 'manager', 'service_owner', 'manager_then_owner', 'it'));
+COMMENT ON COLUMN public.service_requests.approval_chain IS
+  'The approval chain the request follows, fixed when it is submitted: the catalog item''s, else its service''s, else the organization default. Later changes to any of them do not change it. Migration 115.';
+
+-- Requests waiting for approval follow the chain they would follow today.
+UPDATE public.service_requests sr
+   SET approval_chain = COALESCE(
+         ci.approval_chain,
+         svc.approval_chain,
+         CASE WHEN org.settings ->> 'request_approval_chain'
+                   IN ('none', 'manager', 'service_owner', 'manager_then_owner', 'it')
+              THEN org.settings ->> 'request_approval_chain' END,
+         'service_owner')
+  FROM public.catalog_items ci
+  JOIN public.organizations org ON org.id = ci.organization_id
+  LEFT JOIN public.applications app
+         ON app.id = ci.application_id AND app.organization_id = ci.organization_id
+  LEFT JOIN public.services svc
+         ON svc.id = app.service_id AND svc.organization_id = ci.organization_id
+ WHERE ci.id = sr.catalog_item_id
+   AND sr.status = 'pending_approval' AND sr.approval_chain IS NULL;
+
 -- ---------------------------------------------------------------------------
 -- 5. Waiting requests get their current step, resolved once.
 -- ---------------------------------------------------------------------------
@@ -220,12 +388,7 @@ BEGIN
   WITH pend AS (
     SELECT sr.id AS request_id, sr.organization_id AS org_id, sr.requester_id,
            ci.id AS ci_id, svc.id AS svc_id, org.settings,
-           COALESCE(
-             svc.approval_chain,
-             CASE WHEN org.settings ->> 'request_approval_chain'
-                       IN ('none', 'manager', 'service_owner', 'manager_then_owner', 'it')
-                  THEN org.settings ->> 'request_approval_chain' END,
-             'service_owner') AS chain,
+           sr.approval_chain AS chain,
            (SELECT count(*) FROM public.request_approvals ra
              WHERE ra.request_id = sr.id AND ra.decision = 'approved')::int AS done
       FROM public.service_requests sr
@@ -244,12 +407,10 @@ BEGIN
               WHEN 'service_owner' THEN ARRAY['owner']
               WHEN 'manager_then_owner' THEN ARRAY['manager', 'owner']
               ELSE ARRAY['it'] END)[p.done + 1] AS step_kind,
-           (SELECT u.id FROM public.users u
-             WHERE u.contact_id = p.requester_id AND u.organization_id = p.org_id
-             ORDER BY u.created_at, u.id LIMIT 1) AS requester_user_id,
            mgr.reports_to_id AS manager_contact_id,
            mgr.user_id AS manager_user_id,
            own.user_id AS owner_user_id,
+           own.contact_id AS owner_contact_id,
            own.source AS owner_source,
            -- With service_owner off the owner role is off (the catalog item
            -- owner alone does not decide a service's requests: 110's rule).
@@ -266,7 +427,7 @@ BEGIN
           FROM public.contacts rc WHERE rc.id = p.requester_id
       ) mgr ON true
       LEFT JOIN LATERAL (
-        SELECT u.id AS user_id, o.source
+        SELECT u.id AS user_id, o.source, o.contact_id
           FROM (
             SELECT 1 AS rank, 'catalog_item'::text AS source, il.b_id AS contact_id
               FROM public.item_links il
@@ -293,30 +454,30 @@ BEGIN
            CASE
              WHEN f.step_kind = 'manager' THEN
                CASE WHEN f.manager_contact_id IS NULL THEN 'it'
+                    WHEN f.manager_contact_id = f.requester_id THEN 'it'
                     WHEN f.manager_user_id IS NULL THEN 'it'
-                    WHEN f.manager_user_id = f.requester_user_id THEN 'it'
                     ELSE 'manager' END
              WHEN f.step_kind = 'owner' THEN
-               CASE WHEN f.owner_user_id IS NULL OR f.owner_user_id = f.requester_user_id THEN 'it'
+               CASE WHEN f.owner_user_id IS NULL OR f.owner_contact_id = f.requester_id THEN 'it'
                     ELSE 'owner' END
              ELSE 'it' END AS approver_kind,
            CASE
              WHEN f.step_kind = 'manager' AND f.manager_user_id IS NOT NULL
-                  AND f.manager_user_id IS DISTINCT FROM f.requester_user_id THEN f.manager_user_id
+                  AND f.manager_contact_id IS DISTINCT FROM f.requester_id THEN f.manager_user_id
              WHEN f.step_kind = 'owner' AND f.owner_user_id IS NOT NULL
-                  AND f.owner_user_id IS DISTINCT FROM f.requester_user_id THEN f.owner_user_id
+                  AND f.owner_contact_id IS DISTINCT FROM f.requester_id THEN f.owner_user_id
            END AS approver_id,
            CASE
              WHEN f.step_kind = 'manager' THEN
                CASE WHEN f.manager_contact_id IS NULL THEN 'no_manager'
+                    WHEN f.manager_contact_id = f.requester_id THEN 'self'
                     WHEN f.manager_user_id IS NULL THEN 'manager_left'
-                    WHEN f.manager_user_id = f.requester_user_id THEN 'self'
                     WHEN f.chain = 'manager_then_owner' AND f.manager_user_id = f.owner_user_id THEN 'manager_is_owner'
                     ELSE 'manager' END
              WHEN f.step_kind = 'owner' THEN
                CASE WHEN f.owner_user_id IS NULL AND f.owner_role_off THEN 'owner_role_off'
                     WHEN f.owner_user_id IS NULL THEN 'no_owner'
-                    WHEN f.owner_user_id = f.requester_user_id THEN 'self'
+                    WHEN f.owner_contact_id = f.requester_id THEN 'self'
                     WHEN f.owner_source = 'catalog_item' THEN 'catalog_item_owner'
                     ELSE 'service_owner' END
              ELSE 'it_setting' END AS route_reason
@@ -347,6 +508,97 @@ BEGIN
     FROM public.organizations o
    WHERE EXISTS (SELECT 1 FROM m115_steps m WHERE m.org_id = o.id);
 END $$;
+
+-- catalog_items.requires_approval is gone: approval_chain says it.
+ALTER TABLE public.catalog_items DROP COLUMN IF EXISTS requires_approval;
+
+-- ---------------------------------------------------------------------------
+-- 7. contacts.reports_to_id: no self, no loop, a current contact of the
+--    same organization.
+-- ---------------------------------------------------------------------------
+
+-- Reporting lines that break the rule, counted (no names): contacts who are
+-- their own manager, contacts in a loop, contacts whose manager is in
+-- another organization. Raises when any count is not zero.
+CREATE OR REPLACE FUNCTION public.contacts_reporting_check() RETURNS void
+  LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_self  bigint;
+  v_loops bigint;
+  v_cross bigint;
+BEGIN
+  SELECT count(*) INTO v_self FROM public.contacts WHERE reports_to_id = id;
+  WITH RECURSIVE up AS (
+    SELECT c.id AS start_id, c.reports_to_id AS cur, 1 AS depth
+      FROM public.contacts c WHERE c.reports_to_id IS NOT NULL AND c.reports_to_id <> c.id
+    UNION ALL
+    SELECT up.start_id, m.reports_to_id, up.depth + 1
+      FROM up JOIN public.contacts m ON m.id = up.cur
+     WHERE m.reports_to_id IS NOT NULL AND up.cur <> up.start_id AND up.depth < 100
+  )
+  SELECT count(DISTINCT start_id) INTO v_loops FROM up WHERE cur = start_id;
+  SELECT count(*) INTO v_cross FROM public.contacts c JOIN public.contacts m ON m.id = c.reports_to_id
+   WHERE m.organization_id <> c.organization_id;
+  IF v_self + v_loops + v_cross > 0 THEN
+    RAISE EXCEPTION 'contacts: reporting lines to fix first: % contacts are their own manager, % are in a reporting loop, % have a manager in another organization. Fix them (Contacts > Manager), then run migration 115 again.',
+      v_self, v_loops, v_cross;
+  END IF;
+END $fn$;
+COMMENT ON FUNCTION public.contacts_reporting_check() IS
+  'Raises with counts (no names) when a contact is their own manager, in a reporting loop, or has a manager in another organization (migration 115).';
+
+SELECT public.contacts_reporting_check();
+
+CREATE OR REPLACE FUNCTION public.contacts_reports_to_check() RETURNS trigger
+  LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_mgr   public.contacts%ROWTYPE;
+  v_cur   uuid;
+  v_depth int := 0;
+BEGIN
+  IF NEW.reports_to_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.reports_to_id = NEW.id THEN
+    RAISE EXCEPTION 'A person cannot be their own manager'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
+  END IF;
+  -- One reporting-line change per organization at a time, so two changes
+  -- made at once cannot close a loop between them.
+  PERFORM pg_advisory_xact_lock(hashtext('contacts_reports_to:' || NEW.organization_id::text));
+  SELECT * INTO v_mgr FROM public.contacts WHERE id = NEW.reports_to_id;
+  -- A new manager must be a current contact of the same organization. An
+  -- unchanged one is not checked again (a manager deleted since stays
+  -- recorded; approvals treat them as gone).
+  IF TG_OP = 'INSERT' OR NEW.reports_to_id IS DISTINCT FROM OLD.reports_to_id THEN
+    IF NOT FOUND OR v_mgr.organization_id IS DISTINCT FROM NEW.organization_id THEN
+      RAISE EXCEPTION 'Manager not found in this organization'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
+    END IF;
+    IF COALESCE(v_mgr.is_deleted, false) THEN
+      RAISE EXCEPTION 'That manager has been deleted; choose a current contact'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
+    END IF;
+  END IF;
+  -- Walk up from the manager; reaching this person is a loop.
+  v_cur := NEW.reports_to_id;
+  WHILE v_cur IS NOT NULL AND v_depth < 100 LOOP
+    IF v_cur = NEW.id THEN
+      RAISE EXCEPTION 'That person reports to this one, so they cannot be their manager'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
+    END IF;
+    SELECT reports_to_id INTO v_cur FROM public.contacts WHERE id = v_cur;
+    v_depth := v_depth + 1;
+  END LOOP;
+  RETURN NEW;
+END $fn$;
+COMMENT ON FUNCTION public.contacts_reports_to_check() IS
+  'contacts.reports_to_id: not self, no loop, a current contact of the same organization (migration 115).';
+
+DROP TRIGGER IF EXISTS contacts_reports_to_check ON public.contacts;
+CREATE TRIGGER contacts_reports_to_check
+  BEFORE INSERT OR UPDATE OF reports_to_id ON public.contacts
+  FOR EACH ROW EXECUTE FUNCTION public.contacts_reports_to_check();
 
 \if :{?item_links_outer_txn}
 \else

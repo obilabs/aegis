@@ -20,13 +20,19 @@
  * recorded on request_approvals, with the reason; a waiting step keeps its
  * approver whatever changes later. The rules:
  *
- *   - Nobody decides their own request. A step whose approver would be the
- *     requester goes to IT; an IT step is decided by IT other than the
- *     requester.
+ *   - Nobody decides their own request. "The requester" is their contact:
+ *     any user account on that contact counts (samePerson). A step whose
+ *     approver would be the requester goes to IT; an IT step is decided by
+ *     IT other than the requester.
  *   - No manager on record, a manager without an active account, no owner, or
  *     the owner role turned off in Settings > People roles: the step goes to
  *     IT, with the reason shown on the request. Never skipped.
- *   - The manager is also the owner: they approve once (nextStep).
+ *   - Nobody approves twice: a step whose approver already decided an earlier
+ *     step of the request (the manager who is also the owner, or IT or a
+ *     stand-in who is the next approver) is not asked again (nextStep).
+ *   - The chain is fixed when the request is submitted
+ *     (service_requests.approval_chain); later changes to the service, the
+ *     organization default or the catalog item do not touch it.
  *   - Stand-ins: while an approver has an active delegation for approvals
  *     (Settings > Delegation, between its start and end), their delegate
  *     decides in their place, recorded as stand_in with delegated_from.
@@ -97,10 +103,45 @@ export function orgApprovalChain(settings: unknown): ApprovalChain {
   return isApprovalChain(v) ? v : DEFAULT_APPROVAL_CHAIN
 }
 
-/** The chain a service's requests follow: its own, or the organization default. */
-export function effectiveChain(serviceChain: unknown, orgSettings: unknown): ApprovalChain {
+/**
+ * The chain a catalog item's requests follow: the item's own, else its
+ * application's service's, else the organization default. One setting per
+ * thing: a catalog item without one (NULL) uses its service's, and one with
+ * no application uses the organization default.
+ */
+export function effectiveChain(serviceChain: unknown, orgSettings: unknown, itemChain?: unknown): ApprovalChain {
+  if (isApprovalChain(itemChain)) return itemChain
   return isApprovalChain(serviceChain) ? serviceChain : orgApprovalChain(orgSettings)
 }
+
+/** A catalog item's approval is its approval_chain now (migration 115). */
+export const REQUIRES_APPROVAL_MOVED =
+  'requires_approval was replaced by approval_chain: null uses the service\'s setting (or the organization default), none asks for no approval.'
+
+/** Where a catalog item's chain comes from. */
+export type ChainSource = 'catalog_item' | 'service' | 'organization'
+
+export function chainSource(serviceChain: unknown, itemChain?: unknown): ChainSource {
+  return isApprovalChain(itemChain) ? 'catalog_item' : isApprovalChain(serviceChain) ? 'service' : 'organization'
+}
+
+const CHAIN_LIST_SQL = APPROVAL_CHAINS.map(c => `'${c}'`).join(', ')
+
+/**
+ * SQL for the chain a catalog item `ci` follows now (effectiveChain in SQL):
+ * the item's own, its application's service's, the organization default, or
+ * service_owner. For lists that only need to say whether approval is asked.
+ */
+export const ITEM_CHAIN_SQL = `(SELECT COALESCE(
+      ci.approval_chain,
+      ic_svc.approval_chain,
+      CASE WHEN ic_org.settings ->> '${ORG_APPROVAL_CHAIN_KEY}' IN (${CHAIN_LIST_SQL})
+           THEN ic_org.settings ->> '${ORG_APPROVAL_CHAIN_KEY}' END,
+      '${DEFAULT_APPROVAL_CHAIN}')
+    FROM organizations ic_org
+    LEFT JOIN applications ic_app ON ic_app.id = ci.application_id AND ic_app.organization_id = ci.organization_id
+    LEFT JOIN services ic_svc ON ic_svc.id = ic_app.service_id AND ic_svc.organization_id = ci.organization_id
+   WHERE ic_org.id = ci.organization_id)`
 
 export type StepKind = 'manager' | 'owner' | 'it'
 
@@ -150,18 +191,36 @@ export function routeReasonText(reason: string | null, approverName: string | nu
   }
 }
 
+/** A person as the rules compare them: a user account and its contact. */
+export interface Person {
+  userId: string | null
+  contactId: string | null
+}
+
+/**
+ * Are these the same person? The same user account, or two accounts of the
+ * same contact.
+ */
+export function samePerson(a: Person, b: Person): boolean {
+  return (!!a.userId && a.userId === b.userId) || (!!a.contactId && a.contactId === b.contactId)
+}
+
 /** What is known about the people a step could go to, read when it starts. */
 export interface StepFacts {
   /** The requester's user account; null when they have none. */
   requesterUserId: string | null
+  /** The requester: the request's contact (service_requests.requester_id). */
+  requesterContactId: string | null
   manager: {
     /** none: no manager on record; left: the manager has no active account. */
     state: 'ok' | 'none' | 'left'
     userId: string | null
     name: string | null
+    contactId: string | null
   }
   owner: {
     userId: string | null
+    contactId: string | null
     name: string | null
     source: 'catalog_item' | 'service' | null
     /** The service owner role is turned off (Settings > People roles). */
@@ -181,17 +240,18 @@ const toIt = (reason: RouteReason): ResolvedStep => ({ kind: 'it', approverUserI
 
 /** Who a step of this kind goes to, and why. */
 export function resolveStep(kind: StepKind, facts: StepFacts): ResolvedStep {
+  const requester: Person = { userId: facts.requesterUserId, contactId: facts.requesterContactId }
   if (kind === 'manager') {
     const m = facts.manager
     if (m.state === 'none') return toIt('no_manager')
+    if (samePerson(requester, { userId: m.userId, contactId: m.contactId })) return toIt('self')
     if (m.state === 'left' || !m.userId) return toIt('manager_left')
-    if (facts.requesterUserId && m.userId === facts.requesterUserId) return toIt('self')
     return { kind: 'manager', approverUserId: m.userId, approverName: m.name, reason: 'manager' }
   }
   if (kind === 'owner') {
     const o = facts.owner
     if (!o.userId) return toIt(o.roleOff ? 'owner_role_off' : 'no_owner')
-    if (facts.requesterUserId && o.userId === facts.requesterUserId) return toIt('self')
+    if (samePerson(requester, { userId: o.userId, contactId: o.contactId })) return toIt('self')
     return {
       kind: 'owner', approverUserId: o.userId, approverName: o.name,
       reason: o.source === 'catalog_item' ? 'catalog_item_owner' : 'service_owner',
@@ -200,31 +260,32 @@ export function resolveStep(kind: StepKind, facts: StepFacts): ResolvedStep {
   return toIt('it_setting')
 }
 
-/** A step already approved, as far as nextStep needs it. */
-export interface ApprovedStep {
+/** The steps approved so far, as far as nextStep needs them. */
+export interface ApprovedSoFar {
+  /** The place in the chain of the last approved step. */
   stepOrder: number
-  approverUserId: string | null
-  decidedAs: string | null
+  /** Who decided each approved step (request_approvals.decided_by). */
+  decidedBy: readonly (string | null)[]
 }
 
 /**
- * The next step after `last` (null: before the first), or null when the
+ * The next step after `done` (null: before the first), or null when the
  * chain is done and the request is approved. step_order is the step's place
- * in the chain. A step whose approver is the person who approved the step
- * before (the manager is also the owner) is not asked again; IT deciding in
- * their place does not count as them approving.
+ * in the chain. A step whose approver already decided an earlier step (the
+ * manager is also the owner; IT or a stand-in deciding in someone's place who
+ * is the next approver) is not asked again: one person approves once. Who
+ * counts is who decided, not whose step it was: a stand-in or IT approving
+ * for the manager does not approve the owner step for the manager.
  */
 export function nextStep(
   chain: ApprovalChain,
-  last: ApprovedStep | null,
+  done: ApprovedSoFar | null,
   facts: StepFacts,
 ): (ResolvedStep & { stepOrder: number }) | null {
   const steps = chainSteps(chain)
-  for (let i = last ? last.stepOrder : 0; i < steps.length; i++) {
+  for (let i = done ? done.stepOrder : 0; i < steps.length; i++) {
     const r = resolveStep(steps[i], facts)
-    const approvedBySamePerson = last && r.approverUserId && last.approverUserId === r.approverUserId
-      && last.decidedAs !== 'it_override'
-    if (approvedBySamePerson) continue
+    if (done && r.approverUserId && done.decidedBy.includes(r.approverUserId)) continue
     const later = steps[i + 1] ? resolveStep(steps[i + 1], facts) : null
     if (r.reason === 'manager' && later?.approverUserId && later.approverUserId === r.approverUserId) {
       return { ...r, reason: 'manager_is_owner', stepOrder: i + 1 }
@@ -274,14 +335,15 @@ export const OWN_REQUEST_ERROR = 'You cannot approve or reject your own request'
 /**
  * May this user approve or reject the waiting step? `standsIn` is true when
  * the user is the approver's active stand-in now (Settings > Delegation). An
- * IT override is allowed here; the caller must still ask for a reason.
+ * IT override is allowed here; the caller must still ask for a reason. The
+ * requester (any account of the request's contact) never decides.
  */
 export function decideStep(
   step: WaitingStep,
-  user: { userId: string; perms: UserPermissions; standsIn?: boolean },
-  requesterUserId: string | null,
+  user: { userId: string; contactId: string | null; perms: UserPermissions; standsIn?: boolean },
+  requester: Person,
 ): Decision {
-  if (requesterUserId && user.userId === requesterUserId) return { allowed: false, error: OWN_REQUEST_ERROR }
+  if (samePerson(user, requester)) return { allowed: false, error: OWN_REQUEST_ERROR }
   if (step.kind === 'it') {
     return isIt(user.perms) ? { allowed: true, as: 'it' } : { allowed: false, error: 'This request is decided by IT' }
   }
@@ -316,15 +378,17 @@ export function decisionSummary(
  */
 export function mayCancel(input: {
   userId: string
+  contactId: string | null
   perms: UserPermissions
   requesterUserId: string | null
+  requesterContactId: string | null
   managerUserId: string | null
   ownerUserId: string | null
   approverUserIds: readonly (string | null)[]
 }): boolean {
   const u = input.userId
   return isIt(input.perms)
-    || u === input.requesterUserId
+    || samePerson({ userId: u, contactId: input.contactId }, { userId: input.requesterUserId, contactId: input.requesterContactId })
     || u === input.managerUserId
     || u === input.ownerUserId
     || input.approverUserIds.includes(u)
@@ -349,7 +413,7 @@ export const ROUTING_JOIN = `
          ON rr_svc.id = rr_app.service_id AND rr_svc.organization_id = ci.organization_id
   LEFT JOIN organizations rr_org ON rr_org.id = ci.organization_id
   LEFT JOIN LATERAL (
-    SELECT u.id AS user_id, o.source,
+    SELECT u.id AS user_id, o.source, o.contact_id,
            COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS name
       FROM (
         SELECT 1 AS rank, 'catalog_item'::text AS source, il.b_id AS contact_id
@@ -375,6 +439,7 @@ export const ROUTING_JOIN = `
 export const ROUTING_COLUMNS = `
   COALESCE(rr_svc.request_handling, 'it_fulfils') AS rr_handling,
   rr_svc.approval_chain AS rr_service_chain,
+  ci.approval_chain AS rr_item_chain,
   rr_org.settings AS rr_org_settings,
   rr_app.id AS rr_application_id,
   rr_app.name AS rr_application_name,
@@ -382,20 +447,22 @@ export const ROUTING_COLUMNS = `
   rr_svc.name AS rr_service_name,
   rr_owner.user_id AS rr_owner_user_id,
   rr_owner.name AS rr_owner_name,
-  rr_owner.source AS rr_owner_source`
+  rr_owner.source AS rr_owner_source,
+  rr_owner.contact_id AS rr_owner_contact_id`
 
 export interface Routing {
   handling: RequestHandling
-  /** The chain the request follows: the service's own or the organization default. */
+  /** The chain the catalog item follows now: its own, its service's or the organization default. */
   chain: ApprovalChain
-  /** Whether the chain is the organization default (the service has none of its own). */
-  chainIsDefault: boolean
+  /** Where the chain comes from: the catalog item, its service or the organization default. */
+  chainSource: ChainSource
   applicationId: string | null
   applicationName: string | null
   serviceId: string | null
   /** The service the application belongs to; its owner and settings apply. */
   serviceName: string | null
   ownerUserId: string | null
+  ownerContactId: string | null
   ownerName: string | null
   /** Where the owner came from: the catalog item's own owner or the service's. */
   ownerSource: 'catalog_item' | 'service' | null
@@ -412,13 +479,14 @@ export function ownerRoleOff(settings: unknown): boolean {
 export function routingFromRow(row: Record<string, unknown>): Routing {
   return {
     handling: isRequestHandling(row.rr_handling) ? row.rr_handling : 'it_fulfils',
-    chain: effectiveChain(row.rr_service_chain, row.rr_org_settings),
-    chainIsDefault: !isApprovalChain(row.rr_service_chain),
+    chain: effectiveChain(row.rr_service_chain, row.rr_org_settings, row.rr_item_chain),
+    chainSource: chainSource(row.rr_service_chain, row.rr_item_chain),
     applicationId: (row.rr_application_id as string | null) ?? null,
     applicationName: (row.rr_application_name as string | null) ?? null,
     serviceId: (row.rr_service_id as string | null) ?? null,
     serviceName: (row.rr_service_name as string | null) ?? null,
     ownerUserId: (row.rr_owner_user_id as string | null) ?? null,
+    ownerContactId: (row.rr_owner_contact_id as string | null) ?? null,
     ownerName: (row.rr_owner_name as string | null) ?? null,
     ownerSource: (row.rr_owner_source as Routing['ownerSource']) ?? null,
     ownerRoleOff: ownerRoleOff(row.rr_org_settings),
