@@ -49,6 +49,7 @@ state saved by earlier ones in `e2e/artifacts/state.json`.
 | `07e-user-manager-grants` | A staff account with `user_management` and no admin access assigns non-admin roles, but cannot grant an admin role to anyone, create an admin account, or change its own role |
 | `07-restart-persistence` | `down` (no `-v`) + `up`: rows, attachment bytes, sessions (persisted auth secret) survive; setup stays closed |
 | `07c-change-and-problem-tickets` | A technician raises a Change Request and a Problem; an end user is refused |
+| `08-two-factor-and-passkeys` | My Account: turn two-factor on with an authenticator code; sign in with a code; a backup code signs in once and is refused the second time; a sign-in code by email is refused while it is on; turn it off; add a passkey (virtual authenticator), sign in with it, remove it and be refused; changing the password signs out other sessions and keeps this one; each step is in the activity log |
 
 ## Artifacts (`e2e/artifacts/`, gitignored)
 

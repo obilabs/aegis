@@ -8,6 +8,12 @@ import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
 import { resolveSecret } from '@/lib/secret-bootstrap'
 import { setupTokenFromHeaders, verifySetupToken } from '@/lib/first-run-token'
+import {
+  changePasswordBody,
+  isAuthErrorResult,
+  isTwoFactorAuditPath,
+  twoFactorAuditEvent,
+} from '@/lib/two-factor-audit'
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -212,6 +218,24 @@ export const auth = betterAuth({
     // domains once an owner exists. This is the enforcement point — the login
     // page's create-account link (signup-status) is UX only and never trusted.
     before: createAuthMiddleware(async (ctx) => {
+      // Changing your own password signs out your other sessions; the
+      // current one is kept. Not left to the request to ask for.
+      if (ctx.path === '/change-password') {
+        return { context: { body: changePasswordBody(ctx.body) } }
+      }
+      // A sign-in code by email is a single factor. With two-factor on, the
+      // account signs in with password and code, or with a passkey.
+      if (ctx.path === '/sign-in/email-otp') {
+        const body = (ctx.body || {}) as Record<string, unknown>
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+        if (email && (await hasTwoFactorOn(email))) {
+          throw new APIError('FORBIDDEN', {
+            message:
+              'Two-factor authentication is on for this account. Sign in with your password and a code, or with a passkey.',
+          })
+        }
+        return
+      }
       if (ctx.path !== '/sign-up/email') return
       // First-run claim: while no account exists, the first sign-up must
       // present the one-time setup token from the server log / data volume
@@ -250,7 +274,7 @@ export const auth = betterAuth({
         // `returned.success === true` for ack-style endpoints, and explicit
         // error-shape detection elsewhere.
         const returned = ctx.context.returned as Record<string, unknown> | undefined
-        const isErrorShape = !!returned && typeof returned.code === 'string'
+        const isErrorShape = isAuthErrorResult(returned)
         const body = (ctx.body || {}) as Record<string, unknown>
         const email = typeof body.email === 'string' ? body.email : undefined
         const newSession = ctx.context.newSession as { user?: { email?: string; id?: string }; session?: { id?: string } } | undefined
@@ -259,9 +283,60 @@ export const auth = betterAuth({
         const sessionUserId = newSession?.user?.id
         const sessionIdForDedup = newSession?.session?.id ?? oldSession?.session?.id ?? null
 
+        // Two-factor and passkeys: every change, every code tried, every
+        // sign-in they complete (lib/two-factor-audit.ts decides which row).
+        if (isTwoFactorAuditPath(path)) {
+          // A code that completes a sign-in comes with the two-factor cookie
+          // Better Auth set after the password; it names the person.
+          const twoFactorCookie = ctx.context.createAuthCookie('two_factor').name
+          const pendingId = (await ctx.getSignedCookie(twoFactorCookie, ctx.context.secret).catch(() => null)) || null
+          let pendingUserId: string | undefined
+          if (pendingId) {
+            const v = await ctx.context.internalAdapter.findVerificationValue(pendingId).catch(() => null)
+            pendingUserId = v?.value
+          }
+          const signingIn = !!pendingId
+          const event = twoFactorAuditEvent(path, { failed: isErrorShape || !returned, signingIn })
+          const actorId = sessionUserId ?? oldSession?.user?.id ?? pendingUserId
+          const actorEmail = sessionEmail ?? oldSession?.user?.email
+          // Failures are never deduplicated: each wrong code is its own row.
+          if (event.success && !shouldEmitAuthEvent(event.action, sessionIdForDedup ?? actorId ?? null)) return
+          logAuthEvent({
+            email: actorEmail,
+            userId: actorId,
+            action: event.action,
+            method: event.method,
+            actorIp: ip,
+            success: event.success,
+            userAgent: ua,
+          })
+          return
+        }
+
         switch (path) {
           case '/sign-in/email':
           case '/sign-in/social': {
+            // Password right and two-factor on: the two-factor plugin's own
+            // after-hook (which runs after this one) drops the session and
+            // asks for a code. Not a failure, not a sign-in yet. A device the
+            // person chose to trust skips the code.
+            const cookieHeader = ctx.request?.headers?.get('cookie') ?? ''
+            const challenged =
+              returned?.twoFactorRedirect === true ||
+              ((newSession?.user as { twoFactorEnabled?: boolean } | undefined)?.twoFactorEnabled === true &&
+                !/(^|;\s*)[\w.-]*trust_device=/.test(cookieHeader))
+            if (path === '/sign-in/email' && !isErrorShape && challenged) {
+              if (!shouldEmitAuthEvent('two_factor_challenged', email ?? null)) break
+              logAuthEvent({
+                email,
+                action: 'two_factor_challenged',
+                method: 'email',
+                actorIp: ip,
+                success: true,
+                userAgent: ua,
+              })
+              break
+            }
             // Signin success signal: newSession populated AND no error shape.
             const success = !!sessionUserId && !isErrorShape
             const action = success ? 'login' : 'login_failed'
@@ -334,61 +409,18 @@ export const auth = betterAuth({
             break
           }
 
-          // The code step of a sign-in carries Better Auth's two-factor cookie;
-          // confirming the first code while turning two-factor on does not.
-          case '/two-factor/verify-totp':
-          case '/two-factor/verify-backup-code': {
-            if (isErrorShape || !sessionUserId) break
-            const signingIn = /(^|;\s*)[\w.-]*two_factor=/.test(ctx.request?.headers?.get('cookie') ?? '')
-            const action = signingIn ? 'login' : 'two_factor_enabled'
-            if (!shouldEmitAuthEvent(action, sessionIdForDedup ?? sessionUserId)) break
+          case '/change-password': {
+            if (isErrorShape || !oldSession?.user?.id) break
+            if (!shouldEmitAuthEvent('password_changed', oldSession.session?.id ?? oldSession.user.id)) break
             logAuthEvent({
-              email: sessionEmail,
-              userId: sessionUserId,
-              action,
-              method: path === '/two-factor/verify-totp' ? 'totp' : 'backup_code',
+              email: oldSession.user.email,
+              userId: oldSession.user.id,
+              action: 'password_changed',
+              method: 'password',
               actorIp: ip,
               success: true,
               userAgent: ua,
-            })
-            break
-          }
-
-          case '/two-factor/disable':
-          case '/passkey/verify-registration':
-          case '/passkey/delete-passkey': {
-            if (isErrorShape || !returned) break
-            const action =
-              path === '/two-factor/disable'
-                ? 'two_factor_disabled'
-                : path === '/passkey/verify-registration'
-                  ? 'passkey_added'
-                  : 'passkey_removed'
-            const actorId = oldSession?.user?.id
-            if (!shouldEmitAuthEvent(action, oldSession?.session?.id ?? actorId ?? null)) break
-            logAuthEvent({
-              email: oldSession?.user?.email,
-              userId: actorId,
-              action,
-              method: action.startsWith('passkey') ? 'passkey' : 'totp',
-              actorIp: ip,
-              success: true,
-              userAgent: ua,
-            })
-            break
-          }
-
-          case '/passkey/verify-authentication': {
-            const success = !!sessionUserId && !isErrorShape
-            if (!shouldEmitAuthEvent(success ? 'login' : 'login_failed', sessionIdForDedup)) break
-            logAuthEvent({
-              email: sessionEmail,
-              userId: sessionUserId,
-              action: success ? 'login' : 'login_failed',
-              method: 'passkey',
-              actorIp: ip,
-              success,
-              userAgent: ua,
+              metadata: { otherSessionsSignedOut: true },
             })
             break
           }
@@ -457,6 +489,15 @@ export type User = typeof auth.$Infer.Session.user
 
 // Helper to check if registration is allowed
 // Used by middleware and API routes
+/** Whether the account with this email has two-factor on (Better Auth's own flag). */
+async function hasTwoFactorOn(email: string): Promise<boolean> {
+  const r = await pool.query<{ on: boolean }>(
+    'SELECT "twoFactorEnabled" IS TRUE AS on FROM "user" WHERE lower(email) = $1 LIMIT 1',
+    [email],
+  )
+  return r.rows[0]?.on === true
+}
+
 async function hasNoUsers(): Promise<boolean> {
   try {
     const result = await pool.query('SELECT COUNT(*) as count FROM "user"')
