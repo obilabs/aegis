@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { takeAssetNotice } from '@/lib/asset-notice'
 
 interface Asset {
   id: string
@@ -31,6 +32,9 @@ export default function AssetsPage() {
   const [typeFilter, setTypeFilter] = useState<FilterType>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table')
+
+  const [notice, setNotice] = useState('')
+  useEffect(() => { setNotice(takeAssetNotice('list')) }, [])
 
   useEffect(() => {
     fetch('/api/portal/assets')
@@ -161,6 +165,8 @@ export default function AssetsPage() {
           Add Asset
         </Link>
       </div>
+
+      {notice && <div role="status" className="text-sm text-brand-400">{notice}</div>}
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

@@ -211,3 +211,19 @@ describe('link roles', () => {
     expect(linkRoleLabel(null)).toBeNull()
   })
 })
+
+describe('device licenses (migration 113)', () => {
+  it('joins only an asset and a license, and is labelled', async () => {
+    const { assertRoleFits, isShownInPeople, rolesShownOutsideRelated } = await import('./item-types')
+    expect(() => assertRoleFits('device_license', 'asset', 'license')).not.toThrow()
+    expect(() => assertRoleFits('device_license', 'license', 'asset')).not.toThrow()
+    expect(() => assertRoleFits('device_license', 'contact', 'license')).toThrow(/asset to a license/)
+    expect(() => assertRoleFits('device_license', 'asset', 'service')).toThrow(/asset to a license/)
+    expect(linkRoleLabel('device_license')).toBe('Device license')
+    // Shown on the license's Devices panel, and in the asset's Related.
+    expect(isShownInPeople('license', 'device_license')).toBe(true)
+    expect(isShownInPeople('asset', 'device_license')).toBe(false)
+    expect(rolesShownOutsideRelated('license')).toContain('device_license')
+    expect(rolesShownOutsideRelated('asset')).not.toContain('device_license')
+  })
+})

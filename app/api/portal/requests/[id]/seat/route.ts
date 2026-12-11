@@ -1,7 +1,7 @@
 import { requireUser } from '@/lib/access'
 import { getClientIp } from '@/lib/audit'
 import { isIt } from '@/lib/request-routing'
-import { giveSeat, seatsFreeLabel } from '@/lib/services'
+import { giveSeat, seatsLabel } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -43,7 +43,7 @@ export async function POST(
       license_id: result.license.id,
       license_name: result.license.name,
       service_name: result.serviceName,
-      seats: seatsFreeLabel(result.license.seats_used, result.license.seat_count),
+      seats: seatsLabel(result.license),
     })
   } catch (error) {
     console.error('Error giving a seat:', error)

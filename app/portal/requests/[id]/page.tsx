@@ -4,7 +4,7 @@ import { useState, useEffect, use } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { seatsFree, seatsFreeLabel, type HeldSeat } from '@/lib/services-display'
+import { DEVICE_LICENSES_NOT_REQUESTED, isFull, seatsLabel, type HeldSeat, type SeatLimit } from '@/lib/services-display'
 
 interface RequestDetail {
   id: string
@@ -51,7 +51,9 @@ interface RequestDetail {
   held_seats: HeldSeat[]
   already_holds_message: string | null
   can_give_seat: boolean
-  seat_options: { id: string; name: string; seat_count: number | null; seats_used: number }[]
+  seat_options: { id: string; name: string; seat_limit: SeatLimit; seat_count: number | null; seats_used: number }[]
+  /** Active device licenses of the service, not offered here (requests are by person). */
+  seat_device_licenses: number
   license_id: string | null
   seat_license_name: string | null
   seat_given_at: string | null
@@ -279,12 +281,15 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             Choose the license of {request.service_name} to give {request.requester_name.trim() || 'the requester'} a seat on.
           </p>
           {request.seat_options.length === 0 ? (
-            <p className="text-sm text-slate-400">{request.service_name} has no active licenses. Add one in Settings &gt; Services.</p>
+            <p className="text-sm text-slate-400">
+              {request.seat_device_licenses > 0
+                ? `${request.service_name} has only device licenses. ${DEVICE_LICENSES_NOT_REQUESTED}.`
+                : <>{request.service_name} has no active licenses. Add one in Settings &gt; Services.</>}
+            </p>
           ) : (
             <fieldset className="space-y-2">
               <legend className="sr-only">License</legend>
               {request.seat_options.map(l => {
-                const free = seatsFree(l.seats_used, l.seat_count)
                 return (
                   <label key={l.id} className="flex items-center gap-3 text-sm text-slate-200">
                     <input
@@ -295,8 +300,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                       onChange={() => { setSeatLicense(l.id); setSeatConfirm(null); setSeatError('') }}
                     />
                     <span>{l.name}</span>
-                    <span className="text-slate-400">{seatsFreeLabel(l.seats_used, l.seat_count)}</span>
-                    {free === 0 && <Badge tone="amber">Full</Badge>}
+                    <span className="text-slate-400">{seatsLabel(l)}</span>
+                    {isFull(l) && <Badge tone="amber">Full</Badge>}
                     {request.held_seats.some(h => h.license_id === l.id) && <Badge tone="slate">Already holds</Badge>}
                   </label>
                 )
