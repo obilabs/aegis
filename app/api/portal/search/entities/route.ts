@@ -56,12 +56,16 @@ const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: s
     searchFields: ['d.title'],
     idColumn: 'd.id',
   },
+  // Services (migration 111): found by their own name, their vendor's, or
+  // the name of one of their applications.
   service: {
-    sql: `SELECT s.id, s.name, s.description AS subtitle,
-            NULL AS type, s.status
+    sql: `SELECT s.id, s.name, COALESCE(v.name, s.description) AS subtitle,
+            s.kind AS type, CASE WHEN s.is_active THEN 'active' ELSE 'inactive' END AS status
           FROM services s
+          LEFT JOIN companies v ON v.id = s.vendor_id
           WHERE s.organization_id = $1`,
-    searchFields: ['s.name', 's.description'],
+    searchFields: ['s.name', 's.description', 'v.name',
+      '(SELECT string_agg(ap.name, \' \') FROM applications ap WHERE ap.service_id = s.id)'],
     idColumn: 's.id',
   },
   kb_article: {

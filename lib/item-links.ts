@@ -279,9 +279,9 @@ export async function removeAllLinksOf(
   return res.rowCount ?? 0
 }
 
-/** Answer to a request that still sends applications.owner_id (dropped in migration 109). */
+/** Answer to a request that still sends an application's owner_id (dropped in migration 109; owners are on the service since 111). */
 export const OWNER_MOVED =
-  'owner_id is no longer stored on the application. Set the application owner with POST /api/portal/items/application/<id>/people and { "contactId": ..., "role": "application_owner" }.'
+  'owner_id is no longer stored on the application. The owner is set on its service: POST /api/portal/items/service/<id>/people with { "contactId": ..., "role": "service_owner" }.'
 
 /** Answer to a request that still sends catalog_items.owner_id (dropped in migration 110). */
 export const CATALOG_OWNER_MOVED =
@@ -358,7 +358,7 @@ function checkPeopleRole(item: ItemRef, role: unknown): PeopleRole {
 
 /**
  * Give a contact a people role on an item. For a role one person holds at a
- * time (application owner) the previous holder is replaced, in one
+ * time (service owner) the previous holder is replaced, in one
  * transaction. Returns false when the contact already holds the role.
  */
 export async function addPerson(input: {
@@ -414,26 +414,26 @@ export async function removePerson(input: {
 }
 
 /**
- * The user account of an application's owner: the application_owner link's
- * contact, through users.contact_id. Null when the application has no owner
- * or the owner has no account. Requests for the application are routed here
- * (lib/fulfillment.ts); a departed owner still resolves, as owner_id did.
+ * The user account of a service's owner: the service_owner link's contact,
+ * through users.contact_id. Null when the service has no owner or the owner
+ * has no account. Requests for the service's applications are routed through
+ * lib/request-routing.ts, which skips an owner who has left.
  */
-export async function applicationOwnerUserId(
+export async function serviceOwnerUserId(
   orgId: string,
-  applicationId: string,
+  serviceId: string,
   db: Queryable = pool,
 ): Promise<string | null> {
-  if (!UUID_RE.test(applicationId)) return null
+  if (!UUID_RE.test(serviceId)) return null
   const res = await db.query(
     `SELECT u.id
        FROM item_links il
-       JOIN users u ON u.contact_id = il.b_id AND u.organization_id = il.organization_id
-      WHERE il.organization_id = $1 AND il.a_type = 'application' AND il.a_id = $2
-        AND il.b_type = 'contact' AND il.role = 'application_owner'
+       JOIN users u ON u.contact_id = il.a_id AND u.organization_id = il.organization_id
+      WHERE il.organization_id = $1 AND il.b_type = 'service' AND il.b_id = $2
+        AND il.a_type = 'contact' AND il.role = 'service_owner'
       ORDER BY u.created_at, u.id
       LIMIT 1`,
-    [orgId, applicationId],
+    [orgId, serviceId],
   )
   return res.rows[0]?.id ?? null
 }

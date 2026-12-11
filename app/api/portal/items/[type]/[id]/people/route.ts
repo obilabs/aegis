@@ -13,17 +13,17 @@ import {
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
- * People roles of one item (migrations 109 and 110): its owner, experts, site
- * contact, application or catalog item owner, or vendor contact, each a link
- * to a contact.
+ * People roles of one item (migrations 109-111): its owner, experts, site
+ * contact, service or catalog item owner, a license's holders (its seats), or
+ * vendor contact, each a link to a contact.
  *
  *   GET    /api/portal/items/[type]/[id]/people   -> { roles, people, canEdit }
  *   POST   { contactId, role }                     give a contact a role
  *   DELETE { contactId, role }                     take it away
  *
- * Checked like the item itself: staff read all five types; changing an
- * application's or a catalog item's people needs admin, as editing them does; the
- * others need staff, as editing them does. Reads and writes go through
+ * Checked like the item itself: staff read every type here; changing the
+ * people of an application, catalog item, service or license needs admin, as
+ * editing them does; the others need staff, as editing them does. Reads and writes go through
  * lib/item-links.ts, so every change is audited with the actor.
  */
 
@@ -42,6 +42,14 @@ const ITEMS: Partial<Record<ItemType, { exists: string; label: string; write: 's
   catalog_item: {
     exists: 'SELECT 1 FROM catalog_items WHERE id = $1 AND organization_id = $2',
     label: 'Catalog item', write: 'admin',
+  },
+  service: {
+    exists: 'SELECT 1 FROM services WHERE id = $1 AND organization_id = $2',
+    label: 'Service', write: 'admin',
+  },
+  license: {
+    exists: 'SELECT 1 FROM service_licenses WHERE id = $1 AND organization_id = $2',
+    label: 'License', write: 'admin',
   },
   location: {
     exists: 'SELECT 1 FROM locations WHERE id = $1 AND organization_id = $2',

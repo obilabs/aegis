@@ -35,6 +35,7 @@ interface PendingApproval {
   approver_kind: 'owner' | 'it'
   approver_name: string | null
   application_name: string | null
+  service_name: string | null
   request_handling_label: string
 }
 
@@ -163,7 +164,7 @@ export default function ApprovalsPage() {
               )}
               <span className="text-slate-500">{formatDate(approval.submitted_at)}</span>
               {approval.application_name && (
-                <span className="text-slate-500">{approval.application_name}: {approval.request_handling_label}</span>
+                <span className="text-slate-500">{approval.application_name}{approval.service_name && approval.service_name !== approval.application_name ? ` (${approval.service_name})` : ''}: {approval.request_handling_label}</span>
               )}
               {approval.total_cost != null && approval.total_cost > 0 && (
                 <span className="text-amber-400">${Number(approval.total_cost).toFixed(2)}</span>

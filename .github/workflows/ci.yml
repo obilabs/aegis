@@ -172,8 +172,34 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f database/tests/item-links.integration.test.sql
 
       - name: The owner approves, IT does the work
-        # Migration 110: request handling per application, catalog item
+        # Migration 110: request handling (per service since 111), catalog item
         # owners as people-role links, a contact for every user, and the
         # requester key on contacts. Runs the migration on sample rows shaped
         # like a 109 database and checks every row is accounted for.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/owner-approves.integration.test.sql
+
+      - name: Services, applications and licenses
+        # Migration 111: one service with its applications and licenses, a
+        # single service owner, many license holders, software and system no
+        # longer item types.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/services-model.integration.test.sql
+
+      - name: Migration 111 moves real data
+        # A second database built up to 110 only, loaded with data in the old
+        # shape (applications with costs and owners, software, the old services
+        # tables). 111 runs on it, then runs again and must change nothing.
+        run: |
+          set -euo pipefail
+          psql -q -c "CREATE DATABASE aegis_m110;"
+          export PGDATABASE=aegis_m110
+          psql -v ON_ERROR_STOP=1 -q -f database/init.sql
+          psql -v ON_ERROR_STOP=1 -q -c "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());"
+          for migration in database/migrations/*.sql; do
+            name="$(basename "$migration" .sql)"
+            if [ "${name%%_*}" -ge 111 ]; then continue; fi
+            applied="$(psql -t -A -c "SELECT 1 FROM schema_migrations WHERE version = '$name';")"
+            if [ "$applied" = "1" ]; then continue; fi
+            psql -v ON_ERROR_STOP=1 -q -f "$migration"
+            psql -q -c "INSERT INTO schema_migrations (version) VALUES ('$name');"
+          done
+          psql -v ON_ERROR_STOP=1 -f database/tests/services-model-migration.integration.test.sql

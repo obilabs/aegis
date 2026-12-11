@@ -4,11 +4,10 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { CpuChipIcon } from '@heroicons/react/24/outline'
 
+/** A license the person holds a seat of (a license_holder link, migration 111). */
 interface SoftwareItem {
-  name: string
-  source: string
-  license_type: string | null
-  access_level: string | null
+  service_name: string
+  license_name: string
 }
 
 export function MySoftwareWidget() {
@@ -45,8 +44,9 @@ export function MySoftwareWidget() {
           <span
             key={i}
             className="px-2.5 py-1 text-xs bg-slate-700 text-slate-300 rounded-md border border-slate-600"
+            title={`${sw.service_name}: ${sw.license_name}`}
           >
-            {sw.name}
+            {sw.service_name} <span className="text-slate-500">{sw.license_name}</span>
           </span>
         ))}
         {remaining > 0 && (

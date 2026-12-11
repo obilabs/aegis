@@ -23,7 +23,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
     articles: [
       'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
-      'aegis-request-approvals',
+      'aegis-request-approvals', 'aegis-services-licenses',
     ],
   },
   {
@@ -94,7 +94,11 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // and the catalog item owner.
 // Bumped to 25 (2026-12-10) for `aegis-related-items`, added with the Related
 // panel; `aegis-assets-and-vault` now says "Used on" counts every linked item.
-export const CONTENT_VERSION = 25
+// Bumped to 26 (2026-12-11) for `aegis-services-licenses`, added with the
+// services model (migration 111); `aegis-request-approvals` and
+// `aegis-people-and-ownership` now put request handling and the owner on the
+// service, and describe license holders.
+export const CONTENT_VERSION = 26
 
 interface SystemArticle {
   slug: string
@@ -1834,16 +1838,17 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
   {
     slug: 'aegis-people-and-ownership',
     title: 'Who Is Responsible: People Roles and Asset Ownership',
-    summary: 'Owners, subject matter experts, site and vendor contacts, application owners, and equipment your organization uses but does not own.',
+    summary: 'Owners, subject matter experts, service owners, license holders, site and vendor contacts, and equipment your organization uses but does not own.',
     content: `<h2>Who Is Responsible: People Roles and Asset Ownership</h2>
 <p>When something breaks, the first question is usually not <em>what</em> but <em>who</em>: who decides about this, who knows how it works, who do we call at the site or at the vendor. Aegis records that as <strong>people roles</strong> on the item itself, so the answer is on the page you are already looking at.</p>
 
 <h3>The roles</h3>
 <ul>
-<li><strong>Owner</strong> (assets, applications, software, knowledge base articles): the person accountable for it. They approve changes, decide when it is replaced, and answer for it in an audit.</li>
+<li><strong>Owner</strong> (assets, services, applications, knowledge base articles): the person accountable for it. They approve changes, decide when it is replaced, and answer for it in an audit.</li>
 <li><strong>Subject matter expert</strong> (the same items): the person who knows how it works. Often not the owner: the finance director owns the accounting system, the vendor's engineer knows it. An item can have several experts.</li>
-<li><strong>Application owner</strong> (applications): the one person who approves service requests for that application. IT does the work unless the application says the owner does; see <a href="/portal/kb/aegis-request-approvals">Who approves a service request</a>. There is one at a time; choosing a new one replaces the old.</li>
-<li><strong>Catalog item owner</strong> (service catalog items): the same, for one catalog item, when it is not the application's owner who should decide.</li>
+<li><strong>Service owner</strong> (services): the one person who approves service requests for the service's applications. IT does the work unless the service says the owner does; see <a href="/portal/kb/aegis-request-approvals">Who approves a service request</a>. There is one at a time; choosing a new one replaces the old. A service can have other owners and experts too; only the service owner decides requests.</li>
+<li><strong>License holder</strong> (licenses): a person who holds a seat of one of a service's licenses. A license can have many; see <a href="/portal/kb/aegis-services-licenses">Services, applications and licenses</a>.</li>
+<li><strong>Catalog item owner</strong> (service catalog items): the same as the service owner, for one catalog item, when it is not the service owner who should decide.</li>
 <li><strong>Site contact</strong> (locations): who to call to get into a building or a comms room.</li>
 <li><strong>Vendor contact</strong> (companies): your contact at a vendor or partner.</li>
 </ul>
@@ -1852,7 +1857,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Where to set them</h3>
 <ul>
 <li><strong>Assets</strong>: the <em>People</em> panel on the asset's page. Staff can add and remove people.</li>
-<li><strong>Applications</strong>: <em>Settings &gt; Applications</em>, then <em>Edit</em>. Only admins can change them, as for the rest of the application's settings.</li>
+<li><strong>Services and licenses</strong>: <em>Settings &gt; Services</em>, the <em>People</em> panel on the service's page, and <em>Seats</em> on a license's page. Only admins can change them, as for the rest of the service's settings.</li>
 <li><strong>Catalog items</strong>: <em>Settings &gt; Service Catalog</em>, then <em>Edit</em> (admins).</li>
 </ul>
 <p>Every added or removed role is in the activity log with who made the change.</p>
@@ -1875,29 +1880,29 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-contacts-users">Understanding Contacts &amp; Users</a></li>
 <li><a href="/portal/kb/aegis-companies">Company Management</a></li>
 </ul>`,
-    contentPlain: `Who Is Responsible: People Roles and Asset Ownership. Aegis records who is responsible for an item as people roles on the item. Owner (assets, applications, software, KB articles): accountable, approves changes, answers in an audit. Subject matter expert (same items): knows how it works; may be at a vendor; several allowed. Application owner (applications): the one person who approves service requests for the application; IT does the work unless the application says the owner does (see Who approves a service request); one at a time, a new one replaces the old. Catalog item owner (catalog items): the same for one catalog item. Site contact (locations): who to call to get into a site. Vendor contact (companies): your contact at a vendor or partner. Roles are contacts, so people at other companies can hold them without a login; each role fits only its item types and other combinations are refused. Set them in the People panel on an asset page (staff) and in Settings > Applications > Edit (admins). Every change is in the activity log. A contact who has left (soft-deleted) keeps the roles they held, shown as (former), because an empty field hides the gap and loses the audit trail; add the new person and remove the former one. A former contact cannot get new roles; only permanent deletion removes their roles. Asset ownership: Owned (default), Leased, Rented or Vendor-owned. When not owned, choose the owning company (required) and optionally when the lease or rental ends or the vendor takes it back. You do not dispose of or repair equipment you do not own without the owner, and an unnoticed lease end costs money. A company that owns one of your assets cannot be deleted until the asset is changed.`,
+    contentPlain: `Who Is Responsible: People Roles and Asset Ownership. Aegis records who is responsible for an item as people roles on the item. Owner (assets, services, applications, KB articles): accountable, approves changes, answers in an audit. Subject matter expert (same items): knows how it works; may be at a vendor; several allowed. Service owner (services): the one person who approves service requests for the service's applications; IT does the work unless the service says the owner does (see Who approves a service request); one at a time, a new one replaces the old; other owners and experts do not decide requests. License holder (licenses): holds a seat of a license; many per license (see Services, applications and licenses). Catalog item owner (catalog items): the same as the service owner for one catalog item. Site contact (locations): who to call to get into a site. Vendor contact (companies): your contact at a vendor or partner. Roles are contacts, so people at other companies can hold them without a login; each role fits only its item types and other combinations are refused. Set them in the People panel on an asset page (staff), and on a service's page and a license's Seats in Settings > Services (admins). Every change is in the activity log. A contact who has left (soft-deleted) keeps the roles they held, shown as (former), because an empty field hides the gap and loses the audit trail; add the new person and remove the former one. A former contact cannot get new roles; only permanent deletion removes their roles. Asset ownership: Owned (default), Leased, Rented or Vendor-owned. When not owned, choose the owning company (required) and optionally when the lease or rental ends or the vendor takes it back. You do not dispose of or repair equipment you do not own without the owner, and an unnoticed lease end costs money. A company that owns one of your assets cannot be deleted until the asset is changed.`,
   },
   {
     slug: 'aegis-request-approvals',
     title: 'Who Approves a Service Request',
-    summary: 'The owner decides who gets access, IT does the work: the three choices per application, what happens with no owner, and the audited administrator override.',
+    summary: 'The service owner decides who gets access, IT does the work: the three choices per service, what happens with no owner, and the audited administrator override.',
     visibility: 'authenticated',
     content: `<h2>Who Approves a Service Request</h2>
 <p>When someone asks for access to an application through the service catalog, two different questions need answering: <em>should this person have it?</em> and <em>who sets it up?</em> Aegis gives them to different people by default.</p>
 <ul>
-<li><strong>The owner decides.</strong> The application owner knows what the application holds and who should see it. The finance director, not the help desk, should say whether someone gets into the accounting system.</li>
+<li><strong>The owner decides.</strong> The service owner knows what the service holds and who should see it. The finance director, not the help desk, should say whether someone gets into the accounting system.</li>
 <li><strong>IT does the work.</strong> Creating the account, assigning the licence and checking it works is IT's job, and IT has the access to do it. The owner should not need admin rights to every system they are responsible for.</li>
 </ul>
 <p>Separating the two is also what an auditor looks for: the person granting access is not the person who approved it, and both are recorded.</p>
 
 <h3>The three choices</h3>
-<p>Each application has a setting, <em>Who approves and who does the work</em>, in <em>Settings &gt; Applications &gt; Edit</em> (admins):</p>
+<p>Request handling and the owner belong to the <strong>service</strong>, not to each application: Outlook and Teams are both Microsoft 365, and the same person decides for both. Each service has a setting, <em>Who approves requests and who does the work</em>, in <em>Settings &gt; Services</em>, then the service and <em>Edit</em> (admins); its service owner is in the service's <em>People</em> panel. A request for an application follows its service:</p>
 <ul>
 <li><strong>Owner approves, IT fulfils</strong> (the default). The request waits for the owner. Once approved, the work ticket goes to the IT queue, unassigned, for whoever picks it up.</li>
-<li><strong>IT approves and fulfils.</strong> For applications everyone gets, or where IT is the right judge. The owner is not asked.</li>
+<li><strong>IT approves and fulfils.</strong> For services everyone gets, or where IT is the right judge. The owner is not asked.</li>
 <li><strong>Owner approves and fulfils.</strong> For a system the owner administers themselves (a department's own tool). The owner approves and the work ticket is assigned to them.</li>
 </ul>
-<p>A catalog item can also have an <strong>owner of its own</strong> (<em>Settings &gt; Service Catalog &gt; Edit</em>), for when someone other than the application owner should decide that particular request. That person then takes the owner's part; the application's choice still applies. A catalog item with no application follows the default.</p>
+<p>A catalog item can also have an <strong>owner of its own</strong> (<em>Settings &gt; Service Catalog &gt; Edit</em>), for when someone other than the service owner should decide that particular request. That person then takes the owner's part; the service's choice still applies. A catalog item with no application follows the default.</p>
 
 <h3>When there is no owner</h3>
 <p>If no owner is set, or the owner has left (their contact was deleted, or their account is disabled), the request does not get stuck: IT approves it. IT here means administrators and roles with the <em>triage</em> capability (Helpdesk Admin by default). Set a new owner to put the decision back with the business.</p>
@@ -1913,10 +1918,50 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Related articles</h3>
 <ul>
 <li><a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible: People Roles and Asset Ownership</a></li>
+<li><a href="/portal/kb/aegis-services-licenses">Services, Applications and Licenses</a></li>
 <li><a href="/portal/kb/aegis-roles-permissions">Roles and Permissions</a></li>
 <li><a href="/portal/kb/aegis-activity-log">The Activity Log</a></li>
 </ul>`,
-    contentPlain: `Who Approves a Service Request. Two questions: should this person have access, and who sets it up. By default the owner decides and IT does the work. The application owner knows what the application holds and who should see it; IT has the access to create accounts and assign licences, and owners should not need admin rights to every system. Separating approval from fulfilment is what an auditor looks for. Three choices per application (Settings > Applications > Edit, admins): Owner approves, IT fulfils (default) - the request waits for the owner, then the work ticket goes to the IT queue unassigned. IT approves and fulfils - the owner is not asked. Owner approves and fulfils - the owner approves and the work ticket is assigned to them. A catalog item can have an owner of its own (Settings > Service Catalog > Edit) who takes the owner's part for that item; the application's choice still applies; an item with no application follows the default. With no owner, or an owner who has left or whose account is disabled, IT approves: administrators and roles with the triage capability (Helpdesk Admin). Requests waiting for you are under Requests > Approvals (a button on the Requests page when something is waiting; staff also see the count on the dashboard); owners need not be IT staff and see only the requests they decide. Rejecting needs a reason. Aegis does not email owners when a request is waiting. Administrator override: an administrator can approve or reject a request waiting on an owner, from Waiting for an owner on the Approvals page; Aegis asks for a reason and records it in the audit log as an administrator override with the reason, the owner and who decided. Use it to keep work moving; if an owner is often away, change the owner. Managers and other roles do not approve requests that wait on an owner.`,
+    contentPlain: `Who Approves a Service Request. Two questions: should this person have access, and who sets it up. By default the owner decides and IT does the work. The service owner knows what the service holds and who should see it; IT has the access to create accounts and assign licences, and owners should not need admin rights to every system. Separating approval from fulfilment is what an auditor looks for. Request handling and the owner are set on the service, not each application (Outlook and Teams are both Microsoft 365): Settings > Services > the service > Edit (admins), and the service owner in its People panel; a request for an application follows its service. Three choices per service: Owner approves, IT fulfils (default) - the request waits for the owner, then the work ticket goes to the IT queue unassigned. IT approves and fulfils - the owner is not asked. Owner approves and fulfils - the owner approves and the work ticket is assigned to them. A catalog item can have an owner of its own (Settings > Service Catalog > Edit) who takes the owner's part for that item; the service's choice still applies; an item with no application follows the default. With no owner, or an owner who has left or whose account is disabled, IT approves: administrators and roles with the triage capability (Helpdesk Admin). Requests waiting for you are under Requests > Approvals (a button on the Requests page when something is waiting; staff also see the count on the dashboard); owners need not be IT staff and see only the requests they decide. Rejecting needs a reason. Aegis does not email owners when a request is waiting. Administrator override: an administrator can approve or reject a request waiting on an owner, from Waiting for an owner on the Approvals page; Aegis asks for a reason and records it in the audit log as an administrator override with the reason, the owner and who decided. Use it to keep work moving; if an owner is often away, change the owner. Managers and other roles do not approve requests that wait on an owner.`,
+  },
+  {
+    slug: 'aegis-services-licenses',
+    title: 'Services, Applications and Licenses',
+    summary: 'One place for what your organization uses: each service with its vendor, the applications people ask for, its licenses and their cost, and who holds a seat.',
+    content: `<h2>Services, Applications and Licenses</h2>
+<p>Ask three people what "Microsoft 365" is and you get a vendor, a bill and a list of apps. Aegis keeps those apart and links them, so each fact is written down once:</p>
+<ul>
+<li><strong>Vendor</strong>: the company you buy from, a company of type <em>Vendor</em> under <em>Companies</em>. An in-house system has none.</li>
+<li><strong>Service</strong>: what your organization uses, such as Microsoft 365, the payroll system or the dental imaging server. It is <em>Cloud</em> or <em>Internal</em>, has a vendor, a login address, an owner and a rule for who approves requests.</li>
+<li><strong>Applications</strong>: what people ask for, such as Outlook and Teams. They appear in service catalog request forms with their access levels.</li>
+<li><strong>Licenses</strong>: what you pay for, such as Business Standard. A license has a cost, how often it is charged, a seat count and a renewal date.</li>
+<li><strong>Seats</strong>: who holds a license. Each holder is a person from <em>Contacts</em>.</li>
+</ul>
+
+<h3>Where to find them</h3>
+<p>Admins manage services in <em>Settings &gt; Services</em>; staff can look. The list shows each service's vendor, applications, licenses with seats used, and owner. Open a service to change its details, add or deactivate applications and licenses, and set its people. Open a license to give or take back seats.</p>
+
+<h3>Who decides requests</h3>
+<p>The <strong>service owner</strong>, in the service's <em>People</em> panel, approves requests for every application of the service, and the service's request handling says whether IT or the owner does the work. One person decides for Outlook and Teams alike, because it is one service. The service can also have other owners and subject matter experts, who do not decide requests. See <a href="/portal/kb/aegis-request-approvals">Who approves a service request</a>.</p>
+
+<h3>Seats and cost</h3>
+<p>A seat is a <strong>license holder</strong> link between a person and a license, given from the license's <em>Seats</em> panel and recorded in the activity log. The seat count shows as <em>used / total</em>. Leave the total empty when you do not count seats, for example a site license, and only the number used shows. When more people hold a license than it has seats, Aegis still records them and marks the license, so you see the overspend instead of a refusal hiding it.</p>
+<p>A cost nobody entered shows as <em>No cost entered</em>, never as zero: an empty cost and a free license are different facts. The <em>My Software</em> card on a person's dashboard lists the licenses they hold.</p>
+
+<h3>Why deactivate, not delete</h3>
+<p>A service, application or license that is no longer used is <strong>deactivated</strong>. It leaves request forms and the dashboard but keeps its history: past requests, seats and links still read correctly. A service with applications or licenses cannot be deleted from under them.</p>
+
+<h3>Moving from earlier versions</h3>
+<p>Earlier versions kept applications, software and a billing-style service list in separate places. The upgrade made one service per application name, carried each application's vendor, cost and license type into the service and a license, turned software records into services, and made the application owner the service owner (when several applications of one service had different owners, the others became owners of the service). Old records that did not fit were kept in backup tables rather than deleted.</p>
+
+<h3>Related articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-request-approvals">Who Approves a Service Request</a></li>
+<li><a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible: People Roles and Asset Ownership</a></li>
+<li><a href="/portal/kb/aegis-related-items">Related Items</a></li>
+<li><a href="/portal/kb/aegis-companies">Company Management</a></li>
+</ul>`,
+    contentPlain: `Services, Applications and Licenses. Aegis keeps what your organization uses in one model, each fact written once. Vendor: a company of type Vendor under Companies (none for in-house). Service: what you use (Microsoft 365, payroll), Cloud or Internal, with a vendor, login address, owner and request handling. Applications: what people ask for (Outlook, Teams), shown in catalog request forms with access levels. Licenses: what you pay for, with cost, how often it is charged, seat count and renewal date. Seats: who holds a license, each a person from Contacts. Admins manage them in Settings > Services; staff can look. Open a service to change details, add or deactivate applications and licenses, and set people; open a license to give or take back seats. The service owner (People panel on the service) approves requests for all its applications and the service's request handling says whether IT or the owner does the work; other owners and experts do not decide requests (see Who approves a service request). A seat is a license holder link, given from the license's Seats panel and recorded in the activity log; seats show as used / total, or only used when the total is left empty (not counted). More holders than seats is recorded and marked, not refused. A cost nobody entered shows as No cost entered, never zero. The My Software dashboard card lists the licenses a person holds. Deactivate rather than delete: history stays readable, and a service with applications or licenses cannot be deleted. Upgrading from earlier versions made one service per application name, carried vendor, cost and license type into the service and a license, turned software records into services and made the application owner the service owner (other application owners of the same service became its owners); records that did not fit were kept in backup tables.`,
   },
   {
     slug: 'aegis-related-items',
@@ -1947,7 +1992,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <p>You need the right to change <strong>both</strong> items: staff for assets, contacts, documents and domains, the vault permission for credentials, and for an article, its author or someone with the Settings permission. Removing a link asks for confirmation and changes neither item.</p>
 
 <h3>People roles</h3>
-<p>Assets, applications, catalog items, locations and companies have their own <strong>People</strong> section for owners, experts and contacts (see <a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible</a>). Those roles show there and are not repeated in Related. On other items, such as an article, the owner and experts are added and shown in Related.</p>
+<p>Assets, services, licenses, applications, catalog items, locations and companies have their own <strong>People</strong> section for owners, experts and contacts (see <a href="/portal/kb/aegis-people-and-ownership">Who Is Responsible</a>). Those roles show there and are not repeated in Related. On other items, such as an article, the owner and experts are added and shown in Related.</p>
 
 <h3>Before you delete or remove something</h3>
 <p>Deleting an asset, credential, contact, document or article, or removing a domain, certificate or network, first lists what it is linked to. The links stay, and the item shows as removed (a contact as former) on the other side, so history still reads correctly.</p>

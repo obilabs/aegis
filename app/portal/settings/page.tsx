@@ -73,7 +73,7 @@ const settingsSections: SettingsSection[] = [
   },
   {
     title: 'Catalog & Requests',
-    description: 'Configure the service catalog and application registry',
+    description: 'Configure the service catalog and the services people request',
     items: [
       {
         name: 'Service Catalog',
@@ -82,9 +82,9 @@ const settingsSections: SettingsSection[] = [
         icon: <RectangleGroupIcon className="h-6 w-6" />,
       },
       {
-        name: 'Applications',
-        description: 'Application registry for access request forms',
-        href: '/portal/settings/applications',
+        name: 'Services',
+        description: 'Services, their applications, licenses and seats',
+        href: '/portal/settings/services',
         icon: <Square3Stack3DIcon className="h-6 w-6" />,
       },
     ],

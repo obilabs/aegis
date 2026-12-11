@@ -5,7 +5,9 @@ import { getOrgId, getUserId } from '@/lib/org'
 
 /**
  * GET /api/portal/dashboard/my-software
- * Returns software assigned to the current user via user_service_access or user_assignments.
+ *
+ * The licenses the signed-in person holds a seat of: their license_holder
+ * links (migration 111), with the service and license name. No cost here yet.
  */
 export async function GET(request: NextRequest) {
   const session = await auth.api.getSession({ headers: request.headers })
@@ -20,46 +22,20 @@ export async function GET(request: NextRequest) {
   if (!userId) {
     return NextResponse.json({ error: 'No application user for this session' }, { status: 403 })
   }
-  const userEmail = session.user.email
 
   try {
-    // Get software from user_service_access (via contact_id lookup by email)
-    // and from user_assignments where resource_type = 'software'
+    // 'contact' < 'license', so the person is the a end of a seat link.
     const result = await pool.query(`
-      SELECT DISTINCT ON (name) name, source, license_type, access_level, granted_at
-      FROM (
-        -- From user_service_access (linked via contact)
-        SELECT
-          s.name,
-          'service_access' as source,
-          usa.license_type,
-          usa.access_level,
-          usa.granted_at
-        FROM user_service_access usa
-        JOIN services s ON usa.service_id = s.id AND s.organization_id = $1
-        JOIN contacts ct ON usa.contact_id = ct.id AND ct.organization_id = $1
-        WHERE ct.email = $3
-          AND usa.revoked_at IS NULL
-          AND (usa.expires_at IS NULL OR usa.expires_at > NOW())
-
-        UNION ALL
-
-        -- From user_assignments where resource_type = 'software'
-        SELECT
-          ua.resource_name as name,
-          'assignment' as source,
-          NULL as license_type,
-          NULL as access_level,
-          ua.assigned_at as granted_at
-        FROM user_assignments ua
-        WHERE ua.organization_id = $1
-          AND ua.user_id = $2
-          AND ua.resource_type = 'software'
-          AND ua.status = 'active'
-      ) combined
-      ORDER BY name, granted_at DESC
-      LIMIT 20
-    `, [orgId, userId, userEmail])
+      SELECT s.name AS service_name, l.name AS license_name, il.created_at AS granted_at
+        FROM users u
+        JOIN item_links il ON il.organization_id = u.organization_id AND il.a_type = 'contact'
+                          AND il.a_id = u.contact_id AND il.b_type = 'license' AND il.role = 'license_holder'
+        JOIN service_licenses l ON l.id = il.b_id AND l.is_active
+        JOIN services s ON s.id = l.service_id AND s.is_active
+       WHERE u.id = $1 AND u.organization_id = $2
+       ORDER BY lower(s.name), lower(l.name)
+       LIMIT 50
+    `, [userId, orgId])
 
     return NextResponse.json({
       software: result.rows,

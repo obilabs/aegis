@@ -65,6 +65,8 @@ export async function GET(
       approver_kind: approver.kind,
       approver_name: approver.kind === 'owner' ? approver.name : null,
       application_name: routing!.applicationName,
+      service_name: routing!.serviceName,
+      owner_source: routing!.ownerSource,
       request_handling_label: REQUEST_HANDLING_LABELS[routing!.handling],
       can_decide: decision?.allowed === true,
       decide_as: decision?.allowed ? decision.as : null,

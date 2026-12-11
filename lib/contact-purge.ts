@@ -98,10 +98,7 @@ export const CONTACT_LINK_COLUMNS: readonly ContactLinkColumn[] = [
   { table: 'email_preferences', column: 'contact_id', disposition: 'delete', why: "a preference belonging to nobody" },
   { table: 'kb_contributors', column: 'contact_id', disposition: 'delete', why: 'contribution credit for a person who is gone' },
   { table: 'kb_permissions', column: 'contact_id', disposition: 'delete', why: 'a grant to nobody is a grant nobody can audit' },
-  { table: 'service_owners', column: 'contact_id', disposition: 'delete', why: 'ownership by nobody' },
-  { table: 'software_contacts', column: 'contact_id', disposition: 'delete', why: 'software-to-person link' },
   { table: 'team_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody' },
-  { table: 'user_service_access', column: 'contact_id', disposition: 'delete', why: 'access grant to nobody' },
   { table: 'workspace_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody' },
 
   // ---- detach: the record outlives the person --------------------------------
@@ -110,7 +107,6 @@ export const CONTACT_LINK_COLUMNS: readonly ContactLinkColumn[] = [
   { table: 'projects', column: 'contact_id', disposition: 'detach', why: 'the project outlives its contact' },
   { table: 'ai_chat_sessions', column: 'contact_id', disposition: 'detach', why: 'transcript of a conversation that happened' },
   { table: 'onboarding_requests', column: 'contact_id', disposition: 'detach', why: 'record of a request that was processed' },
-  { table: 'bulk_access_operations', column: 'target_contact_id', disposition: 'detach', why: 'record of an access change that was made' },
   { table: 'departments', column: 'head_contact_id', disposition: 'detach', why: 'the department survives its head leaving' },
   { table: 'contacts', column: 'reports_to_id', disposition: 'detach', why: 'other people keep their rows; they just report to nobody' },
   { table: 'users', column: 'contact_id', disposition: 'detach', why: 'the login account is handled by user offboarding, not by this purge' },

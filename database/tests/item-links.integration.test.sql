@@ -8,7 +8,7 @@
 -- hard-deleting an item takes its links with it. T08 runs migration 108 on
 -- sample asset_tickets rows and checks every row is accounted for. T09-T13
 -- cover migration 109: people roles and the pairs they fit, a vendor's
--- expert on a client's item, one application owner, a departed contact's
+-- expert on a client's item, one service owner (111), a departed contact's
 -- roles staying, applications.owner_id moved with every row accounted for,
 -- asset ownership, and credentials.company_id no longer cascading.
 --
@@ -338,17 +338,18 @@ END $$;
 -- ===========================================================================
 DO $$
 DECLARE
-  v_app uuid; v_loc uuid; v_pat uuid; v_t uuid; v_err text; v_id uuid;
+  v_svc uuid; v_app uuid; v_loc uuid; v_pat uuid; v_t uuid; v_err text; v_id uuid;
 BEGIN
-  INSERT INTO applications (organization_id, name) VALUES (il_v('org'), '109 app') RETURNING id INTO v_app;
+  INSERT INTO services (organization_id, name) VALUES (il_v('org'), '109 service') RETURNING id INTO v_svc;
+  INSERT INTO applications (organization_id, name, service_id) VALUES (il_v('org'), '109 app', v_svc) RETURNING id INTO v_app;
   INSERT INTO locations (organization_id, name) VALUES (il_v('org'), '109 site') RETURNING id INTO v_loc;
   INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Pat', 'Owner') RETURNING id INTO v_pat;
-  INSERT INTO il_fx VALUES ('app', v_app), ('loc', v_loc), ('pat', v_pat);
+  INSERT INTO il_fx VALUES ('svc', v_svc), ('app', v_app), ('loc', v_loc), ('pat', v_pat);
   SELECT v INTO v_t FROM il_fx WHERE k = 't1';
 
   PERFORM il_insert(il_v('org'), 'asset', il_v('asset_own'), 'contact', v_pat, 'owner');
   PERFORM il_insert(il_v('org'), 'asset', il_v('asset_own'), 'contact', v_pat, 'sme');
-  PERFORM il_insert(il_v('org'), 'application', v_app, 'contact', v_pat, 'application_owner');
+  PERFORM il_insert(il_v('org'), 'service', v_svc, 'contact', v_pat, 'service_owner');
   PERFORM il_insert(il_v('org'), 'location', v_loc, 'contact', v_pat, 'site_contact');
 
   -- A people role on a pair it does not fit is refused.
@@ -423,8 +424,8 @@ BEGIN
 END $$;
 
 -- ===========================================================================
--- T11: one application owner per application; a departed contact keeps the
---      roles they held (soft delete), a hard delete removes them.
+-- T11: one service owner per service (migration 111); a departed contact
+--      keeps the roles they held (soft delete), a hard delete removes them.
 -- ===========================================================================
 DO $$
 DECLARE
@@ -432,23 +433,29 @@ DECLARE
 BEGIN
   INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Sam', 'Second') RETURNING id INTO v_other;
   BEGIN
-    PERFORM il_insert(il_v('org'), 'application', il_v('app'), 'contact', v_other, 'application_owner');
+    PERFORM il_insert(il_v('org'), 'service', il_v('svc'), 'contact', v_other, 'service_owner');
   EXCEPTION WHEN unique_violation THEN v_refused := true;
   END;
-  ASSERT v_refused, 'T11: an application got a second owner';
-  -- The second person can still be its expert.
+  ASSERT v_refused, 'T11: a service got a second service owner';
+  -- The second person can still be its owner or expert.
+  PERFORM il_insert(il_v('org'), 'service', il_v('svc'), 'contact', v_other, 'owner');
   PERFORM il_insert(il_v('org'), 'application', il_v('app'), 'contact', v_other, 'sme');
 
   UPDATE contacts SET is_deleted = true, deleted_at = now() WHERE id = il_v('pat');
   SELECT count(*) INTO v_n FROM item_links
    WHERE ((a_type = 'contact' AND a_id = il_v('pat')) OR (b_type = 'contact' AND b_id = il_v('pat')))
-     AND role IN ('owner', 'sme', 'application_owner', 'site_contact');
+     AND role IN ('owner', 'sme', 'service_owner', 'site_contact');
   ASSERT v_n = 4, format('T11: a departed contact kept %s of 4 roles', v_n);
 
   DELETE FROM applications WHERE id = il_v('app');
   SELECT count(*) INTO v_n FROM item_links WHERE a_type = 'application' AND a_id = il_v('app');
   ASSERT v_n = 0, 'T11: a hard-deleted application kept its links';
-  RAISE NOTICE 'T11 passed (one application owner; departed people keep their roles)';
+  -- Also clears the service's links before T12 runs 109 again (109's type
+  -- list has no service).
+  DELETE FROM services WHERE id = il_v('svc');
+  SELECT count(*) INTO v_n FROM item_links WHERE b_type = 'service' AND b_id = il_v('svc');
+  ASSERT v_n = 0, 'T11: a hard-deleted service kept its links';
+  RAISE NOTICE 'T11 passed (one service owner; departed people keep their roles)';
 END $$;
 
 -- ===========================================================================
@@ -465,8 +472,10 @@ END $$;
 DO $$
 DECLARE
   c1 uuid; c3 uuid; c4 uuid; c5 uuid; u1 uuid; u2 uuid; u3a uuid; u3b uuid; u4 uuid; u5 uuid;
-  ap1 uuid; ap2 uuid; ap3 uuid; ap4 uuid; ap5 uuid; ap6 uuid;
+  ap1 uuid; ap2 uuid; ap3 uuid; ap4 uuid; ap5 uuid; ap6 uuid; sv uuid;
 BEGIN
+  -- Applications belong to a service since migration 111.
+  INSERT INTO services (organization_id, name) VALUES (il_v('org'), 'T12 service') RETURNING id INTO sv;
   INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Ann', 'One') RETURNING id INTO c1;
   INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Shared', 'Contact') RETURNING id INTO c3;
   INSERT INTO contacts (organization_id, first_name, last_name) VALUES (il_v('org'), 'Dee', 'Four') RETURNING id INTO c4;
@@ -479,12 +488,12 @@ BEGIN
   INSERT INTO users (organization_id, email, contact_id) VALUES (il_v('org'), 'u5@il109.example', c5) RETURNING id INTO u5;
 
   ALTER TABLE applications ADD COLUMN owner_id uuid REFERENCES users(id) ON DELETE SET NULL;
-  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv owner', u1) RETURNING id INTO ap1;
-  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv no contact', u2) RETURNING id INTO ap2;
-  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv shared', u3a) RETURNING id INTO ap3;
-  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv linked', u4) RETURNING id INTO ap4;
-  INSERT INTO applications (organization_id, name, owner_id) VALUES (il_v('org'), 'mv other owner', u5) RETURNING id INTO ap5;
-  INSERT INTO applications (organization_id, name) VALUES (il_v('org'), 'mv no owner') RETURNING id INTO ap6;
+  INSERT INTO applications (organization_id, service_id, name, owner_id) VALUES (il_v('org'), sv, 'mv owner', u1) RETURNING id INTO ap1;
+  INSERT INTO applications (organization_id, service_id, name, owner_id) VALUES (il_v('org'), sv, 'mv no contact', u2) RETURNING id INTO ap2;
+  INSERT INTO applications (organization_id, service_id, name, owner_id) VALUES (il_v('org'), sv, 'mv shared', u3a) RETURNING id INTO ap3;
+  INSERT INTO applications (organization_id, service_id, name, owner_id) VALUES (il_v('org'), sv, 'mv linked', u4) RETURNING id INTO ap4;
+  INSERT INTO applications (organization_id, service_id, name, owner_id) VALUES (il_v('org'), sv, 'mv other owner', u5) RETURNING id INTO ap5;
+  INSERT INTO applications (organization_id, service_id, name) VALUES (il_v('org'), sv, 'mv no owner') RETURNING id INTO ap6;
   PERFORM il_insert(il_v('org'), 'application', ap4, 'contact', c4, 'application_owner');
   PERFORM il_insert(il_v('org'), 'application', ap5, 'contact', c1, 'application_owner');
 

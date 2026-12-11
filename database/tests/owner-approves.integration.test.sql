@@ -1,7 +1,7 @@
 -- Integration test: migration 110 (the owner approves, IT does the work).
 --
---   T01  applications.request_handling: default owner_approves, CHECK refuses
---        anything else.
+--   T01  services.request_handling (applications.request_handling until 111):
+--        default owner_approves, CHECK refuses anything else.
 --   T02  catalog_item_owner: fits a contact and a catalog item only, one per
 --        item, and a hard-deleted catalog item takes its links with it.
 --   T03  request_approvals.decided_as takes only owner / it / admin_override;
@@ -35,26 +35,28 @@ BEGIN
 END $$;
 
 -- ===========================================================================
--- T01: request_handling
+-- T01: request_handling (on the service since migration 111)
 -- ===========================================================================
 DO $$
-DECLARE v_app uuid; v_state text;
+DECLARE v_svc uuid;
 BEGIN
-  INSERT INTO applications (organization_id, name) VALUES (oa_v('org'), 'T01 app') RETURNING id INTO v_app;
-  ASSERT (SELECT request_handling FROM applications WHERE id = v_app) = 'owner_approves',
+  INSERT INTO services (organization_id, name) VALUES (oa_v('org'), 'T01 service') RETURNING id INTO v_svc;
+  ASSERT (SELECT request_handling FROM services WHERE id = v_svc) = 'owner_approves',
     'T01: the default is not owner_approves';
-  UPDATE applications SET request_handling = 'it_only' WHERE id = v_app;
-  UPDATE applications SET request_handling = 'owner_handles' WHERE id = v_app;
+  UPDATE services SET request_handling = 'it_only' WHERE id = v_svc;
+  UPDATE services SET request_handling = 'owner_handles' WHERE id = v_svc;
   BEGIN
-    UPDATE applications SET request_handling = 'manager_approves' WHERE id = v_app;
+    UPDATE services SET request_handling = 'manager_approves' WHERE id = v_svc;
     RAISE EXCEPTION 'T01: an unknown request_handling was accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   BEGIN
-    UPDATE applications SET request_handling = NULL WHERE id = v_app;
+    UPDATE services SET request_handling = NULL WHERE id = v_svc;
     RAISE EXCEPTION 'T01: a null request_handling was accepted';
   EXCEPTION WHEN not_null_violation THEN NULL;
   END;
+  -- Gone before T04 runs 110 again (110's type list has no service).
+  DELETE FROM services WHERE id = v_svc;
   RAISE NOTICE 'T01 passed (request_handling default and CHECK)';
 END $$;
 

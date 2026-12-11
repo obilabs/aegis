@@ -182,10 +182,6 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
     `SELECT id, name, NOT COALESCE(is_active, true) AS former FROM companies WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
     r => `/portal/companies/${r.id}`,
   ),
-  software: staffType(
-    `SELECT id, name FROM software WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
-    () => null,
-  ),
   project: staffType(
     `SELECT id, name FROM projects WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
     () => null,
@@ -195,11 +191,30 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
        FROM recurring_tickets WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
     () => null,
   ),
-  // Changing an application needs admin, as its settings page does.
+  // Services, their applications and licenses: staff see them, admins change
+  // them, as Settings > Services does. Opening one leads to its service.
   application: {
     ...staffType(
-      `SELECT id, name, NOT COALESCE(is_active, true) AS former FROM applications WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
-      () => '/portal/settings/applications',
+      `SELECT id, name, NOT COALESCE(is_active, true) AS former, service_id::text AS url_part
+         FROM applications WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+      r => `/portal/settings/services/${r.url_part}`,
+    ),
+    canEdit: v => allows(v.perms, { level: 'admin' }),
+  },
+  service: {
+    ...staffType(
+      `SELECT id, name, NOT is_active AS former FROM services WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+      r => `/portal/settings/services/${r.id}`,
+    ),
+    canEdit: v => allows(v.perms, { level: 'admin' }),
+  },
+  license: {
+    ...staffType(
+      `SELECT l.id, s.name || ': ' || l.name AS name, NOT l.is_active AS former,
+              l.service_id::text || '/licenses/' || l.id::text AS url_part
+         FROM service_licenses l JOIN services s ON s.id = l.service_id
+        WHERE l.organization_id = $1 AND l.id = ANY($2::uuid[])`,
+      r => `/portal/settings/services/${r.url_part}`,
     ),
     canEdit: v => allows(v.perms, { level: 'admin' }),
   },

@@ -39,6 +39,8 @@ interface RequestDetail {
   approver_kind: 'owner' | 'it'
   approver_name: string | null
   application_name: string | null
+  service_name: string | null
+  owner_source: 'catalog_item' | 'service' | null
   can_decide: boolean
 }
 
@@ -205,7 +207,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             <p className="text-sm font-medium text-amber-400">Awaiting approval</p>
             <p className="text-xs text-slate-400">
               {request.approver_kind === 'owner'
-                ? `Waiting for ${request.approver_name || 'the owner'}${request.application_name ? `, owner of ${request.application_name},` : ''} to decide. IT does the work once it is approved.`
+                ? `Waiting for ${request.approver_name || 'the owner'}${request.owner_source === 'service' && request.service_name ? `, owner of ${request.service_name},` : ''} to decide. IT does the work once it is approved.`
                 : 'Waiting for IT to decide.'}
             </p>
             {request.can_decide && (

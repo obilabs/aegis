@@ -13,7 +13,6 @@ import {
   PeopleRoleError,
   addLink,
   addPerson,
-  applicationOwnerUserId,
   assertRoleFits,
   listPeople,
   peopleRolesFor,
@@ -25,6 +24,7 @@ import {
   normalizeRole,
   removeAllLinksOf,
   removeLinks,
+  serviceOwnerUserId,
 } from './item-links'
 
 const ORG = '00000000-0000-4000-8000-000000000001'
@@ -232,7 +232,7 @@ describe('removeAllLinksOf', () => {
 })
 
 describe('people roles', () => {
-  it('fit the same item types as item_link_people_role_types() in the newest migration (110)', async () => {
+  it('fit the same item types as item_link_people_role_types() in the newest migration (111)', async () => {
     const sql = await latestMigrationWith('item_link_people_role_types(p_role text)')
     const inSql = Object.fromEntries(
       [...sql.matchAll(/WHEN '([a-z_]+)' THEN ARRAY\[([^\]]*)\]/g)].map(m => [
@@ -245,7 +245,9 @@ describe('people roles', () => {
 
   it('lists the roles an item type can have', () => {
     expect(peopleRolesFor('asset')).toEqual(['owner', 'sme'])
-    expect(peopleRolesFor('application')).toEqual(['owner', 'sme', 'application_owner'])
+    expect(peopleRolesFor('application')).toEqual(['owner', 'sme'])
+    expect(peopleRolesFor('service')).toEqual(['owner', 'sme', 'service_owner'])
+    expect(peopleRolesFor('license')).toEqual(['license_holder'])
     expect(peopleRolesFor('location')).toEqual(['site_contact'])
     expect(peopleRolesFor('company')).toEqual(['vendor_contact'])
     expect(peopleRolesFor('catalog_item')).toEqual(['catalog_item_owner'])
@@ -298,16 +300,16 @@ describe('people roles', () => {
       .rejects.toThrow(/Unknown role/)
   })
 
-  it('replaces the application owner in one transaction', async () => {
+  it('replaces the service owner in one transaction', async () => {
     client.query.mockImplementation(async (sql: string) => {
       if (sql.includes('JOIN contacts c')) {
-        return { rows: [{ id: 'old', role: 'application_owner', contact_id: OTHER_CONTACT, name: 'Old', email: null, company_name: null, former: false }], rowCount: 1 }
+        return { rows: [{ id: 'old', role: 'service_owner', contact_id: OTHER_CONTACT, name: 'Old', email: null, company_name: null, former: false }], rowCount: 1 }
       }
       if (sql.includes('INSERT INTO item_links')) return { rows: [{ id: 'new' }], rowCount: 1 }
       return { rows: [], rowCount: 1 }
     })
     const added = await addPerson({
-      orgId: ORG, item: { type: 'application', id: LOW }, contactId: CONTACT, role: 'application_owner',
+      orgId: ORG, item: { type: 'service', id: LOW }, contactId: CONTACT, role: 'service_owner',
     })
     expect(added).toBe(true)
     const sqls = client.query.mock.calls.map(c => String(c[0]).trim().split(/\s+/).slice(0, 3).join(' '))
@@ -328,14 +330,14 @@ describe('people roles', () => {
     expect(await removePerson({ orgId: ORG, item: { type: 'location', id: LOW }, contactId: CONTACT, role: 'site_contact' })).toBe(false)
   })
 
-  it('resolves the application owner to a user account', async () => {
+  it('resolves the service owner to a user account', async () => {
     query.mockResolvedValueOnce({ rows: [{ id: USER }], rowCount: 1 })
-    expect(await applicationOwnerUserId(ORG, LOW)).toBe(USER)
+    expect(await serviceOwnerUserId(ORG, LOW)).toBe(USER)
     const [sql, params] = query.mock.calls[0]
-    expect(sql).toContain("il.role = 'application_owner'")
-    expect(sql).toContain('u.contact_id = il.b_id')
+    expect(sql).toContain("il.role = 'service_owner'")
+    expect(sql).toContain('u.contact_id = il.a_id')
     expect(params).toEqual([ORG, LOW])
-    expect(await applicationOwnerUserId(ORG, LOW)).toBeNull()
-    expect(await applicationOwnerUserId(ORG, 'not-a-uuid')).toBeNull()
+    expect(await serviceOwnerUserId(ORG, LOW)).toBeNull()
+    expect(await serviceOwnerUserId(ORG, 'not-a-uuid')).toBeNull()
   })
 })
