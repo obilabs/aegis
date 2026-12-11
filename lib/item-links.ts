@@ -20,7 +20,6 @@ import { pool } from '@/lib/db'
 import {
   ITEM_TYPES,
   PEOPLE_ROLES,
-  PEOPLE_SECTION_TYPES,
   PEOPLE_ROLE_ITEM_TYPES,
   PEOPLE_ROLE_LABELS,
   SINGLE_HOLDER_ROLES,
@@ -28,6 +27,7 @@ import {
   isItemType,
   isPeopleRole,
   peopleRolesFor,
+  rolesShownOutsideRelated,
   type ItemType,
   type PeopleRole,
 } from '@/lib/item-types'
@@ -255,7 +255,7 @@ export async function countRelatedItems(
   if (!isItemType(input.itemType)) throw new Error('Unknown item type')
   const counts = new Map<string, number>()
   if (input.itemIds.length === 0) return counts
-  const skipRoles = PEOPLE_SECTION_TYPES.includes(input.itemType) ? [...PEOPLE_ROLES] : []
+  const skipRoles = rolesShownOutsideRelated(input.itemType)
   const res = await db.query(
     `SELECT item_id, count(DISTINCT (other_type, other_id))::int AS n FROM (
        SELECT a_id AS item_id, b_type AS other_type, b_id AS other_id, role FROM item_links

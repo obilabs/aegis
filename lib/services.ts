@@ -19,8 +19,12 @@ import { roleTrackedSql } from '@/lib/people-role-settings'
 import {
   REQUEST_HANDLING, ROUTING_COLUMNS, ROUTING_JOIN, isRequestHandling, routingFromRow, type RequestHandling,
 } from '@/lib/request-routing'
+import { RETIRED_ASSET_STATUSES as RETIRED_STATUSES, isRetiredAssetStatus as isRetiredStatus } from '@/lib/asset-schema'
+import { DEVICE_LICENSE_ROLE } from '@/lib/item-types'
 import {
-  BILLING_PERIODS, RELEASED_AT_OFFBOARDING, SERVICE_KINDS, noFreeSeatMessage, seatsFree, type BillingPeriod, type HeldSeat, type ServiceKind,
+  BILLING_PERIODS, LICENSE_HOLDER_KINDS, RELEASED_AT_OFFBOARDING, RELEASED_WHEN_ASSET_RETIRED, SEAT_LIMITS, SERVICE_KINDS,
+  DEVICE_LICENSES_NOT_REQUESTED, isFull, noFreeSeatMessage,
+  type BillingPeriod, type DeviceSeat, type HeldSeat, type LicenseHolderKind, type SeatLimit, type ServiceKind,
 } from '@/lib/services-display'
 
 export * from '@/lib/services-display'
@@ -61,7 +65,9 @@ export interface LicenseFields {
   cost: number | null
   currency_code: string | null
   billing_period: BillingPeriod | null
+  seat_limit: SeatLimit
   seat_count: number | null
+  assigned_to: LicenseHolderKind
   renews_on: string | null
   notes: string | null
   is_active: boolean
@@ -152,8 +158,39 @@ export function parseApplication(body: unknown, creating: boolean): Parsed<Appli
   }, ['name'], creating)
 }
 
+/**
+ * A license's seat count and its kind, made to agree (the CHECK of migration
+ * 113): a number means fixed; Unlimited and "not entered" carry no number.
+ * With only a number sent, the kind follows it (empty: not entered). Both are
+ * always written together.
+ */
+function seatRules(v: Partial<LicenseFields>, creating: boolean): Parsed<LicenseFields> {
+  const out = { ...v }
+  if (out.seat_limit === undefined && out.seat_count === undefined) {
+    if (creating) { out.seat_limit = 'not_entered'; out.seat_count = null }
+    return { ok: true, value: out }
+  }
+  if (out.seat_limit === undefined) out.seat_limit = out.seat_count === null || out.seat_count === undefined ? 'not_entered' : 'fixed'
+  if (out.seat_limit === 'fixed') {
+    if (out.seat_count === null || out.seat_count === undefined) {
+      return { ok: false, error: 'Enter the number of seats, or tick Unlimited' }
+    }
+  } else {
+    if (out.seat_count !== null && out.seat_count !== undefined) {
+      return {
+        ok: false,
+        error: out.seat_limit === 'unlimited'
+          ? 'An unlimited license has no number of seats: clear the number or untick Unlimited'
+          : 'A seat count that is not entered has no number',
+      }
+    }
+    out.seat_count = null
+  }
+  return { ok: true, value: out }
+}
+
 export function parseLicense(body: unknown, creating: boolean): Parsed<LicenseFields> {
-  return parseWith<LicenseFields>(body, {
+  const parsed = parseWith<LicenseFields>(body, {
     name: name(255),
     // No cost is not a cost of zero: null stays null.
     cost: v => {
@@ -175,8 +212,14 @@ export function parseLicense(body: unknown, creating: boolean): Parsed<LicenseFi
       if (v === null || v === '') return { ok: true, value: null }
       const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN
       return Number.isInteger(n) && n >= 0 && n <= 1_000_000
-        ? { ok: true, value: n } : { ok: false, error: 'Seats must be a whole number of 0 or more, or empty when not counted' }
+        ? { ok: true, value: n } : { ok: false, error: 'Seats must be a whole number of 0 or more, or empty' }
     },
+    // Empty: follow the number (fixed when there is one, otherwise not entered).
+    seat_limit: v => (v === null || v === '' ? { ok: true, value: undefined }
+      : (SEAT_LIMITS as readonly unknown[]).includes(v) ? { ok: true, value: v }
+      : { ok: false, error: `seat_limit must be one of: ${SEAT_LIMITS.join(', ')}` }),
+    assigned_to: v => ((LICENSE_HOLDER_KINDS as readonly unknown[]).includes(v) ? { ok: true, value: v }
+      : { ok: false, error: `assigned_to must be one of: ${LICENSE_HOLDER_KINDS.join(', ')}` }),
     renews_on: v => {
       if (v === null || v === '') return { ok: true, value: null }
       return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
@@ -185,6 +228,7 @@ export function parseLicense(body: unknown, creating: boolean): Parsed<LicenseFi
     notes: optText(),
     is_active: bool,
   }, ['name'], creating)
+  return parsed.ok ? seatRules(parsed.value, creating) : parsed
 }
 
 /** A vendor must be a company of this organization. */
@@ -208,12 +252,18 @@ const OWNER_JOIN = `
      LIMIT 1
   ) o ON true`
 
-/** Seats held: license_holder links ('contact' < 'license', so the license is the b end). */
+/**
+ * Seats held, by the license's kind (migration 113): license_holder links
+ * from contacts for a people license, device_license links from assets for a
+ * device license ('asset' and 'contact' < 'license', so the license is the b
+ * end). The one place seats used is counted.
+ */
 export const SEATS_USED = `(SELECT count(*)::int FROM item_links h
     WHERE h.organization_id = l.organization_id AND h.b_type = 'license' AND h.b_id = l.id
-      AND h.a_type = 'contact' AND h.role = 'license_holder')`
+      AND ((l.assigned_to = 'people' AND h.a_type = 'contact' AND h.role = 'license_holder')
+        OR (l.assigned_to = 'devices' AND h.a_type = 'asset' AND h.role = '${DEVICE_LICENSE_ROLE}')))`
 
-const LICENSE_COLUMNS = `l.id, l.service_id, l.name, l.cost, l.currency_code, l.billing_period, l.seat_count,
+const LICENSE_COLUMNS = `l.id, l.service_id, l.name, l.cost, l.currency_code, l.billing_period, l.seat_limit, l.seat_count, l.assigned_to,
   l.renews_on::text AS renews_on, l.notes, l.is_active, l.created_at, l.updated_at, ${SEATS_USED} AS seats_used`
 
 const SERVICE_COLUMNS = `s.id, s.name, s.description, s.kind, s.vendor_id, v.name AS vendor_name,
@@ -277,9 +327,29 @@ export async function getLicense(orgId: string, serviceId: string, id: string) {
   return res.rows[0] ?? null
 }
 
+/** Said when assigned_to is changed on a license that has holders. */
+export const HOLDERS_KIND_LOCKED =
+  'Take back every seat before changing whether people or devices hold this license'
+
+/** Whether anyone (a person or a device) holds a seat of the license. */
+export async function licenseHasHolders(orgId: string, licenseId: string, db: Queryable = pool): Promise<boolean> {
+  if (!isUuid(licenseId)) return false
+  const res = await db.query(
+    `SELECT 1 FROM item_links
+      WHERE organization_id = $1 AND b_type = 'license' AND b_id = $2
+        AND role IN ('license_holder', '${DEVICE_LICENSE_ROLE}') LIMIT 1`,
+    [orgId, licenseId],
+  )
+  return res.rows.length > 0
+}
+
 /** A database refusal as a message, or null when it is something else. */
 export function refusalMessage(error: unknown, what: string): { status: number; error: string } | null {
-  const e = error as { code?: string; constraint?: string }
+  const e = error as { code?: string; constraint?: string; message?: string }
+  if (e?.code === '23000' && e.message?.startsWith('service_licenses: ')) return { status: 409, error: HOLDERS_KIND_LOCKED }
+  if (e?.code === '23514' && e.constraint === 'service_licenses_seat_limit_count_check') {
+    return { status: 400, error: 'A number of seats goes with a fixed seat count only' }
+  }
   if (e?.code === '23505') return { status: 409, error: `A ${what} with this name already exists` }
   if (e?.code === '23503') return { status: 400, error: 'That refers to something that does not exist' }
   if (e?.code === '23514') return { status: 400, error: `That value is not allowed (${e.constraint ?? 'check'})` }
@@ -325,21 +395,31 @@ export async function seatsHeldOnService(
   return res.rows
 }
 
-/** The active licenses of a service, with seats used, for choosing one to give a seat on. */
-export async function seatOptions(orgId: string, serviceId: string, db: Queryable = pool) {
-  if (!isUuid(serviceId)) return []
+export interface SeatOption { id: string; name: string; seat_limit: SeatLimit; seat_count: number | null; seats_used: number }
+
+/**
+ * The active people licenses of a service, with seats used, for choosing one
+ * to give a request's seat on (requests are by person, so device licenses are
+ * not offered), and how many active device licenses were left out.
+ */
+export async function seatOptions(
+  orgId: string, serviceId: string, db: Queryable = pool,
+): Promise<{ options: SeatOption[]; deviceLicenses: number }> {
+  if (!isUuid(serviceId)) return { options: [], deviceLicenses: 0 }
   const res = await db.query(
-    `SELECT l.id, l.name, l.seat_count, ${SEATS_USED} AS seats_used
+    `SELECT l.id, l.name, l.seat_limit, l.seat_count, l.assigned_to, ${SEATS_USED} AS seats_used
        FROM service_licenses l
       WHERE l.organization_id = $1 AND l.service_id = $2 AND l.is_active = true
       ORDER BY lower(l.name)`,
     [orgId, serviceId],
   )
-  return res.rows as { id: string; name: string; seat_count: number | null; seats_used: number }[]
+  const options = res.rows.filter(r => r.assigned_to !== 'devices')
+    .map(({ assigned_to: _kind, ...r }) => r as SeatOption)
+  return { options, deviceLicenses: res.rows.length - options.length }
 }
 
 export type GiveSeatResult =
-  | { ok: true; license: { id: string; name: string; seat_count: number | null; seats_used: number }; serviceName: string }
+  | { ok: true; license: SeatOption; serviceName: string }
   | { ok: false; status: number; error: string; needsConfirm?: true }
 
 /**
@@ -394,20 +474,21 @@ export async function giveSeat(input: {
 
     // Lock the license so two people giving its last seat see each other.
     const lic = await client.query(
-      `SELECT l.id, l.name, l.seat_count, ${SEATS_USED} AS seats_used
+      `SELECT l.id, l.name, l.seat_limit, l.seat_count, l.assigned_to, ${SEATS_USED} AS seats_used
          FROM service_licenses l
         WHERE l.organization_id = $1 AND l.service_id = $2 AND l.id = $3 AND l.is_active = true
           FOR UPDATE OF l`,
       [orgId, routing.serviceId, licenseId],
     )
-    const license = lic.rows[0]
-    if (!license) return refuse(400, `Choose an active license of ${routing.serviceName ?? 'the service'}`)
+    const { assigned_to: kind, ...license } = lic.rows[0] ?? {}
+    if (!license.id) return refuse(400, `Choose an active license of ${routing.serviceName ?? 'the service'}`)
+    if (kind === 'devices') return refuse(400, `${license.name} is held by devices. ${DEVICE_LICENSES_NOT_REQUESTED}.`)
 
     const held = await seatsHeldOnService(orgId, row.requester_id, routing.serviceId, client)
     if (held.some(s => s.license_id === license.id)) {
       return refuse(409, `${row.requester_name || 'This person'} already holds ${license.name}`)
     }
-    if (seatsFree(license.seats_used, license.seat_count) === 0 && input.confirmNoFreeSeat !== true) {
+    if (isFull(license as SeatOption) && input.confirmNoFreeSeat !== true) {
       return refuse(409, noFreeSeatMessage(license.name), true)
     }
 
@@ -427,7 +508,7 @@ export async function giveSeat(input: {
     await client.query('COMMIT')
     return {
       ok: true,
-      license: { ...license, seats_used: license.seats_used + 1 },
+      license: { ...(license as SeatOption), seats_used: license.seats_used + 1 },
       serviceName: routing.serviceName ?? '',
     }
   } catch (error) {
@@ -476,6 +557,161 @@ export async function releaseSeatsAtOffboarding(
     if (n > 0) {
       released.push({ license_id: r.license_id, license_name: r.license_name, service_id: r.service_id, service_name: r.service_name })
     }
+  }
+  return released
+}
+
+// ---------------------------------------------------------------------------
+// Device seats (migration 113). A license whose assigned_to is 'devices' is
+// held by assets: each seat is a device_license link from an asset to the
+// license, counted by SEATS_USED like any other seat.
+// ---------------------------------------------------------------------------
+
+
+export interface DeviceHolder {
+  asset_id: string
+  name: string
+  asset_tag: string | null
+  status: string | null
+  /** Deleted (soft) or retired: shown, not counted as in use. */
+  former: boolean
+}
+
+/** The assets holding a device license, by name. */
+export async function listDeviceSeats(orgId: string, licenseId: string, db: Queryable = pool): Promise<DeviceHolder[]> {
+  if (!isUuid(licenseId)) return []
+  const res = await db.query(
+    `SELECT a.id AS asset_id, a.name, a.asset_tag, a.status,
+            (COALESCE(a.is_deleted, false) OR a.status = ANY($3::text[])) AS former
+       FROM item_links il
+       JOIN assets a ON a.id = il.a_id AND a.organization_id = il.organization_id
+      WHERE il.organization_id = $1 AND il.b_type = 'license' AND il.b_id = $2
+        AND il.a_type = 'asset' AND il.role = '${DEVICE_LICENSE_ROLE}'
+      ORDER BY lower(a.name), a.id`,
+    [orgId, licenseId, [...RETIRED_STATUSES]],
+  )
+  return res.rows
+}
+
+export type DeviceSeatResult =
+  | { ok: true; license: SeatOption }
+  | { ok: false; status: number; error: string; needsConfirm?: true }
+
+/**
+ * Give an asset a seat on a device license: a device_license link, audited
+ * with the actor. Refused for a license held by people, an asset that is
+ * deleted or retired, or one that already holds it. With no seat free it
+ * needs `confirmNoFreeSeat`, as for people. The caller checks the user is an
+ * admin.
+ */
+export async function giveDeviceSeat(input: {
+  orgId: string
+  serviceId: string
+  licenseId: string
+  assetId: unknown
+  confirmNoFreeSeat?: boolean
+  actor: { userId: string; ip?: string | null }
+}): Promise<DeviceSeatResult> {
+  const { orgId, actor } = input
+  if (!isUuid(input.serviceId) || !isUuid(input.licenseId)) return { ok: false, status: 404, error: 'License not found' }
+  if (!isUuid(input.assetId)) return { ok: false, status: 400, error: 'Choose an asset' }
+  const assetId = input.assetId.toLowerCase()
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const refuse = async (status: number, error: string, needsConfirm?: true): Promise<DeviceSeatResult> => {
+      await client.query('ROLLBACK')
+      return needsConfirm ? { ok: false, status, error, needsConfirm } : { ok: false, status, error }
+    }
+    const lic = await client.query(
+      `SELECT l.id, l.name, l.seat_limit, l.seat_count, l.assigned_to, l.is_active, ${SEATS_USED} AS seats_used
+         FROM service_licenses l
+        WHERE l.organization_id = $1 AND l.service_id = $2 AND l.id = $3
+          FOR UPDATE OF l`,
+      [orgId, input.serviceId, input.licenseId],
+    )
+    const { assigned_to: kind, is_active: active, ...license } = lic.rows[0] ?? {}
+    if (!license.id) return refuse(404, 'License not found')
+    if (kind !== 'devices') return refuse(400, `${license.name} is held by people: give it to a person in its Seats panel`)
+    if (!active) return refuse(409, `${license.name} is inactive`)
+    const asset = await client.query(
+      `SELECT name, status, COALESCE(is_deleted, false) AS deleted FROM assets WHERE id = $1 AND organization_id = $2`,
+      [assetId, orgId],
+    )
+    const a = asset.rows[0]
+    if (!a || a.deleted) return refuse(400, 'Asset not found')
+    if (isRetiredStatus(a.status)) return refuse(409, `${a.name} is ${a.status}; a retired asset does not take a license`)
+    if (isFull(license as SeatOption) && input.confirmNoFreeSeat !== true) {
+      return refuse(409, noFreeSeatMessage(license.name), true)
+    }
+    const linkId = await addLink(
+      { orgId, from: { type: 'asset', id: assetId }, to: { type: 'license', id: license.id }, role: DEVICE_LICENSE_ROLE,
+        actor: { userId: actor.userId, ip: actor.ip } },
+      client,
+    )
+    if (!linkId) return refuse(409, `${a.name} already holds ${license.name}`)
+    await client.query('COMMIT')
+    return { ok: true, license: { ...(license as SeatOption), seats_used: license.seats_used + 1 } }
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+/** Take a device seat back from an asset. Returns whether a seat was removed. */
+export async function takeBackDeviceSeat(input: {
+  orgId: string
+  licenseId: string
+  assetId: unknown
+  actor: { userId: string; ip?: string | null }
+}): Promise<boolean> {
+  if (!isUuid(input.licenseId) || !isUuid(input.assetId)) return false
+  const n = await removeLinks({
+    orgId: input.orgId, from: { type: 'asset', id: input.assetId }, to: { type: 'license', id: input.licenseId },
+    role: DEVICE_LICENSE_ROLE, actor: { userId: input.actor.userId, ip: input.actor.ip },
+  })
+  return n > 0
+}
+
+/**
+ * Give back every device seat these assets hold, when they are retired
+ * (RETIRED_ASSET_STATUSES) or deleted: called by every path that does so, on
+ * the caller's client so it commits or fails with the change. Each removed
+ * link is audited with the actor and the reason "released when asset
+ * retired". Returns what was released, for the "Released N device licenses"
+ * message.
+ *
+ * lib/device-seat-release-guard.test.ts fails when a route that retires or
+ * deletes an asset does not call this.
+ */
+export async function releaseDeviceSeatsOfAssets(
+  db: Queryable,
+  input: { orgId: string; assetIds: (string | null | undefined)[]; actor?: { userId?: string | null; ip?: string | null } },
+): Promise<DeviceSeat[]> {
+  const ids = [...new Set(input.assetIds.filter((id): id is string => isUuid(id)).map(id => id.toLowerCase()))]
+  if (ids.length === 0) return []
+  const res = await db.query(
+    `SELECT il.a_id AS asset_id, a.name AS asset_name, l.id AS license_id, l.name AS license_name,
+            s.id AS service_id, s.name AS service_name
+       FROM item_links il
+       JOIN assets a ON a.id = il.a_id
+       JOIN service_licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
+       JOIN services s ON s.id = l.service_id
+      WHERE il.organization_id = $1 AND il.a_type = 'asset' AND il.a_id = ANY($2::uuid[])
+        AND il.b_type = 'license' AND il.role = '${DEVICE_LICENSE_ROLE}'
+      ORDER BY lower(s.name), lower(l.name)`,
+    [input.orgId, ids],
+  )
+  const actor: LinkActor = { userId: input.actor?.userId, ip: input.actor?.ip, reason: RELEASED_WHEN_ASSET_RETIRED }
+  const released: DeviceSeat[] = []
+  for (const r of res.rows) {
+    const n = await removeLinks(
+      { orgId: input.orgId, from: { type: 'asset', id: r.asset_id }, to: { type: 'license', id: r.license_id }, role: DEVICE_LICENSE_ROLE, actor },
+      db,
+    )
+    if (n > 0) released.push(r)
   }
   return released
 }

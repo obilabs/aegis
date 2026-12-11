@@ -17,11 +17,16 @@ import { REQUEST_HANDLING_LABELS, type RequestHandling } from '@/lib/request-rou
 import {
   BILLING_PERIODS,
   BILLING_PERIOD_LABELS,
+  LICENSE_HOLDER_KINDS,
+  LICENSE_HOLDER_KIND_LABELS,
+  SEAT_COUNT_NOT_ENTERED,
   SERVICE_KIND_LABELS,
   costLabel,
-  seatsFreeLabel,
+  isOverLimit,
   seatsLabel,
   type BillingPeriod,
+  type LicenseHolderKind,
+  type SeatLimit,
   type ServiceKind,
 } from '@/lib/services-display'
 
@@ -41,7 +46,9 @@ interface License {
   cost: string | null
   currency_code: string | null
   billing_period: BillingPeriod | null
+  seat_limit: SeatLimit
   seat_count: number | null
+  assigned_to: LicenseHolderKind
   seats_used: number
   renews_on: string | null
   notes: string | null
@@ -68,7 +75,21 @@ const inputClass =
 const th = 'text-left p-3 text-xs font-medium text-slate-400 uppercase tracking-wider'
 
 const emptyApp = { name: '', description: '', access_levels: 'Standard', requires_approval: true, provisioning_notes: '' }
-const emptyLicense = { name: '', cost: '', currency_code: '', billing_period: '' as BillingPeriod | '', seat_count: '', renews_on: '', notes: '' }
+const emptyLicense = {
+  name: '', cost: '', currency_code: '', billing_period: '' as BillingPeriod | '',
+  seat_count: '', unlimited: false, assigned_to: 'people' as LicenseHolderKind, renews_on: '', notes: '',
+}
+
+/**
+ * The license form as sent: a number means a fixed count, Unlimited means no
+ * limit, and both empty means the count is not entered yet. The server checks
+ * the same (parseLicense in lib/services.ts).
+ */
+function licenseBody(f: typeof emptyLicense) {
+  const { unlimited, ...rest } = f
+  const seat_limit: SeatLimit = unlimited ? 'unlimited' : f.seat_count.trim() ? 'fixed' : 'not_entered'
+  return { ...rest, seat_limit, seat_count: unlimited ? '' : f.seat_count }
+}
 
 export default function ServicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -83,6 +104,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
   const [appEditing, setAppEditing] = useState<string | null>(null)
   const [licForm, setLicForm] = useState<typeof emptyLicense | null>(null)
   const [licEditing, setLicEditing] = useState<string | null>(null)
+  const [licHolders, setLicHolders] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
 
@@ -166,12 +188,15 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
   function openLicense(l?: License) {
     setSaveError('')
     setLicEditing(l?.id ?? null)
+    setLicHolders(l?.seats_used ?? 0)
     setLicForm(l ? {
       name: l.name,
       cost: l.cost ?? '',
       currency_code: l.currency_code || '',
       billing_period: l.billing_period || '',
       seat_count: l.seat_count === null ? '' : String(l.seat_count),
+      unlimited: l.seat_limit === 'unlimited',
+      assigned_to: l.assigned_to,
       renews_on: l.renews_on || '',
       notes: l.notes || '',
     } : emptyLicense)
@@ -179,9 +204,10 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
 
   async function saveLicense() {
     if (!licForm) return
+    const body = licenseBody(licForm)
     const ok = licEditing
-      ? await send(`${base}/licenses/${licEditing}`, 'PATCH', licForm)
-      : await send(`${base}/licenses`, 'POST', licForm)
+      ? await send(`${base}/licenses/${licEditing}`, 'PATCH', body)
+      : await send(`${base}/licenses`, 'POST', body)
     if (ok) setLicForm(null)
   }
 
@@ -298,7 +324,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead><tr className="border-b border-slate-700">
-                <th className={th}>License</th><th className={th}>Cost</th><th className={th}>Seats</th><th className={th}>Renews on</th><th className={th}>Status</th>
+                <th className={th}>License</th><th className={th}>Held by</th><th className={th}>Cost</th><th className={th}>Seats</th><th className={th}>Renews on</th><th className={th}>Status</th>
                 {canEdit && <th className={`${th} text-right`}>Actions</th>}
               </tr></thead>
               <tbody className="divide-y divide-slate-700">
@@ -307,12 +333,14 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
                     <td className="p-3 text-sm">
                       <Link href={`/portal/settings/services/${service.id}/licenses/${l.id}`} className="text-slate-200 hover:text-brand-400">{l.name}</Link>
                     </td>
+                    <td className="p-3 text-sm text-slate-300">{LICENSE_HOLDER_KIND_LABELS[l.assigned_to]}</td>
                     <td className={`p-3 text-sm ${l.cost === null ? 'text-slate-500' : 'text-slate-300'}`}>
                       {costLabel(l.cost, l.currency_code, l.billing_period)}
                     </td>
                     <td className="p-3 text-sm text-slate-300">
-                      {seatsLabel(l.seats_used, l.seat_count)}<span className="text-slate-500"> ({seatsFreeLabel(l.seats_used, l.seat_count)})</span>
-                      {l.seat_count !== null && l.seats_used > l.seat_count && <span className="ml-2"><Badge tone="amber">Over</Badge></span>}
+                      {seatsLabel(l)}
+                      {isOverLimit(l) && <span className="ml-2"><Badge tone="amber">Over</Badge></span>}
+                      {l.seat_limit === 'not_entered' && <span className="ml-2"><Badge tone="amber">{SEAT_COUNT_NOT_ENTERED}</Badge></span>}
                     </td>
                     <td className="p-3 text-sm text-slate-300">{l.renews_on || <span className="text-slate-500">Not set</span>}</td>
                     <td className="p-3">{l.is_active ? <Badge tone="emerald">Active</Badge> : <Badge tone="slate">Inactive</Badge>}</td>
@@ -332,7 +360,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
             </table>
           </div>
         )}
-        <p className="px-4 pb-4 text-xs text-slate-500">Open a license to give or take back seats.</p>
+        <p className="px-4 pb-4 text-xs text-slate-500">Open a license to give or take back seats, to people or to devices.</p>
       </section>
 
       <PeoplePanel itemType="service" itemId={service.id} roles={['service_owner', 'owner', 'sme']} onChange={load} />
@@ -424,15 +452,38 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="lic-seats" className="block text-sm font-medium text-slate-300 mb-1">Seats</label>
-                <input id="lic-seats" type="number" min="0" step="1" value={licForm.seat_count}
-                  onChange={e => setLicForm({ ...licForm, seat_count: e.target.value })} className={inputClass} placeholder="Empty: not counted" />
+                <label htmlFor="lic-seats" className="block text-sm font-medium text-slate-300 mb-1">Number of seats</label>
+                <div className="flex items-center gap-3">
+                  <input id="lic-seats" type="number" min="0" step="1" value={licForm.unlimited ? '' : licForm.seat_count}
+                    disabled={licForm.unlimited}
+                    onChange={e => setLicForm({ ...licForm, seat_count: e.target.value })}
+                    className={`${inputClass} disabled:opacity-50`} placeholder={licForm.unlimited ? 'Unlimited' : 'Not entered'} />
+                  <label className="flex items-center gap-2 text-sm text-slate-300 whitespace-nowrap">
+                    <input type="checkbox" checked={licForm.unlimited}
+                      onChange={e => setLicForm({ ...licForm, unlimited: e.target.checked, seat_count: e.target.checked ? '' : licForm.seat_count })}
+                      className="rounded border-slate-600 bg-slate-800 text-brand-500" />
+                    Unlimited
+                  </label>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">Leave both empty if you do not know yet; the license is marked until someone fills it in.</p>
               </div>
               <div>
                 <label htmlFor="lic-renews" className="block text-sm font-medium text-slate-300 mb-1">Renews on</label>
                 <input id="lic-renews" type="date" value={licForm.renews_on}
                   onChange={e => setLicForm({ ...licForm, renews_on: e.target.value })} className={inputClass} />
               </div>
+            </div>
+            <div>
+              <label htmlFor="lic-assigned" className="block text-sm font-medium text-slate-300 mb-1">Held by</label>
+              <select id="lic-assigned" value={licForm.assigned_to} disabled={licEditing !== null && licHolders > 0}
+                onChange={e => setLicForm({ ...licForm, assigned_to: e.target.value as LicenseHolderKind })} className={`${inputClass} disabled:opacity-50`}>
+                {LICENSE_HOLDER_KINDS.map(k => <option key={k} value={k}>{LICENSE_HOLDER_KIND_LABELS[k]}</option>)}
+              </select>
+              <p className="text-xs text-slate-500 mt-1">
+                {licEditing !== null && licHolders > 0
+                  ? 'Take back every seat before changing who holds this license.'
+                  : 'Devices: the license belongs to a computer (Windows, CAD, kiosk software), not a person.'}
+              </p>
             </div>
             <div>
               <label htmlFor="lic-notes" className="block text-sm font-medium text-slate-300 mb-1">Notes</label>

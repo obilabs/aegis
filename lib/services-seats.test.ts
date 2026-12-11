@@ -14,6 +14,7 @@ const state = {
   license: null as Record<string, unknown> | null,
   held: [] as Record<string, unknown>[],
   holders: [] as Record<string, unknown>[],
+  asset: null as Record<string, unknown> | null,
   insertReturns: [{ id: 'link-1' }] as { id: string }[],
 }
 const calls: { sql: string; params?: unknown[] }[] = []
@@ -26,6 +27,7 @@ const client = {
     }
     if (/il.a_id = \$2\s/.test(sql) && /l.service_id = \$3/.test(sql)) return { rows: state.held, rowCount: state.held.length }
     if (/il.a_id = ANY/.test(sql)) return { rows: state.holders, rowCount: state.holders.length }
+    if (/FROM assets WHERE id = \$1/.test(sql)) return { rows: state.asset ? [state.asset] : [], rowCount: state.asset ? 1 : 0 }
     if (/FROM applications a JOIN services s/.test(sql)) return { rows: [{ id: LIC2, name: 'Word', service_name: 'Office Suite' }], rowCount: 1 }
     if (/INSERT INTO item_links/.test(sql)) return { rows: state.insertReturns, rowCount: state.insertReturns.length }
     if (/DELETE FROM item_links/.test(sql)) return { rows: [], rowCount: 1 }
@@ -37,8 +39,11 @@ const client = {
 vi.mock('@/lib/db', () => ({ pool: { query: vi.fn(), connect: async () => client } }))
 
 import {
-  alreadyHoldsMessage, formDisplayValues, giveSeat, releaseSeatsAtOffboarding, releasedSeatsMessage, seatsFree, seatsFreeLabel,
+  alreadyHoldsMessage, formDisplayValues, giveDeviceSeat, giveSeat, isFull, isOverLimit, releaseDeviceSeatsOfAssets,
+  releaseSeatsAtOffboarding, releasedDeviceSeatsMessage, releasedSeatsMessage, seatsFree, seatsLabel,
 } from '@/lib/services'
+
+const ASSET = '88888888-8888-4888-8888-888888888888'
 
 function approved(extra: Record<string, unknown> = {}) {
   return {
@@ -53,7 +58,8 @@ beforeEach(() => {
   calls.length = 0
   client.query.mockClear()
   state.request = approved()
-  state.license = { id: LIC, name: 'Business Standard', seat_count: 2, seats_used: 1 }
+  state.license = { id: LIC, name: 'Business Standard', seat_limit: 'fixed', seat_count: 2, assigned_to: 'people', seats_used: 1 }
+  state.asset = { name: 'CAD-01', status: 'deployed', deleted: false }
   state.held = []
   state.holders = []
   state.insertReturns = [{ id: 'link-1' }]
@@ -62,13 +68,31 @@ beforeEach(() => {
 const statements = () => calls.map(c => c.sql.trim().split(/\s+/)[0])
 
 describe('seat labels', () => {
-  it('counts seats free from seats used, never below zero, null when not counted', () => {
-    expect(seatsFree(1, 2)).toBe(1)
-    expect(seatsFree(3, 2)).toBe(0)
-    expect(seatsFree(5, null)).toBeNull()
-    expect(seatsFreeLabel(0, 1)).toBe('1 of 1 seats free')
-    expect(seatsFreeLabel(1, 1)).toBe('0 of 1 seats free')
-    expect(seatsFreeLabel(4, null)).toBe('seats not counted')
+  const fixed = (used: number, total: number) => ({ seat_limit: 'fixed' as const, seat_count: total, seats_used: used })
+  const unlimited = (used: number) => ({ seat_limit: 'unlimited' as const, seat_count: null, seats_used: used })
+  const notEntered = (used: number) => ({ seat_limit: 'not_entered' as const, seat_count: null, seats_used: used })
+
+  it('counts seats free for a fixed count only, never below zero', () => {
+    expect(seatsFree(fixed(1, 2))).toBe(1)
+    expect(seatsFree(fixed(3, 2))).toBe(0)
+    expect(seatsFree(unlimited(5))).toBeNull()
+    expect(seatsFree(notEntered(5))).toBeNull()
+  })
+
+  it('shows "N of M free", "N used", or "N used, seat count not entered"', () => {
+    expect(seatsLabel(fixed(0, 1))).toBe('1 of 1 free')
+    expect(seatsLabel(fixed(1, 1))).toBe('0 of 1 free')
+    expect(seatsLabel(unlimited(4))).toBe('4 used')
+    expect(seatsLabel(notEntered(3))).toBe('3 used, seat count not entered')
+  })
+
+  it('is full only when a fixed count is used up; unlimited and not entered never are', () => {
+    expect(isFull(fixed(2, 2))).toBe(true)
+    expect(isFull(fixed(1, 2))).toBe(false)
+    expect(isFull(unlimited(1000))).toBe(false)
+    expect(isFull(notEntered(1000))).toBe(false)
+    expect(isOverLimit(fixed(3, 2))).toBe(true)
+    expect(isOverLimit(notEntered(3))).toBe(false)
   })
 
   it('words the warning and the release message', () => {
@@ -90,7 +114,9 @@ describe('giveSeat', () => {
 
   it('adds a license_holder link with the actor and the request, and records the license, in one transaction', async () => {
     const r = await give()
-    expect(r).toEqual({ ok: true, license: { id: LIC, name: 'Business Standard', seat_count: 2, seats_used: 2 }, serviceName: 'Microsoft 365' })
+    expect(r).toEqual({
+      ok: true, license: { id: LIC, name: 'Business Standard', seat_limit: 'fixed', seat_count: 2, seats_used: 2 }, serviceName: 'Microsoft 365',
+    })
     expect(statements()[0]).toBe('BEGIN')
     expect(statements().at(-1)).toBe('COMMIT')
     const insert = calls.find(c => /INSERT INTO item_links/.test(c.sql))!
@@ -115,7 +141,7 @@ describe('giveSeat', () => {
   })
 
   it('asks to confirm when no seat is free, and gives it once confirmed', async () => {
-    state.license = { id: LIC, name: 'Business Basic', seat_count: 1, seats_used: 1 }
+    state.license = { id: LIC, name: 'Business Basic', seat_limit: 'fixed', seat_count: 1, assigned_to: 'people', seats_used: 1 }
     expect(await give()).toEqual({
       ok: false, status: 409, needsConfirm: true,
       error: 'No seats free on Business Basic. Giving one means you need to buy a seat.',
@@ -123,9 +149,19 @@ describe('giveSeat', () => {
     expect(await give({ confirmNoFreeSeat: true })).toMatchObject({ ok: true })
   })
 
-  it('never asks to confirm when seats are not counted', async () => {
-    state.license = { id: LIC, name: 'Site', seat_count: null, seats_used: 40 }
+  it('never asks to confirm when seats are unlimited or the count is not entered', async () => {
+    state.license = { id: LIC, name: 'Site', seat_limit: 'unlimited', seat_count: null, assigned_to: 'people', seats_used: 40 }
     expect(await give()).toMatchObject({ ok: true })
+    state.license = { id: LIC, name: 'Site', seat_limit: 'not_entered', seat_count: null, assigned_to: 'people', seats_used: 40 }
+    expect(await give()).toMatchObject({ ok: true })
+  })
+
+  it('does not give a request a seat on a device license', async () => {
+    state.license = { id: LIC, name: 'Windows 11 Pro', seat_limit: 'fixed', seat_count: 5, assigned_to: 'devices', seats_used: 0 }
+    expect(await give()).toEqual({
+      ok: false, status: 400, error: 'Windows 11 Pro is held by devices. Device licenses are given from the license page.',
+    })
+    expect(calls.some(c => /INSERT INTO item_links/.test(c.sql))).toBe(false)
   })
 
   it('refuses a request that is not approved, already has a seat, has no application, or a requester who left', async () => {
@@ -166,6 +202,54 @@ describe('releaseSeatsAtOffboarding', () => {
 
   it('does nothing without a contact', async () => {
     expect(await releaseSeatsAtOffboarding(client, { orgId: ORG, contactIds: [null, undefined] })).toEqual([])
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('giveDeviceSeat', () => {
+  const device = () => ({ id: LIC, name: 'AutoCAD', seat_limit: 'fixed', seat_count: 2, assigned_to: 'devices', is_active: true, seats_used: 1 })
+  const give = (extra: Partial<Parameters<typeof giveDeviceSeat>[0]> = {}) =>
+    giveDeviceSeat({ orgId: ORG, serviceId: SVC, licenseId: LIC, assetId: ASSET, actor: { userId: USER }, ...extra })
+
+  it('adds a device_license link from the asset, in a transaction', async () => {
+    state.license = device()
+    const r = await give()
+    expect(r).toEqual({ ok: true, license: { id: LIC, name: 'AutoCAD', seat_limit: 'fixed', seat_count: 2, seats_used: 2 } })
+    const insert = calls.find(c => /INSERT INTO item_links/.test(c.sql))!
+    expect(insert.params).toEqual(expect.arrayContaining([USER, 'asset', ASSET, 'license', LIC, 'device_license']))
+    expect(statements().at(-1)).toBe('COMMIT')
+  })
+
+  it('refuses a people license, a retired or deleted asset, and asks when full', async () => {
+    state.license = { ...device(), assigned_to: 'people' }
+    expect(await give()).toMatchObject({ ok: false, status: 400 })
+    state.license = device()
+    state.asset = { name: 'CAD-01', status: 'retired', deleted: false }
+    expect(await give()).toMatchObject({ ok: false, status: 409, error: 'CAD-01 is retired; a retired asset does not take a license' })
+    state.asset = { name: 'CAD-01', status: 'active', deleted: true }
+    expect(await give()).toMatchObject({ ok: false, status: 400, error: 'Asset not found' })
+    state.asset = { name: 'CAD-01', status: 'active', deleted: false }
+    state.license = { ...device(), seats_used: 2 }
+    expect(await give()).toMatchObject({ ok: false, status: 409, needsConfirm: true })
+    expect(await give({ confirmNoFreeSeat: true })).toMatchObject({ ok: true })
+  })
+})
+
+describe('releaseDeviceSeatsOfAssets', () => {
+  it('removes each device_license link with the reason and returns what was released', async () => {
+    state.holders = [
+      { asset_id: ASSET, asset_name: 'CAD-01', license_id: LIC, license_name: 'AutoCAD', service_id: SVC, service_name: 'Autodesk' },
+    ]
+    const released = await releaseDeviceSeatsOfAssets(client, { orgId: ORG, assetIds: [ASSET, null], actor: { userId: USER } })
+    expect(released.map(s => s.license_name)).toEqual(['AutoCAD'])
+    const del = calls.find(c => /DELETE FROM item_links/.test(c.sql))!
+    expect(del.params).toEqual(expect.arrayContaining([USER, 'asset', ASSET, 'license', 'device_license', 'released when asset retired']))
+    expect(releasedDeviceSeatsMessage(released)).toBe('Released 1 device license: AutoCAD (Autodesk)')
+    expect(releasedDeviceSeatsMessage([])).toBeNull()
+  })
+
+  it('does nothing without an asset', async () => {
+    expect(await releaseDeviceSeatsOfAssets(client, { orgId: ORG, assetIds: [undefined] })).toEqual([])
     expect(calls).toHaveLength(0)
   })
 })

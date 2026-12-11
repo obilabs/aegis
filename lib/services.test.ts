@@ -44,7 +44,30 @@ describe('parseApplication', () => {
 describe('parseLicense', () => {
   it('keeps a missing cost and seat count as not entered', () => {
     const r = parseLicense({ name: 'Standard', cost: '', seat_count: '' }, true)
-    expect(r).toEqual({ ok: true, value: expect.objectContaining({ cost: null, seat_count: null }) })
+    expect(r).toEqual({ ok: true, value: expect.objectContaining({ cost: null, seat_count: null, seat_limit: 'not_entered' }) })
+    expect(parseLicense({ name: 'Standard' }, true))
+      .toEqual({ ok: true, value: expect.objectContaining({ seat_count: null, seat_limit: 'not_entered' }) })
+  })
+
+  it('makes the seat count and its kind agree (migration 113)', () => {
+    expect(parseLicense({ name: 'S', seat_count: '5' }, true))
+      .toEqual({ ok: true, value: expect.objectContaining({ seat_limit: 'fixed', seat_count: 5 }) })
+    expect(parseLicense({ name: 'S', seat_limit: 'unlimited', seat_count: '' }, true))
+      .toEqual({ ok: true, value: expect.objectContaining({ seat_limit: 'unlimited', seat_count: null }) })
+    expect(parseLicense({ name: 'S', seat_limit: 'unlimited', seat_count: 5 }, true).ok).toBe(false)
+    expect(parseLicense({ name: 'S', seat_limit: 'not_entered', seat_count: 5 }, true).ok).toBe(false)
+    expect(parseLicense({ name: 'S', seat_limit: 'fixed' }, true).ok).toBe(false)
+    expect(parseLicense({ name: 'S', seat_limit: 'some' }, true).ok).toBe(false)
+    // A change that touches neither leaves both alone.
+    expect(parseLicense({ notes: 'x' }, false)).toEqual({ ok: true, value: { notes: 'x' } })
+    // Clearing the number on an edit means not entered.
+    expect(parseLicense({ seat_count: '' }, false)).toEqual({ ok: true, value: { seat_count: null, seat_limit: 'not_entered' } })
+  })
+
+  it('takes who holds the license: people or devices', () => {
+    expect(parseLicense({ name: 'S', assigned_to: 'devices' }, true))
+      .toEqual({ ok: true, value: expect.objectContaining({ assigned_to: 'devices' }) })
+    expect(parseLicense({ name: 'S', assigned_to: 'robots' }, true).ok).toBe(false)
   })
 
   it('checks cost, seats, currency, period and renewal date', () => {
@@ -59,9 +82,10 @@ describe('parseLicense', () => {
 })
 
 describe('labels', () => {
-  it('shows seats as used / total, or used when not counted', () => {
-    expect(seatsLabel(1, 2)).toBe('1 / 2 used')
-    expect(seatsLabel(3, null)).toBe('3 used')
+  it('shows seats by their kind', () => {
+    expect(seatsLabel({ seat_limit: 'fixed', seat_count: 2, seats_used: 1 })).toBe('1 of 2 free')
+    expect(seatsLabel({ seat_limit: 'unlimited', seat_count: null, seats_used: 3 })).toBe('3 used')
+    expect(seatsLabel({ seat_limit: 'not_entered', seat_count: null, seats_used: 3 })).toBe('3 used, seat count not entered')
   })
 
   it('never shows a cost nobody entered as zero', () => {

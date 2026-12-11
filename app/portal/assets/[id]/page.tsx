@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { PeoplePanel } from '@/components/items/PeoplePanel'
 import { LinkedItemsSummary, RelatedPanel } from '@/components/items/RelatedPanel'
 import { ASSET_OWNERSHIP_LABELS, type AssetOwnership } from '@/lib/asset-schema'
+import { setAssetNotice, takeAssetNotice } from '@/lib/asset-notice'
 
 interface Asset {
   id: string
@@ -82,12 +83,18 @@ export default function AssetDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => { setNotice(takeAssetNotice(String(params.id))) }, [params.id])
 
   async function deleteAsset() {
     setDeleting(true)
     setDeleteError('')
     const res = await fetch(`/api/portal/assets/${params.id}`, { method: 'DELETE' })
     if (res.ok) {
+      const data = await res.json().catch(() => ({}))
+      // Deleting gives back the asset's device licenses; the list says which.
+      if (data.released_message) setAssetNotice('list', data.released_message)
       router.push('/portal/assets')
       return
     }
@@ -199,9 +206,10 @@ export default function AssetDetailPage() {
         <LinkedItemsSummary
           itemType="asset"
           itemId={asset.id}
-          heading={n => `Linked to ${n} item${n === 1 ? '' : 's'}. The links stay and show it as removed:`}
+          heading={n => `Linked to ${n} item${n === 1 ? '' : 's'}. The links stay and show it as removed; device licenses it holds are given back:`}
         />
       )}
+      {notice && <div role="status" className="text-sm text-brand-400">{notice}</div>}
       {deleteError && <p role="alert" className="text-sm text-red-400">{deleteError}</p>}
 
       {/* Tabs */}

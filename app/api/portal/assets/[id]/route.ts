@@ -4,7 +4,8 @@ import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
 import { getUserPermissions } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
-import { updateAssetSchema, UPDATABLE_ASSET_COLUMNS, ownershipProblem } from '@/lib/asset-schema'
+import { updateAssetSchema, UPDATABLE_ASSET_COLUMNS, isRetiredAssetStatus, ownershipProblem } from '@/lib/asset-schema'
+import { releaseDeviceSeatsOfAssets, releasedDeviceSeatsMessage, type DeviceSeat } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
@@ -163,12 +164,32 @@ export async function PATCH(
     if (sets.length === 0) return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
 
     values.push(id, ctx.orgId)
-    const result = await pool.query(
-      `UPDATE assets SET ${sets.join(', ')}, updated_at = NOW()
-        WHERE id = $${values.length - 1} AND organization_id = $${values.length} AND is_deleted = false
-        RETURNING id, name, asset_tag, status, updated_at`,
-      values,
-    )
+    // Retiring the asset gives back its device licenses in the same
+    // transaction (releaseDeviceSeatsOfAssets, migration 113).
+    const client = await pool.connect()
+    let result
+    let released: DeviceSeat[] = []
+    try {
+      await client.query('BEGIN')
+      result = await client.query(
+        `UPDATE assets SET ${sets.join(', ')}, updated_at = NOW()
+          WHERE id = $${values.length - 1} AND organization_id = $${values.length} AND is_deleted = false
+          RETURNING id, name, asset_tag, status, updated_at`,
+        values,
+      )
+      if (result.rows[0] && isRetiredAssetStatus(result.rows[0].status)) {
+        released = await releaseDeviceSeatsOfAssets(client, {
+          orgId: ctx.orgId, assetIds: [id], actor: { userId: ctx.userId, ip: getClientIp(request.headers) },
+        })
+      }
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
+    }
+    if (!result.rows[0]) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
 
     const before = existing.rows[0]
     logAudit({
@@ -179,7 +200,11 @@ export async function PATCH(
       actorIp: getClientIp(request.headers),
     })
 
-    return NextResponse.json(result.rows[0])
+    return NextResponse.json({
+      ...result.rows[0],
+      released_device_licenses: released,
+      released_message: releasedDeviceSeatsMessage(released),
+    })
   } catch (error) {
     console.error('Error updating asset:', error)
     return NextResponse.json({ error: 'Failed to update asset' }, { status: 500 })
@@ -199,12 +224,31 @@ export async function DELETE(
     if (ctx instanceof NextResponse) return ctx
     const { id } = await params
 
-    const result = await pool.query(
-      `UPDATE assets SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $3, updated_at = NOW()
-        WHERE id = $1 AND organization_id = $2 AND is_deleted = false
-        RETURNING id, name`,
-      [id, ctx.orgId, ctx.userId],
-    )
+    // Deleting the asset gives back its device licenses in the same
+    // transaction (releaseDeviceSeatsOfAssets, migration 113).
+    const client = await pool.connect()
+    let result
+    let released: DeviceSeat[] = []
+    try {
+      await client.query('BEGIN')
+      result = await client.query(
+        `UPDATE assets SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $3, updated_at = NOW()
+          WHERE id = $1 AND organization_id = $2 AND is_deleted = false
+          RETURNING id, name`,
+        [id, ctx.orgId, ctx.userId],
+      )
+      if (result.rows[0]) {
+        released = await releaseDeviceSeatsOfAssets(client, {
+          orgId: ctx.orgId, assetIds: [id], actor: { userId: ctx.userId, ip: getClientIp(request.headers) },
+        })
+      }
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
+    }
     if (result.rows.length === 0) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
 
     logAudit({
@@ -213,7 +257,11 @@ export async function DELETE(
       actorIp: getClientIp(request.headers),
     })
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({
+      success: true,
+      released_device_licenses: released,
+      released_message: releasedDeviceSeatsMessage(released),
+    })
   } catch (error) {
     console.error('Error deleting asset:', error)
     return NextResponse.json({ error: 'Failed to delete asset' }, { status: 500 })

@@ -2,14 +2,20 @@
 
 /**
  * One license of a service (migration 111). Its holders are its seats: each a
- * license_holder link to a person, given and taken back in the People panel.
+ * license_holder link to a person, given and taken back in the People panel,
+ * or for a license held by devices (migration 113) a device_license link to
+ * an asset, in the Devices panel.
  */
 import Link from 'next/link'
 import { use, useCallback, useEffect, useState } from 'react'
 import { PeoplePanel } from '@/components/items/PeoplePanel'
 import { RelatedPanel } from '@/components/items/RelatedPanel'
+import { DeviceSeatsPanel } from '@/components/services/DeviceSeatsPanel'
 import { Badge } from '@/components/ui/Badge'
-import { costLabel, seatsFree, seatsFreeLabel, seatsLabel, type BillingPeriod } from '@/lib/services-display'
+import {
+  LICENSE_HOLDER_KIND_LABELS, SEAT_COUNT_NOT_ENTERED, costLabel, isFull, isOverLimit, seatsLabel,
+  type BillingPeriod, type LicenseHolderKind, type SeatLimit,
+} from '@/lib/services-display'
 
 interface License {
   id: string
@@ -19,7 +25,9 @@ interface License {
   cost: string | null
   currency_code: string | null
   billing_period: BillingPeriod | null
+  seat_limit: SeatLimit
   seat_count: number | null
+  assigned_to: LicenseHolderKind
   seats_used: number
   renews_on: string | null
   notes: string | null
@@ -53,7 +61,7 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
     )
   }
 
-  const full = seatsFree(license.seats_used, license.seat_count) === 0
+  const full = isFull(license)
 
   return (
     <div className="space-y-6">
@@ -62,7 +70,9 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
         <h1 className="text-2xl font-bold text-slate-100 mt-2">{license.service_name}: {license.name}</h1>
         <div className="flex flex-wrap gap-2 mt-2">
           {license.is_active ? <Badge tone="emerald">Active</Badge> : <Badge tone="slate">Inactive</Badge>}
-          {full && <Badge tone="amber">{license.seats_used > (license.seat_count ?? 0) ? 'More holders than seats' : 'All seats taken'}</Badge>}
+          {license.assigned_to === 'devices' && <Badge tone="blue">Held by devices</Badge>}
+          {full && <Badge tone="amber">{isOverLimit(license) ? 'More holders than seats' : 'All seats taken'}</Badge>}
+          {license.seat_limit === 'not_entered' && <Badge tone="amber">{SEAT_COUNT_NOT_ENTERED}</Badge>}
         </div>
       </div>
 
@@ -77,11 +87,9 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
           </div>
           <div>
             <dt className="text-slate-500">Seats</dt>
-            <dd className="text-slate-200">
-              {seatsLabel(license.seats_used, license.seat_count)}
-              <span className="text-slate-500"> ({seatsFreeLabel(license.seats_used, license.seat_count)})</span>
-            </dd>
+            <dd className="text-slate-200">{seatsLabel(license)}</dd>
           </div>
+          <div><dt className="text-slate-500">Held by</dt><dd className="text-slate-200">{LICENSE_HOLDER_KIND_LABELS[license.assigned_to]}</dd></div>
           <div><dt className="text-slate-500">Renews on</dt><dd className="text-slate-200">{license.renews_on || 'Not set'}</dd></div>
           {license.notes && (
             <div className="sm:col-span-3"><dt className="text-slate-500">Notes</dt><dd className="text-slate-200 whitespace-pre-line">{license.notes}</dd></div>
@@ -90,7 +98,11 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
         <p className="text-xs text-slate-500 mt-3">Change the cost, seats or renewal from the service page.</p>
       </section>
 
-      <PeoplePanel itemType="license" itemId={license.id} roles={['license_holder']} title="Seats" onChange={load} />
+      {license.assigned_to === 'devices' ? (
+        <DeviceSeatsPanel serviceId={license.service_id} licenseId={license.id} onChange={load} />
+      ) : (
+        <PeoplePanel itemType="license" itemId={license.id} roles={['license_holder']} title="Seats" onChange={load} />
+      )}
 
       <RelatedPanel itemType="license" itemId={license.id} />
     </div>

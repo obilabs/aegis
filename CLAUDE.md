@@ -147,7 +147,7 @@ Every user account has a contact (setup creates it; 110 backfilled), and
 Migration 111 is the **services model**: Vendor (`companies`) > `services`
 (cloud / internal, vendor, `request_handling`, login URL) > `applications`
 (`service_id` NOT NULL; what people request) and `service_licenses` (cost,
-billing period, `seat_count`, NULL = not counted, renewal). Item types
+billing period, `seat_count`, renewal; seat kinds since 113, below). Item types
 `service` and `license` replace `software` and `system`. The service owner is
 the one `service_owner` link (resolved by `serviceOwnerUserId()`); a seat is a
 `license_holder` link, so seats used is a count of links, never a stored
@@ -156,6 +156,16 @@ number. Read and write through `lib/services.ts` and
 `saas_services`, `user_service_access`, `service_owners` and the billing-style
 `services` tables are gone; tables that held rows were kept as
 `*_legacy_backup` with no foreign keys. Do not bring any of them back.
+
+Migration 113: `service_licenses.seat_limit` is `fixed` (seat_count set),
+`unlimited` or `not_entered` (CHECK keeps the two in step; never treat
+not_entered as full), and `assigned_to` is `people` (license_holder contacts)
+or `devices` (`device_license` links from assets, a fixed link role refused on
+any other pair and on a license of the other kind by `item_link_check`).
+Seats used is `SEATS_USED` and every seat display is `seatsLabel()`
+(`lib/services-display.ts`). Retiring (`RETIRED_ASSET_STATUSES`) or deleting an
+asset must call `releaseDeviceSeatsOfAssets()` in the same transaction;
+`lib/device-seat-release-guard.test.ts` enforces it.
 
 **Which people roles are tracked** (Settings > People roles) is stored once, in
 `organizations.settings.people_roles_tracked`; a missing key means all.

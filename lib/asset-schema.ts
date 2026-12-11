@@ -7,6 +7,17 @@ import { z } from 'zod'
 export const ASSET_STATUSES = ['active', 'deployed', 'storage', 'retired', 'disposed'] as const
 
 /**
+ * The statuses that mean an asset is out of use (migration 113): setting one
+ * gives back the asset's device licenses (releaseDeviceSeatsOfAssets in
+ * lib/services.ts).
+ */
+export const RETIRED_ASSET_STATUSES: readonly (typeof ASSET_STATUSES)[number][] = ['retired', 'disposed']
+
+export function isRetiredAssetStatus(status: unknown): boolean {
+  return typeof status === 'string' && (RETIRED_ASSET_STATUSES as readonly string[]).includes(status)
+}
+
+/**
  * Whether the organization owns the asset or only uses it (migration 109).
  * Same list as the CHECK assets_ownership_check.
  */

@@ -6,9 +6,10 @@ import { NextRequest, NextResponse } from 'next/server'
 
 /**
  * POST /api/portal/settings/services/[id]/licenses (admins): add a license.
- * { name, cost?, currency_code?, billing_period?, seat_count?, renews_on?, notes? }
- * A cost left empty stays empty ("No cost entered"), never zero; a seat count
- * left empty means seats are not counted.
+ * { name, cost?, currency_code?, billing_period?, seat_limit?, seat_count?, assigned_to?, renews_on?, notes? }
+ * A cost left empty stays empty ("No cost entered"), never zero. Seats: a
+ * number (fixed), seat_limit 'unlimited', or neither (not entered); see
+ * parseLicense. assigned_to is people (default) or devices.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdmin(request)
@@ -23,11 +24,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const f = parsed.value
     const res = await pool.query(
       `INSERT INTO service_licenses (organization_id, service_id, name, cost, currency_code, billing_period,
-                                     seat_count, renews_on, notes, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, true))
+                                     seat_limit, seat_count, assigned_to, renews_on, notes, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, 'people'), $10, $11, COALESCE($12, true))
        RETURNING id, name`,
       [admin.orgId, id, f.name, f.cost ?? null, f.currency_code ?? null, f.billing_period ?? null,
-       f.seat_count ?? null, f.renews_on ?? null, f.notes ?? null, f.is_active ?? null],
+       f.seat_limit ?? 'not_entered', f.seat_count ?? null, f.assigned_to ?? null,
+       f.renews_on ?? null, f.notes ?? null, f.is_active ?? null],
     )
     logAudit({
       orgId: admin.orgId, userId: admin.userId, action: 'license_created', actionCategory: 'create',

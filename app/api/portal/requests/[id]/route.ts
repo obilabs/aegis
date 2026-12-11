@@ -75,6 +75,7 @@ export async function GET(
       : []
     const canGiveSeat = !!serviceId && isIt(ctx.perms) && !row.license_id
       && (row.status === 'approved' || row.status === 'fulfilled')
+    const seats = canGiveSeat ? await seatOptions(orgId, serviceId!) : { options: [], deviceLicenses: 0 }
     const parse = (v: unknown) => {
       if (typeof v !== 'string') return v
       try { return JSON.parse(v) } catch { return null }
@@ -85,7 +86,8 @@ export async function GET(
       held_seats: held,
       already_holds_message: alreadyHoldsMessage(row.requester_name, held),
       can_give_seat: canGiveSeat,
-      seat_options: canGiveSeat ? await seatOptions(orgId, serviceId!) : [],
+      seat_options: seats.options,
+      seat_device_licenses: seats.deviceLicenses,
       approver_kind: approver.kind,
       approver_name: approver.kind === 'owner' ? approver.name : null,
       application_id: routing!.applicationId,

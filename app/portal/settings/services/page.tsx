@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/Button'
 import { ServiceForm, emptyServiceForm, type ServiceFormValue } from '@/components/services/ServiceForm'
 import { Modal } from '@/components/ui/Modal'
 import { REQUEST_HANDLING_LABELS, type RequestHandling } from '@/lib/request-routing'
-import { SERVICE_KIND_LABELS, seatsFreeLabel, type ServiceKind } from '@/lib/services-display'
+import { SEAT_COUNT_NOT_ENTERED, SERVICE_KIND_LABELS, seatsLabel, type SeatLimit, type ServiceKind } from '@/lib/services-display'
 
 interface ServiceRow {
   id: string
@@ -25,7 +25,7 @@ interface ServiceRow {
   owner_name: string | null
   owner_is_former: boolean | null
   applications: { id: string; name: string; is_active: boolean }[]
-  licenses: { id: string; name: string; is_active: boolean; seat_count: number | null; seats_used: number }[]
+  licenses: { id: string; name: string; is_active: boolean; seat_limit: SeatLimit; seat_count: number | null; assigned_to: string; seats_used: number }[]
 }
 
 export default function ServicesSettingsPage() {
@@ -138,7 +138,13 @@ export default function ServicesSettingsPage() {
                       <span className="text-slate-500">None</span>
                     ) : (
                       <ul className="space-y-0.5">
-                        {lics.map(l => <li key={l.id}>{l.name} <span className="text-slate-500">({seatsFreeLabel(l.seats_used, l.seat_count)})</span></li>)}
+                        {lics.map(l => (
+                          <li key={l.id}>
+                            {l.name}{l.assigned_to === 'devices' && <span className="text-slate-500"> (devices)</span>}{' '}
+                            <span className="text-slate-500">({seatsLabel(l)})</span>
+                            {l.seat_limit === 'not_entered' && <span className="ml-2"><Badge tone="amber">{SEAT_COUNT_NOT_ENTERED}</Badge></span>}
+                          </li>
+                        ))}
                       </ul>
                     )}
                   </td>

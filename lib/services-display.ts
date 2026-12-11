@@ -15,24 +15,61 @@ export const BILLING_PERIOD_LABELS: Record<BillingPeriod, string> = {
   once: 'one-off',
 }
 
-/** "used / total" when seats are counted, "used" when not. */
-export function seatsLabel(used: number, total: number | null): string {
-  return total === null ? `${used} used` : `${used} / ${total} used`
+/**
+ * How a license's seats are counted (migration 113): a fixed number, no
+ * limit, or a number nobody has entered yet. seat_count is set exactly when
+ * the limit is fixed.
+ */
+export const SEAT_LIMITS = ['fixed', 'unlimited', 'not_entered'] as const
+export type SeatLimit = (typeof SEAT_LIMITS)[number]
+
+/** Who holds a license's seats (migration 113): people (license_holder) or devices (device_license). */
+export const LICENSE_HOLDER_KINDS = ['people', 'devices'] as const
+export type LicenseHolderKind = (typeof LICENSE_HOLDER_KINDS)[number]
+export const LICENSE_HOLDER_KIND_LABELS: Record<LicenseHolderKind, string> = {
+  people: 'People',
+  devices: 'Devices',
+}
+
+/** What the seat functions need to know about a license. */
+export interface SeatCount {
+  seat_limit: SeatLimit
+  seat_count: number | null
+  /** Holders of the license's kind: SEATS_USED in lib/services.ts. */
+  seats_used: number
 }
 
 /**
- * Seats free: the seat count minus the holders (never below 0), or null when
- * seats are not counted. The one place this is worked out; seats used is
- * always a count of license_holder links (SEATS_USED in lib/services.ts).
+ * Seats free: the seat count minus the holders (never below 0) when the
+ * limit is fixed; null when it is unlimited or not entered, which are never
+ * full. The one place this is worked out.
  */
-export function seatsFree(used: number, total: number | null): number | null {
-  return total === null ? null : Math.max(0, total - used)
+export function seatsFree(l: SeatCount): number | null {
+  return l.seat_limit === 'fixed' && l.seat_count !== null ? Math.max(0, l.seat_count - l.seats_used) : null
 }
 
-/** "N of M seats free", or "seats not counted". */
-export function seatsFreeLabel(used: number, total: number | null): string {
-  const free = seatsFree(used, total)
-  return free === null ? 'seats not counted' : `${free} of ${total} seats free`
+/** True when a fixed license has no seat free (giving one asks first). */
+export function isFull(l: SeatCount): boolean {
+  return seatsFree(l) === 0
+}
+
+/** True when a fixed license has more holders than seats. */
+export function isOverLimit(l: SeatCount): boolean {
+  return l.seat_limit === 'fixed' && l.seat_count !== null && l.seats_used > l.seat_count
+}
+
+/** The marker shown where a license's seat count is missing, so someone fills it in. */
+export const SEAT_COUNT_NOT_ENTERED = 'Seat count not entered'
+
+/**
+ * Seats as shown everywhere (service page, license page, request seat
+ * picker, services list): "N of M free", "N used" (unlimited) or
+ * "N used, seat count not entered".
+ */
+export function seatsLabel(l: SeatCount): string {
+  if (l.seat_limit === 'fixed' && l.seat_count !== null) return `${seatsFree(l)} of ${l.seat_count} free`
+  if (l.seat_limit === 'unlimited') return `${l.seats_used} used`
+  return `${l.seats_used} used, seat count not entered`
 }
 
 /** A seat a person holds: a license_holder link, with its license and service. */
@@ -45,6 +82,29 @@ export interface HeldSeat {
 
 /** The reason written to the audit log when seats are given back at offboarding. */
 export const RELEASED_AT_OFFBOARDING = 'released at offboarding'
+
+/** The reason written to the audit log when an asset's device seats are given back. */
+export const RELEASED_WHEN_ASSET_RETIRED = 'released when asset retired'
+
+/** A device seat an asset held: a device_license link, with its license and service. */
+export interface DeviceSeat {
+  asset_id: string
+  asset_name: string
+  license_id: string
+  license_name: string
+  service_id: string
+  service_name: string
+}
+
+/** "Released N device licenses: <License> (<Service>), ..." or null when none were held. */
+export function releasedDeviceSeatsMessage(released: DeviceSeat[]): string | null {
+  if (released.length === 0) return null
+  const n = released.length
+  return `Released ${n} device license${n === 1 ? '' : 's'}: ${released.map(s => `${s.license_name} (${s.service_name})`).join(', ')}`
+}
+
+/** Said in the request seat picker when a service's licenses are all held by devices. */
+export const DEVICE_LICENSES_NOT_REQUESTED = 'Device licenses are given from the license page'
 
 function listWords(items: string[]): string {
   if (items.length <= 1) return items.join('')

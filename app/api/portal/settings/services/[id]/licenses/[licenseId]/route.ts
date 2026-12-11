@@ -2,14 +2,15 @@ import { allows, requireStaff } from '@/lib/access'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { requireAdmin } from '@/lib/require-admin'
-import { getLicense, isUuid, parseLicense, refusalMessage, setClause } from '@/lib/services'
+import { HOLDERS_KIND_LOCKED, getLicense, isUuid, licenseHasHolders, parseLicense, refusalMessage, setClause } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
  * One license of a service.
  *
  *   GET     staff    the license and seats used (holders: the license's People)
- *   PATCH   admins   change any field
+ *   PATCH   admins   change any field; who holds it (assigned_to) only while
+ *                    nobody holds a seat
  *   DELETE  admins   deactivate; the people holding a seat keep their links
  */
 
@@ -40,6 +41,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const before = await pool.query(
       'SELECT * FROM service_licenses WHERE id = $1 AND service_id = $2 AND organization_id = $3', [licenseId, id, admin.orgId])
     if (!before.rows[0]) return notFound()
+    if (parsed.value.assigned_to !== undefined && parsed.value.assigned_to !== before.rows[0].assigned_to
+        && await licenseHasHolders(admin.orgId, licenseId)) {
+      return NextResponse.json({ error: HOLDERS_KIND_LOCKED }, { status: 409 })
+    }
     const set = setClause(parsed.value, 4)
     await pool.query(
       `UPDATE service_licenses SET ${set.sql} WHERE id = $1 AND service_id = $2 AND organization_id = $3`,

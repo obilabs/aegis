@@ -190,6 +190,13 @@ jobs:
         # offboarding") in the link audit, and 112 running twice.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/request-seats.integration.test.sql
 
+      - name: License seat kinds and device licenses
+        # Migration 113: fixed / unlimited / not entered seat counts (backfill
+        # never guesses unlimited), licenses held by people or devices, a
+        # holder of the wrong kind refused, held-by locked while there are
+        # holders, and 113 running twice.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/license-seat-kinds.integration.test.sql
+
       - name: Migration 111 moves real data
         # A second database built up to 110 only, loaded with data in the old
         # shape (applications with costs and owners, software, the old services

@@ -83,10 +83,24 @@ export function peopleRolesFor(itemType: ItemType): PeopleRole[] {
 }
 
 /**
+ * A device seat (migration 113): a fixed link role between an asset and a
+ * license whose seats are held by devices. Not a people role; the database
+ * refuses it on any other pair (item_link_check) and on a license held by
+ * people.
+ */
+export const DEVICE_LICENSE_ROLE = 'device_license' as const
+
+/**
  * Throws when `role` is a people role and the two ends are not a contact and
  * one of the types it fits. Any other role passes (free text).
  */
 export function assertRoleFits(role: string | null, x: ItemType, y: ItemType): void {
+  if (role === DEVICE_LICENSE_ROLE) {
+    if (!((x === 'asset' && y === 'license') || (y === 'asset' && x === 'license'))) {
+      throw new Error(`The ${DEVICE_LICENSE_ROLE} role joins an asset to a license, not a ${x} to a ${y}`)
+    }
+    return
+  }
   if (!isPeopleRole(role)) return
   const allowed = PEOPLE_ROLE_ITEM_TYPES[role]
   const fits = (x === 'contact' && allowed.includes(y)) || (y === 'contact' && allowed.includes(x))
@@ -105,9 +119,23 @@ export const PEOPLE_SECTION_TYPES: readonly ItemType[] = [
   'asset', 'application', 'catalog_item', 'location', 'company', 'service', 'license',
 ]
 
-/** True when a link with this role is shown in the People section of `itemType` rather than in Related. */
+/**
+ * True when a link with this role is shown in the People section of
+ * `itemType` (or, for a license, its device seats) rather than in Related.
+ */
 export function isShownInPeople(itemType: ItemType, role: string | null): boolean {
+  if (itemType === 'license' && role === DEVICE_LICENSE_ROLE) return true
   return isPeopleRole(role) && PEOPLE_SECTION_TYPES.includes(itemType)
+}
+
+/**
+ * The roles an item of this type shows in its own section (People, or a
+ * license's device seats) and so leaves out of Related and its counts.
+ */
+export function rolesShownOutsideRelated(itemType: ItemType): string[] {
+  const roles: string[] = PEOPLE_SECTION_TYPES.includes(itemType) ? [...PEOPLE_ROLES] : []
+  if (itemType === 'license') roles.push(DEVICE_LICENSE_ROLE)
+  return roles
 }
 
 /** Display labels for item types, singular and plural. */
@@ -143,7 +171,8 @@ export type RelatedAddableType = (typeof RELATED_ADDABLE_TYPES)[number]
 export const LINK_ROLES = ['admin_login', 'service_account', 'runs_on'] as const
 export type LinkRole = (typeof LINK_ROLES)[number]
 
-const LINK_ROLE_LABELS: Record<LinkRole, string> = {
+const LINK_ROLE_LABELS: Record<LinkRole | typeof DEVICE_LICENSE_ROLE, string> = {
+  device_license: 'Device license',
   admin_login: 'Admin login',
   service_account: 'Service account',
   runs_on: 'Runs on',
@@ -171,7 +200,9 @@ export function linkRolesFor(x: ItemType, y: ItemType, tracked: readonly PeopleR
 export function linkRoleLabel(role: string | null): string | null {
   if (!role) return null
   if (isPeopleRole(role)) return PEOPLE_ROLE_LABELS[role]
-  if ((LINK_ROLES as readonly string[]).includes(role)) return LINK_ROLE_LABELS[role as LinkRole]
+  if (role === DEVICE_LICENSE_ROLE || (LINK_ROLES as readonly string[]).includes(role)) {
+    return LINK_ROLE_LABELS[role as LinkRole | typeof DEVICE_LICENSE_ROLE]
+  }
   const text = role.replace(/_/g, ' ')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }

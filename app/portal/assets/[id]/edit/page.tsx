@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { AssetForm, EMPTY_ASSET_FORM, type AssetFormValues } from '@/components/assets/AssetForm'
+import { setAssetNotice } from '@/lib/asset-notice'
 
 const asText = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 
@@ -45,6 +46,8 @@ export default function EditAssetPage() {
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) return data.error || 'Failed to save asset'
+    // Retiring gives back the asset's device licenses; the asset page says which.
+    if (data.released_message) setAssetNotice(id, data.released_message)
     router.push(`/portal/assets/${id}`)
   }
 
