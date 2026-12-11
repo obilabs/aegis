@@ -24,6 +24,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
       'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
       'aegis-request-approvals', 'aegis-services-licenses', 'aegis-people-roles-settings',
+      'two-factor-and-passkeys',
     ],
   },
   {
@@ -107,7 +108,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // Bumped to 29 (2026-12-11): `aegis-services-licenses` describes fixed,
 // unlimited and not-entered seat counts, licenses held by devices, and device
 // seats released when an asset is retired (migration 113).
-export const CONTENT_VERSION = 29
+// Bumped to 30 (2026-12-11) for `two-factor-and-passkeys`, added with
+// migration 114 (two-factor sign-in and passkeys from My Account).
+export const CONTENT_VERSION = 30
 
 interface SystemArticle {
   slug: string
@@ -2128,6 +2131,44 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 
 <p>Every create, move, change and delete is recorded in the audit log with who made it, including each article and sub-category that moved.</p>`,
     contentPlain: `Managing Knowledge Base Categories. Categories group articles in the knowledge base; manage them in Settings > Knowledge Base with the Settings permission. Categories nest up to three levels; tags label articles across categories. Readers see the top-level categories on the knowledge base home; a category page shows its sub-categories, then its own articles, with the path above. Counts are of the articles that reader can open, added up through every level below, and a category with nothing that reader can open is hidden from them; the public knowledge base does the same with public articles. A category does not decide who can read an article: each article has its own visibility. New category creates one at the top level; Sub-category creates one inside a row. Edit renames or moves it with Place under; its sub-categories move with it. Names are unique among siblings. The address never changes on rename or move. The arrows reorder among siblings. New article here opens the editor filed in that category; the editor shows where the article is saved and who can read it; drafts may have no category, publishing needs one. Deleting asks what happens to sub-categories (move up a level or under another category, never deleted) and articles (move or delete, typing the name to confirm). Built-in categories cannot be deleted. Every change is in the audit log.`,
+  },
+  {
+    slug: 'two-factor-and-passkeys',
+    title: 'Two-factor sign-in and passkeys',
+    // 'authenticated': everyone with an account sets these up for themselves.
+    visibility: 'authenticated',
+    summary:
+      'How to turn on an authenticator app or add a passkey from My Account, what backup codes are for, and what to do if you lose your phone.',
+    content: `<h2>Two-factor sign-in and passkeys</h2>
+<p>A password on its own can be guessed, reused or phished. Aegis offers two ways to make your account harder to get into. Both live in <strong>My Account</strong> (the menu under your name), under <strong>Two-factor authentication</strong>, and each person sets them up for themselves.</p>
+
+<h3>Authenticator app</h3>
+<p>With this on, signing in asks for your password and then a six-digit code from an app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and others).</p>
+<ol>
+<li>Select <strong>Turn on</strong> and enter your password.</li>
+<li>Scan the code with your app, or type the key shown under it.</li>
+<li>Enter the six-digit code the app shows, then <strong>Turn on</strong>.</li>
+<li>Save the ten <strong>backup codes</strong>. Each one signs you in once if your phone is lost. They are not shown again.</li>
+</ol>
+<p>To turn it off, select <strong>Turn off</strong> and enter your password.</p>
+
+<h3>Passkeys</h3>
+<p>A passkey signs you in with your fingerprint, face, device PIN or a security key, without typing a password. Nothing secret leaves your device, and a passkey only works on this Aegis site, so a look-alike site cannot use it.</p>
+<ol>
+<li>Select <strong>Add a passkey</strong>, give it a name you will recognize (for example "Work laptop") and follow your device's prompt.</li>
+<li>Next time, choose <strong>Sign in with a passkey</strong> on the sign-in page.</li>
+</ol>
+<p>Add one passkey for each device you use. Remove a passkey from the list when a device is lost or replaced; once removed it no longer signs anyone in.</p>
+
+<h3>What asks for the code</h3>
+<p>The six-digit code is asked for after your password. A passkey, and Google sign-in where it is set up, sign you in without it: the passkey is already a second factor on its own device, and Google applies its own sign-in checks. A sign-in code sent by email is refused while two-factor is on.</p>
+
+<h3>If you lose your phone</h3>
+<p>On the code page, choose <strong>Use a backup code</strong>. Sign in with a backup code or a passkey, then turn the authenticator app off and on again with your new phone. If you have neither, ask an administrator.</p>
+
+<h3>For administrators</h3>
+<p>Passkeys are tied to the address people sign in at, which Aegis takes from <code>BETTER_AUTH_URL</code>. If that address changes, existing passkeys stop working and people add new ones. Turning two-factor on or off, every code tried (right or wrong), each backup code used, adding or removing a passkey, and changing a password are recorded in the activity log. Changing your password signs you out everywhere else.</p>`,
+    contentPlain: `Two-factor sign-in and passkeys. Both live in My Account under Two-factor authentication, and each person sets them up for themselves. Authenticator app: after your password, sign-in asks for a six-digit code from an app on your phone. Turn on, enter your password, scan the code, enter the six-digit code, then save the ten backup codes; each signs you in once if your phone is lost. Turn off asks for your password. Passkeys: sign in with your fingerprint, face, device PIN or a security key without a password. Add a passkey, name it, follow the device prompt, then choose Sign in with a passkey. Add one per device; remove a lost device's passkey. The code is asked for after a password only: a passkey, and Google sign-in where set up, sign in without it; a sign-in code by email is refused while two-factor is on. If you lose your phone, choose Use a backup code on the code page, sign in with a backup code or a passkey, or ask an administrator. Administrators: passkeys are tied to the sign-in address (BETTER_AUTH_URL); turning it on or off, codes tried, backup codes used, passkeys added or removed and password changes are recorded in the activity log; changing your password signs you out everywhere else.`,
   },
 ]
 
