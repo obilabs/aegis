@@ -20,18 +20,18 @@ const helpdesk: UserPermissions = { capabilities: ['triage'], ticketAccess: 'all
 const admin: UserPermissions = { capabilities: [], ticketAccess: 'all', adminAccess: true }
 
 function routing(handling: Routing['handling'], owner: string | null = OWNER): Routing {
-  return { handling, applicationName: 'Slack', ownerUserId: owner, ownerName: owner ? 'Olive Owner' : null, ownerSource: owner ? 'application' : null }
+  return { handling, applicationName: 'Slack', serviceName: 'Slack', ownerUserId: owner, ownerName: owner ? 'Olive Owner' : null, ownerSource: owner ? 'service' : null }
 }
 
 describe('request handling', () => {
-  it('matches the CHECK in migration 110', () => {
-    const sql = readFileSync(join(__dirname, '..', 'database', 'migrations', '110_owner_approves_requests.sql'), 'utf8')
+  it('matches the CHECK on services in migration 111', () => {
+    const sql = readFileSync(join(__dirname, '..', 'database', 'migrations', '111_services_model.sql'), 'utf8')
     const check = sql.match(/CHECK \(request_handling IN \(([^)]*)\)\)/)
     expect(check).not.toBeNull()
     expect([...check![1].matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort()).toEqual([...REQUEST_HANDLING].sort())
   })
 
-  it('defaults to owner_approves when the row has no application', () => {
+  it('defaults to owner_approves when the row has no application or service', () => {
     expect(routingFromRow({ rr_handling: null }).handling).toBe('owner_approves')
   })
 })

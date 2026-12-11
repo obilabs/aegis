@@ -4,7 +4,11 @@
  * this and is the only place links are read or written.
  */
 
-/** Every item type a link may join. Same list as the CHECK in migration 110 (107 plus application and catalog_item). */
+/**
+ * Every item type a link may join. Same list as the CHECK in migration 111
+ * (107 plus application, catalog_item, service and license; software and
+ * system are gone).
+ */
 export const ITEM_TYPES = [
   'application',
   'asset',
@@ -16,10 +20,10 @@ export const ITEM_TYPES = [
   'domain',
   'website',
   'certificate',
-  'software',
   'network',
   'location',
-  'system',
+  'service',
+  'license',
   'ticket',
   'recurring_ticket',
   'project',
@@ -33,24 +37,25 @@ export function isItemType(value: unknown): value is ItemType {
 }
 
 /**
- * People roles (migrations 109 and 110): the part a contact plays for an item. A fixed
+ * People roles (migrations 109-111): the part a contact plays for an item. A fixed
  * list, unlike other roles, which stay free text ('primary', a certificate's
  * usage type, ...). Each fits only a contact and the item types listed; the
  * database refuses any other pair too (item_link_people_role_types).
  */
 export const PEOPLE_ROLES = [
-  'owner', 'sme', 'site_contact', 'application_owner', 'catalog_item_owner', 'vendor_contact',
+  'owner', 'sme', 'site_contact', 'service_owner', 'license_holder', 'catalog_item_owner', 'vendor_contact',
 ] as const
 export type PeopleRole = (typeof PEOPLE_ROLES)[number]
 
-const OWNED_TYPES = ['application', 'asset', 'kb_article', 'software', 'system'] as const
+const OWNED_TYPES = ['application', 'asset', 'kb_article', 'service'] as const
 
 /** The item types each people role joins to a contact. */
 export const PEOPLE_ROLE_ITEM_TYPES: Record<PeopleRole, readonly ItemType[]> = {
   owner: OWNED_TYPES,
   sme: OWNED_TYPES,
   site_contact: ['location'],
-  application_owner: ['application'],
+  service_owner: ['service'],
+  license_holder: ['license'],
   catalog_item_owner: ['catalog_item'],
   vendor_contact: ['company'],
 }
@@ -59,13 +64,14 @@ export const PEOPLE_ROLE_LABELS: Record<PeopleRole, string> = {
   owner: 'Owner',
   sme: 'Subject matter expert',
   site_contact: 'Site contact',
-  application_owner: 'Application owner',
+  service_owner: 'Service owner',
+  license_holder: 'License holder',
   catalog_item_owner: 'Catalog item owner',
   vendor_contact: 'Vendor contact',
 }
 
-/** Roles held by one person at a time for an item (a unique index for each, migrations 109 and 110). */
-export const SINGLE_HOLDER_ROLES: readonly PeopleRole[] = ['application_owner', 'catalog_item_owner']
+/** Roles held by one person at a time for an item (a unique index for each, migrations 110 and 111). */
+export const SINGLE_HOLDER_ROLES: readonly PeopleRole[] = ['service_owner', 'catalog_item_owner']
 
 export function isPeopleRole(value: unknown): value is PeopleRole {
   return typeof value === 'string' && (PEOPLE_ROLES as readonly string[]).includes(value)
@@ -95,7 +101,9 @@ export function assertRoleFits(role: string | null, x: ItemType, y: ItemType): v
  * listed twice. On every other item, the contact's own page included, people
  * roles show in Related with their role.
  */
-export const PEOPLE_SECTION_TYPES: readonly ItemType[] = ['asset', 'application', 'catalog_item', 'location', 'company']
+export const PEOPLE_SECTION_TYPES: readonly ItemType[] = [
+  'asset', 'application', 'catalog_item', 'location', 'company', 'service', 'license',
+]
 
 /** True when a link with this role is shown in the People section of `itemType` rather than in Related. */
 export function isShownInPeople(itemType: ItemType, role: string | null): boolean {
@@ -114,10 +122,10 @@ export const ITEM_TYPE_LABELS: Record<ItemType, { one: string; many: string }> =
   domain: { one: 'Domain', many: 'Domains' },
   website: { one: 'Website', many: 'Websites' },
   certificate: { one: 'Certificate', many: 'Certificates' },
-  software: { one: 'Software', many: 'Software' },
   network: { one: 'Network', many: 'Networks' },
   location: { one: 'Location', many: 'Locations' },
-  system: { one: 'System', many: 'Systems' },
+  service: { one: 'Service', many: 'Services' },
+  license: { one: 'License', many: 'Licenses' },
   ticket: { one: 'Ticket', many: 'Tickets' },
   recurring_ticket: { one: 'Recurring ticket', many: 'Recurring tickets' },
   project: { one: 'Project', many: 'Projects' },
@@ -126,7 +134,7 @@ export const ITEM_TYPE_LABELS: Record<ItemType, { one: string; many: string }> =
 
 /**
  * Types a link can be added to from the Related panel: those with a table, a
- * page to open and a search. 'system' and 'website' have no table yet.
+ * page to open and a search. 'website' has no table yet.
  */
 export const RELATED_ADDABLE_TYPES = ['asset', 'credential', 'contact', 'kb_article', 'document', 'domain'] as const
 export type RelatedAddableType = (typeof RELATED_ADDABLE_TYPES)[number]
@@ -153,7 +161,7 @@ export function linkRolesFor(x: ItemType, y: ItemType): string[] {
     for (const r of peopleRolesFor(other)) if (!SINGLE_HOLDER_ROLES.includes(r)) roles.push(r)
   }
   if (x === 'credential' || y === 'credential') roles.push('admin_login', 'service_account')
-  const runs: ItemType[] = ['asset', 'application', 'software']
+  const runs: ItemType[] = ['application', 'service']
   if ((x === 'asset' && runs.includes(y)) || (y === 'asset' && runs.includes(x))) roles.push('runs_on')
   return roles
 }

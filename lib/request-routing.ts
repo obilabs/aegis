@@ -1,11 +1,11 @@
 /**
- * Who approves a service request, and who fulfils it (migration 110).
+ * Who approves a service request, and who fulfils it (migrations 110, 111).
  *
  * The default: the owner decides who gets access, IT does the work. The owner
  * is the catalog item's own owner (a catalog_item_owner link) or else the
- * application's owner (an application_owner link), resolved to that contact's
- * active user account. The application chooses how requests are handled
- * (applications.request_handling):
+ * owner of the service the application belongs to (a service_owner link),
+ * resolved to that contact's active user account. The service chooses how
+ * requests are handled (services.request_handling):
  *
  *   owner_approves  the owner approves; the fulfilment ticket goes to the IT
  *                   queue (unassigned)                              (default)
@@ -40,13 +40,16 @@ export function isRequestHandling(value: unknown): value is RequestHandling {
 }
 
 /**
- * Joins for a query over `catalog_items ci`: the item's application and its
- * owner. A departed owner (deleted contact, inactive or disabled account) is
- * skipped, so the request falls back to the application owner, then to IT.
+ * Joins for a query over `catalog_items ci`: the item's application, its
+ * service and the owner. A departed owner (deleted contact, inactive or
+ * disabled account) is skipped, so the request falls back to the service
+ * owner, then to IT.
  */
 export const ROUTING_JOIN = `
   LEFT JOIN applications rr_app
          ON rr_app.id = ci.application_id AND rr_app.organization_id = ci.organization_id
+  LEFT JOIN services rr_svc
+         ON rr_svc.id = rr_app.service_id AND rr_svc.organization_id = ci.organization_id
   LEFT JOIN LATERAL (
     SELECT u.id AS user_id, o.source,
            COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS name
@@ -56,10 +59,10 @@ export const ROUTING_JOIN = `
          WHERE il.organization_id = ci.organization_id AND il.a_type = 'catalog_item'
            AND il.a_id = ci.id AND il.b_type = 'contact' AND il.role = 'catalog_item_owner'
         UNION ALL
-        SELECT 2, 'application', il.b_id
+        SELECT 2, 'service', il.a_id
           FROM item_links il
-         WHERE il.organization_id = ci.organization_id AND il.a_type = 'application'
-           AND il.a_id = ci.application_id AND il.b_type = 'contact' AND il.role = 'application_owner'
+         WHERE il.organization_id = ci.organization_id AND il.b_type = 'service'
+           AND il.b_id = rr_svc.id AND il.a_type = 'contact' AND il.role = 'service_owner'
       ) o
       JOIN contacts c ON c.id = o.contact_id AND COALESCE(c.is_deleted, false) = false
       JOIN users u ON u.contact_id = c.id AND u.organization_id = ci.organization_id
@@ -70,8 +73,9 @@ export const ROUTING_JOIN = `
 
 /** Columns ROUTING_JOIN adds; read them with routingFromRow(). */
 export const ROUTING_COLUMNS = `
-  COALESCE(rr_app.request_handling, 'owner_approves') AS rr_handling,
+  COALESCE(rr_svc.request_handling, 'owner_approves') AS rr_handling,
   rr_app.name AS rr_application_name,
+  rr_svc.name AS rr_service_name,
   rr_owner.user_id AS rr_owner_user_id,
   rr_owner.name AS rr_owner_name,
   rr_owner.source AS rr_owner_source`
@@ -79,23 +83,26 @@ export const ROUTING_COLUMNS = `
 export interface Routing {
   handling: RequestHandling
   applicationName: string | null
+  /** The service the application belongs to; its owner and request handling apply. */
+  serviceName: string | null
   ownerUserId: string | null
   ownerName: string | null
-  /** Where the owner came from: the catalog item's own owner or the application's. */
-  ownerSource: 'catalog_item' | 'application' | null
+  /** Where the owner came from: the catalog item's own owner or the service's. */
+  ownerSource: 'catalog_item' | 'service' | null
 }
 
 export function routingFromRow(row: Record<string, unknown>): Routing {
   return {
     handling: isRequestHandling(row.rr_handling) ? row.rr_handling : 'owner_approves',
     applicationName: (row.rr_application_name as string | null) ?? null,
+    serviceName: (row.rr_service_name as string | null) ?? null,
     ownerUserId: (row.rr_owner_user_id as string | null) ?? null,
     ownerName: (row.rr_owner_name as string | null) ?? null,
     ownerSource: (row.rr_owner_source as Routing['ownerSource']) ?? null,
   }
 }
 
-/** Who decides: the owner, or IT when the application says so or there is no owner. */
+/** Who decides: the owner, or IT when the service says so or there is no owner. */
 export function approverOf(r: Routing): { kind: 'owner'; userId: string; name: string | null } | { kind: 'it' } {
   if (r.handling === 'it_only' || !r.ownerUserId) return { kind: 'it' }
   return { kind: 'owner', userId: r.ownerUserId, name: r.ownerName }

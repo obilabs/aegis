@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     // fix is to let `users.id` auto-generate and keep the email link.
     //
     // The user gets a contact record too, as every account created in
-    // Settings > Users does: a person holds roles (application owner,
+    // Settings > Users does: a person holds roles (service owner,
     // catalog item owner) as a contact, so without one the first
     // administrator could not own anything (migration 110 backfilled
     // existing installs). This grants nothing; the role is set below.

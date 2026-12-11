@@ -19,11 +19,15 @@ export async function GET(request: NextRequest) {
 
     const orgId = await getOrgId()
 
+    // Applications belong to services (migration 111); cost lives on the
+    // service's licenses and is not part of this list.
     const result = await pool.query(`
-      SELECT id, name, description, icon_url, access_levels, requires_approval, cost_per_license
-      FROM applications
-      WHERE organization_id = $1 AND is_active = true
-      ORDER BY name ASC
+      SELECT a.id, a.name, a.description, a.icon_url, a.access_levels, a.requires_approval,
+             a.service_id, s.name AS service_name
+      FROM applications a
+      JOIN services s ON s.id = a.service_id
+      WHERE a.organization_id = $1 AND a.is_active = true AND s.is_active = true
+      ORDER BY a.name ASC
     `, [orgId])
 
     return NextResponse.json({ applications: result.rows })

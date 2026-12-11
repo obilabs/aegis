@@ -64,17 +64,13 @@ INSERT INTO cp_classification (table_name, column_name, disposition) VALUES
   ('email_preferences',      'contact_id',        'delete'),
   ('kb_contributors',        'contact_id',        'delete'),
   ('kb_permissions',         'contact_id',        'delete'),
-  ('service_owners',         'contact_id',        'delete'),
-  ('software_contacts',      'contact_id',        'delete'),
   ('team_members',           'contact_id',        'delete'),
-  ('user_service_access',    'contact_id',        'delete'),
   ('workspace_members',      'contact_id',        'delete'),
   ('tickets',                'contact_id',        'detach'),
   ('assets',                 'contact_id',        'detach'),
   ('projects',               'contact_id',        'detach'),
   ('ai_chat_sessions',       'contact_id',        'detach'),
   ('onboarding_requests',    'contact_id',        'detach'),
-  ('bulk_access_operations', 'target_contact_id', 'detach'),
   ('departments',            'head_contact_id',   'detach'),
   ('contacts',               'reports_to_id',     'detach'),
   ('users',                  'contact_id',        'detach'),
@@ -552,7 +548,7 @@ CREATE FUNCTION cp_make_linked_contact(p_org uuid, p_label text)
 RETURNS uuid LANGUAGE plpgsql AS $fn$
 DECLARE
   v_c uuid; v_tag uuid; v_cg uuid; v_dg uuid; v_cred uuid; v_asset uuid;
-  v_svc uuid; v_sw uuid; v_ws uuid; v_team uuid; v_user uuid; v_tier uuid;
+  v_svc uuid; v_lic uuid; v_ws uuid; v_team uuid; v_user uuid; v_tier uuid;
 BEGIN
   INSERT INTO contacts (organization_id, contact_type, first_name, last_name, is_deleted, deleted_at)
     VALUES (p_org, 'employee', p_label, 'Linked', true, NOW() - interval '1 day')
@@ -564,7 +560,7 @@ BEGIN
   INSERT INTO credentials (organization_id, name) VALUES (p_org, p_label || '-cred') RETURNING id INTO v_cred;
   INSERT INTO assets (organization_id, name, contact_id) VALUES (p_org, p_label || '-asset', v_c) RETURNING id INTO v_asset;
   INSERT INTO services (organization_id, name) VALUES (p_org, p_label || '-svc') RETURNING id INTO v_svc;
-  INSERT INTO software (organization_id, name) VALUES (p_org, p_label || '-sw') RETURNING id INTO v_sw;
+  INSERT INTO service_licenses (organization_id, service_id, name) VALUES (p_org, v_svc, 'Standard') RETURNING id INTO v_lic;
   INSERT INTO workspaces (organization_id, name, code) VALUES (p_org, p_label || '-ws', p_label) RETURNING id INTO v_ws;
   INSERT INTO teams (organization_id, workspace_id, name) VALUES (p_org, v_ws, p_label || '-team') RETURNING id INTO v_team;
 
@@ -579,12 +575,12 @@ BEGIN
   -- not in the classification; the purge removes them explicitly
   INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id) VALUES (p_org, 'contact', v_c, 'credential', v_cred);
   INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id) VALUES (p_org, 'asset', v_asset, 'contact', v_c);
+  -- service ownership and a license seat are people-role links (migration 111)
+  INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id, role) VALUES (p_org, 'contact', v_c, 'service', v_svc, 'service_owner');
+  INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id, role) VALUES (p_org, 'contact', v_c, 'license', v_lic, 'license_holder');
   INSERT INTO kb_contributors (organization_id, contact_id) VALUES (p_org, v_c);
   INSERT INTO kb_permissions (organization_id, permission, contact_id) VALUES (p_org, 'read', v_c);
-  INSERT INTO service_owners (service_id, role_type, contact_id) VALUES (v_svc, 'owner', v_c);
-  INSERT INTO software_contacts (software_id, contact_id) VALUES (v_sw, v_c);
   INSERT INTO team_members (team_id, contact_id) VALUES (v_team, v_c);
-  INSERT INTO user_service_access (contact_id, service_id) VALUES (v_c, v_svc);
   INSERT INTO workspace_members (workspace_id, contact_id) VALUES (v_ws, v_c);
 
   -- `detach` tables: these rows must SURVIVE with a null link
@@ -733,8 +729,8 @@ BEGIN
 
   -- One row per `delete` table went, so the count is the list's length. A table
   -- added to the list without the fixture being updated fails here.
-  ASSERT v_rows = (SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete') + 2,
-    format('T06: expected one row per delete-table plus two item links, removed %s', v_rows);
+  ASSERT v_rows = (SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete') + 4,
+    format('T06: expected one row per delete-table plus four item links, removed %s', v_rows);
 
   PERFORM cp_assert_nothing_left_behind('T06', v_org, ARRAY[v_c]);
 
@@ -774,8 +770,8 @@ BEGIN
 
   DELETE FROM contacts WHERE id = ANY(v_ids);
 
-  ASSERT v_rows = 2 * ((SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete') + 2),
-    format('T07: expected two rows per delete-table and four item links, removed %s', v_rows);
+  ASSERT v_rows = 2 * ((SELECT COUNT(*) FROM cp_classification WHERE disposition = 'delete') + 4),
+    format('T07: expected two rows per delete-table and eight item links, removed %s', v_rows);
 
   -- The assertion that matters: the bulk path leaves exactly as little behind
   -- as the single path. One shared list is what makes that true by

@@ -1,0 +1,56 @@
+import { requireStaff } from '@/lib/access'
+import { getClientIp, logAudit } from '@/lib/audit'
+import { pool } from '@/lib/db'
+import { requireAdmin } from '@/lib/require-admin'
+import { isOrgCompany, listServices, parseService, refusalMessage } from '@/lib/services'
+import { NextRequest, NextResponse } from 'next/server'
+
+/**
+ * Services (migration 111): what the organization uses, with its applications
+ * and licenses.
+ *
+ *   GET   staff    every service, with applications, licenses and seats used
+ *   POST  admins   { name, description?, kind?, vendor_id?, request_handling?, login_url?, notes? }
+ */
+export async function GET(request: NextRequest) {
+  const ctx = await requireStaff(request)
+  if (ctx instanceof NextResponse) return ctx
+  try {
+    return NextResponse.json({ services: await listServices(ctx.orgId) })
+  } catch (error) {
+    console.error('Error listing services:', error)
+    return NextResponse.json({ error: 'Failed to load services' }, { status: 500 })
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const admin = await requireAdmin(request)
+  if (admin instanceof NextResponse) return admin
+  try {
+    const parsed = parseService(await request.json().catch(() => null), true)
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+    const f = parsed.value
+    if (f.vendor_id && !(await isOrgCompany(admin.orgId, f.vendor_id))) {
+      return NextResponse.json({ error: 'Vendor not found' }, { status: 400 })
+    }
+    const res = await pool.query(
+      `INSERT INTO services (organization_id, name, description, kind, vendor_id, request_handling, login_url, notes, is_active)
+       VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'owner_approves'), $7, $8, COALESCE($9, true))
+       RETURNING id, name`,
+      [admin.orgId, f.name, f.description ?? null, f.kind ?? null, f.vendor_id ?? null,
+       f.request_handling ?? null, f.login_url ?? null, f.notes ?? null, f.is_active ?? null],
+    )
+    const row = res.rows[0]
+    logAudit({
+      orgId: admin.orgId, userId: admin.userId, action: 'service_created', actionCategory: 'create',
+      entityType: 'service', entityId: row.id, entityName: row.name, newValues: f,
+      actorIp: getClientIp(request.headers),
+    })
+    return NextResponse.json({ id: row.id }, { status: 201 })
+  } catch (error) {
+    const r = refusalMessage(error, 'service')
+    if (r) return NextResponse.json({ error: r.error }, { status: r.status })
+    console.error('Error creating service:', error)
+    return NextResponse.json({ error: 'Failed to create the service' }, { status: 500 })
+  }
+}

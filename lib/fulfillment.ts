@@ -5,9 +5,9 @@ import { ROUTING_COLUMNS, ROUTING_JOIN, fulfilmentAssignee, routingFromRow } fro
  * Create a fulfillment ticket when a service request is approved.
  *
  * Creates a ticket of type "Service Request" with details from the request
- * form. It goes to the IT queue (unassigned) unless the application's
+ * form. It goes to the IT queue (unassigned) unless the service's
  * request handling is owner_handles, when it is assigned to the owner
- * (lib/request-routing.ts, migration 110).
+ * (lib/request-routing.ts, migrations 110 and 111).
  */
 export async function createFulfillmentTicket(requestId: string, orgId: string): Promise<string | null> {
   try {
@@ -87,7 +87,7 @@ export async function createFulfillmentTicket(requestId: string, orgId: string):
       categoryId = catResult.rows[0]?.id || null
     }
 
-    // The IT queue (null), or the owner when the application says the owner
+    // The IT queue (null), or the owner when the service says the owner
     // handles its requests.
     const assignedTo = fulfilmentAssignee(routingFromRow(req))
 

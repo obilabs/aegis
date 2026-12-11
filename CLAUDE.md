@@ -126,25 +126,36 @@ per-pair join table. Design: `docs/design/related-items.md`. Migration 108 moved
 read through `lib/ticket-links.ts`.
 
 Migration 109 adds **people roles**: `owner`, `sme`, `site_contact`,
-`application_owner`, `vendor_contact`, a fixed list (`PEOPLE_ROLES` in
+`vendor_contact` (and `application_owner`, replaced by `service_owner` in 111), a fixed list (`PEOPLE_ROLES` in
 `lib/item-types.ts`, mirrored by `item_link_people_role_types()`), each allowed
 only between a contact and the item types listed there; every other role stays
 free text. Use `listPeople` / `addPerson` / `removePerson` (API:
 `/api/portal/items/[type]/[id]/people`). A soft-deleted contact keeps their
-roles and shows as "(former)". `applications.owner_id` is gone: the owner is the
-`application_owner` link, resolved to a user by `applicationOwnerUserId()`.
+roles and shows as "(former)". `applications.owner_id` is gone.
 `lib/item-types.ts` holds the types and roles without the database, for client
 components.
 
 Migration 110 adds the `catalog_item` type and the `catalog_item_owner` role
-(`catalog_items.owner_id` is gone the same way), and
-`applications.request_handling` (`owner_approves` default / `it_only` /
-`owner_handles`). Who approves a service request and who gets the fulfilment
+(`catalog_items.owner_id` is gone the same way), and request handling
+(`owner_approves` default / `it_only` / `owner_handles`), on the service since 111. Who approves a service request and who gets the fulfilment
 ticket is decided ONLY in `lib/request-routing.ts` (`ROUTING_JOIN`, `decide`,
 `fulfilmentAssignee`); approve/reject go through `lib/request-decisions.ts`,
 which records `request_approvals.decided_as` and audits an admin override.
 Every user account has a contact (setup creates it; 110 backfilled), and
 `service_requests.requester_id` is a contact.
+
+Migration 111 is the **services model**: Vendor (`companies`) > `services`
+(cloud / internal, vendor, `request_handling`, login URL) > `applications`
+(`service_id` NOT NULL; what people request) and `service_licenses` (cost,
+billing period, `seat_count`, NULL = not counted, renewal). Item types
+`service` and `license` replace `software` and `system`. The service owner is
+the one `service_owner` link (resolved by `serviceOwnerUserId()`); a seat is a
+`license_holder` link, so seats used is a count of links, never a stored
+number. Read and write through `lib/services.ts` and
+`/api/portal/settings/services/*` (Settings > Services). The old `software`,
+`saas_services`, `user_service_access`, `service_owners` and the billing-style
+`services` tables are gone; tables that held rows were kept as
+`*_legacy_backup` with no foreign keys. Do not bring any of them back.
 
 The **Related panel** (`components/items/RelatedPanel.tsx`, API
 `/api/portal/items/[type]/[id]/related`) shows an item's links grouped by type.
@@ -152,7 +163,7 @@ Who may see and change each type is decided once, in `lib/related-items.ts`,
 with that type's own rule (KB visibility predicate, vault capability, folder
 access, ticket access, staff); a link to anything the viewer cannot open is only
 counted (`hidden`). People roles of items with a People section (asset,
-application, catalog item, location, company) stay out of Related. A credential's "Used on
+service, license, application, catalog item, location, company) stay out of Related. A credential's "Used on
 (N)" is the panel's `total` (list: `countRelatedItems`); delete and remove
 confirmations use `LinkedItemsSummary`. Never add a second count.
 

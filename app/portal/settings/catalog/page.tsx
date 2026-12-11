@@ -41,7 +41,14 @@ interface ApplicationOption {
   id: string
   name: string
   is_active: boolean
+  service_name: string
   owner_name: string | null
+}
+
+interface ServiceWithApplications {
+  name: string
+  owner_name: string | null
+  applications: { id: string; name: string; is_active: boolean }[]
 }
 
 const fieldTypes = [
@@ -107,8 +114,14 @@ export default function CatalogSettingsPage() {
         setItems(data.items || [])
         setCategories(data.categories || [])
       }
-      const apps = await fetch('/api/portal/settings/applications')
-      if (apps.ok) setApplications((await apps.json()).applications || [])
+      // Applications belong to services; the service's owner decides requests.
+      const svc = await fetch('/api/portal/settings/services')
+      if (svc.ok) {
+        const services: ServiceWithApplications[] = (await svc.json()).services || []
+        setApplications(services.flatMap(s => s.applications.map(a => ({
+          ...a, service_name: s.name, owner_name: s.owner_name,
+        }))))
+      }
     } catch {
       // silent
     } finally {
@@ -484,12 +497,14 @@ export default function CatalogSettingsPage() {
                   >
                     <option value="">None</option>
                     {applications.filter(a => a.is_active || a.id === form.application_id).map(a => (
-                      <option key={a.id} value={a.id}>{a.name}{a.owner_name ? ` (owner: ${a.owner_name})` : ''}</option>
+                      <option key={a.id} value={a.id}>
+                        {a.name}{a.service_name !== a.name ? ` (${a.service_name})` : ''}{a.owner_name ? `, owner: ${a.owner_name}` : ''}
+                      </option>
                     ))}
                   </select>
                   <p className="text-xs text-slate-500 mt-1">
-                    Requests for an application are approved by its owner and done by IT, unless the
-                    application says otherwise (Settings &gt; Applications).
+                    Requests for an application are approved by its service&apos;s owner and done by IT, unless the
+                    service says otherwise (Settings &gt; Services).
                   </p>
                 </div>
 
@@ -525,7 +540,7 @@ export default function CatalogSettingsPage() {
                   />
                 ) : (
                   <p className="text-xs text-slate-500">
-                    Add the item first to give it an owner of its own. Without one, the application&apos;s owner decides.
+                    Add the item first to give it an owner of its own. Without one, the owner of the application&apos;s service decides.
                   </p>
                 )}
 

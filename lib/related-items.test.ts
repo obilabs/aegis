@@ -184,9 +184,11 @@ describe('link roles', () => {
   it('offers people roles that fit, login kinds for credentials, runs on for assets', () => {
     expect(linkRolesFor('kb_article', 'contact')).toEqual(['owner', 'sme'])
     expect(linkRolesFor('asset', 'credential')).toEqual(['admin_login', 'service_account'])
-    expect(linkRolesFor('asset', 'software')).toEqual(['runs_on'])
+    expect(linkRolesFor('asset', 'service')).toEqual(['runs_on'])
+    expect(linkRolesFor('application', 'asset')).toEqual(['runs_on'])
     expect(linkRolesFor('document', 'domain')).toEqual([])
-    expect(linkRolesFor('application', 'contact')).not.toContain('application_owner')
+    expect(linkRolesFor('service', 'contact')).toEqual(['owner', 'sme'])
+    expect(linkRolesFor('contact', 'license')).toEqual(['license_holder'])
   })
 
   it('labels fixed roles and makes stored free text readable', () => {

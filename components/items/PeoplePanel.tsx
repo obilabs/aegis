@@ -2,7 +2,8 @@
 
 /**
  * The people responsible for one item: its owner, subject matter experts,
- * application owner, site or vendor contact (people roles, migration 109).
+ * service owner, site or vendor contact, or a license's holders (people roles,
+ * migrations 109-111).
  * Reads and writes /api/portal/items/[type]/[id]/people. Someone who has left
  * keeps the roles they held and is shown as "(former)".
  */
@@ -33,12 +34,15 @@ export function PeoplePanel({
   itemId,
   roles: only,
   title = 'People',
+  onChange,
 }: {
-  itemType: 'asset' | 'application' | 'catalog_item' | 'location' | 'company'
+  itemType: 'asset' | 'application' | 'catalog_item' | 'location' | 'company' | 'service' | 'license'
   itemId: string
   /** Show only these roles (default: every role the item can have). */
   roles?: PeopleRole[]
   title?: string
+  /** Called after a person is added or removed (to refresh counts shown elsewhere). */
+  onChange?: () => void
 }) {
   const base = `/api/portal/items/${itemType}/${itemId}/people`
   // A string, so a new array with the same roles on each render does not reload.
@@ -101,6 +105,7 @@ export function PeoplePanel({
       return false
     }
     await load()
+    onChange?.()
     return true
   }
 
