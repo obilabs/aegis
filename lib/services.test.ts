@@ -89,7 +89,7 @@ describe('labels', () => {
   })
 
   it('never shows a cost nobody entered as zero', () => {
-    expect(costLabel(null, 'USD', 'month')).toBe('No cost entered')
+    expect(costLabel(null, 'USD', 'month')).toBe('Cost not entered')
     expect(costLabel('6', 'USD', 'month')).toBe('USD 6.00 per month')
     expect(costLabel(0, null, null)).toBe('0.00')
   })

@@ -80,7 +80,7 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
         <h2 id="license-details" className="text-lg font-semibold text-slate-100 mb-3">Details</h2>
         <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-3 text-sm">
           <div>
-            <dt className="text-slate-500">Cost</dt>
+            <dt className="text-slate-500">Cost per seat</dt>
             <dd className={license.cost === null ? 'text-slate-500' : 'text-slate-200'}>
               {costLabel(license.cost, license.currency_code, license.billing_period)}
             </dd>

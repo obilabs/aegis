@@ -347,7 +347,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead><tr className="border-b border-slate-700">
-                <th className={th}>License</th><th className={th}>Held by</th><th className={th}>Cost</th><th className={th}>Seats</th><th className={th}>Renews on</th><th className={th}>Status</th>
+                <th className={th}>License</th><th className={th}>Held by</th><th className={th}>Cost per seat</th><th className={th}>Seats</th><th className={th}>Renews on</th><th className={th}>Status</th>
                 {canEdit && <th className={`${th} text-right`}>Actions</th>}
               </tr></thead>
               <tbody className="divide-y divide-slate-700">
@@ -455,7 +455,7 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label htmlFor="lic-cost" className="block text-sm font-medium text-slate-300 mb-1">Cost</label>
+                <label htmlFor="lic-cost" className="block text-sm font-medium text-slate-300 mb-1">Cost per seat</label>
                 <input id="lic-cost" type="number" min="0" step="0.01" value={licForm.cost}
                   onChange={e => setLicForm({ ...licForm, cost: e.target.value })} className={inputClass} placeholder="Empty: not entered" />
               </div>

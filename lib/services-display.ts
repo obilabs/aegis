@@ -135,7 +135,7 @@ export function releasedSeatsMessage(released: HeldSeat[]): string | null {
 
 /** The cost as shown: never $0 for a cost nobody entered. */
 export function costLabel(cost: number | string | null, currency: string | null, period: BillingPeriod | null): string {
-  if (cost === null || cost === '') return 'No cost entered'
+  if (cost === null || cost === '') return 'Cost not entered'
   const n = typeof cost === 'number' ? cost : Number(cost)
   const amount = `${currency ? `${currency} ` : ''}${n.toFixed(2)}`
   return period ? `${amount} ${BILLING_PERIOD_LABELS[period]}` : amount

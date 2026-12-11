@@ -175,7 +175,7 @@ export default function ServiceRequestsPage() {
           <h1 className="text-2xl font-bold text-white">Service Requests</h1>
           <p className="text-slate-400 mt-1">Track service requests, approvals, and fulfillment</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
         {toDecide > 0 && (
           <Link
             href="/portal/requests/approvals"
@@ -184,6 +184,12 @@ export default function ServiceRequestsPage() {
             Approvals ({toDecide})
           </Link>
         )}
+        <Link
+          href="/portal/requests/license-costs"
+          className="inline-flex items-center px-4 py-2 border border-slate-700 text-slate-200 hover:bg-slate-800 font-medium rounded-lg transition-colors whitespace-nowrap"
+        >
+          License costs
+        </Link>
         <Link
           href="/portal/requests/catalog"
           className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-medium rounded-lg transition-colors"
