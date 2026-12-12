@@ -2,12 +2,12 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { query, queryOne, pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { isAdmin } from '@/lib/permissions'
+import { isAdmin, CAPABILITIES } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
-const VALID_CAPABILITIES = ['triage', 'bulk_actions', 'reports', 'settings', 'user_management', 'credentials'] as const
+const VALID_CAPABILITIES = CAPABILITIES
 const VALID_TICKET_ACCESS = ['own', 'team', 'all'] as const
 
 const UpdateRoleSchema = z.object({

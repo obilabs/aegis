@@ -38,6 +38,9 @@ export function MySoftwareWidget() {
           <CpuChipIcon className="h-5 w-5 text-cyan-400" />
         </div>
         <h3 className="text-sm font-semibold text-slate-100">My Software</h3>
+        <Link href="/portal/requests/license-costs" className="ml-auto text-xs text-brand-400 hover:underline">
+          License costs
+        </Link>
       </div>
       <div className="flex flex-wrap gap-2">
         {displayed.map((sw, i) => (

@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 /**
  * POST /api/portal/settings/services/[id]/licenses (admins): add a license.
  * { name, cost?, currency_code?, billing_period?, seat_limit?, seat_count?, assigned_to?, renews_on?, notes? }
- * A cost left empty stays empty ("No cost entered"), never zero. Seats: a
+ * A cost left empty stays empty ("Cost not entered"), never zero. Seats: a
  * number (fixed), seat_limit 'unlimited', or neither (not entered); see
  * parseLicense. assigned_to is people (default) or devices.
  */

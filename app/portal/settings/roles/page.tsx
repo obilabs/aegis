@@ -13,15 +13,10 @@ import {
   LockClosedIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline'
+import { CAPABILITY_OPTIONS } from '@/lib/capabilities'
 
-const VALID_CAPABILITIES = [
-  { key: 'triage', label: 'Triage', description: 'View unassigned ticket pool and classify tickets' },
-  { key: 'bulk_actions', label: 'Bulk Actions', description: 'Perform bulk operations on tickets' },
-  { key: 'reports', label: 'Reports', description: 'Access reports and analytics' },
-  { key: 'settings', label: 'Settings', description: 'Access system settings' },
-  { key: 'user_management', label: 'User Management', description: 'Create and manage users' },
-  { key: 'credentials', label: 'Credential Vault', description: 'View, reveal, and manage stored credentials (admins always have this)' },
-] as const
+/** One list of capabilities, shared with the role routes. */
+const VALID_CAPABILITIES = CAPABILITY_OPTIONS
 
 const TICKET_ACCESS_OPTIONS = [
   { value: 'own', label: 'Own Only', description: 'Can only see tickets they created or are assigned to' },

@@ -10,18 +10,10 @@
 
 import { cache } from 'react'
 import { queryOne } from './db'
+import type { Capability } from './capabilities'
 
-/** All known capability names */
-export const CAPABILITIES = [
-  'triage',
-  'bulk_actions',
-  'reports',
-  'settings',
-  'user_management',
-  'credentials',
-] as const
-
-export type Capability = (typeof CAPABILITIES)[number]
+/** All known capability names: one list, in lib/capabilities.ts. */
+export { CAPABILITIES, type Capability } from './capabilities'
 export type TicketAccess = 'own' | 'team' | 'all'
 
 export interface UserPermissions {
