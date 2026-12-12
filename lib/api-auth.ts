@@ -222,6 +222,13 @@ export async function validateApiRequest(
     }
   } catch (error) {
     console.error('API auth error:', error)
-    return NextResponse.json({ error: 'Authentication failed' }, { status: 401 })
+    // A lookup that threw (database unavailable, pool timeout) is not a
+    // verdict on the credential. Answer 503 so callers retry; a 401 here
+    // tells an integration such as MTP that its key was revoked, and it
+    // stops polling until someone re-pairs.
+    return NextResponse.json(
+      { error: 'Authentication temporarily unavailable' },
+      { status: 503, headers: { 'Retry-After': '30' } },
+    )
   }
 }
