@@ -40,7 +40,7 @@ DO $$
 DECLARE
   v_org_id     uuid;
   v_start_seq  bigint;
-  v_tag_id     uuid;
+  v_group_id   uuid;
   v_old_a      uuid;
   v_old_b      uuid;
   v_held       uuid;
@@ -76,9 +76,9 @@ BEGIN
     VALUES (v_org_id, 'Just', 'Gone', true,  false, NOW() - interval '1 day')
     RETURNING id INTO v_recent;
 
-  INSERT INTO tags (organization_id, name) VALUES (v_org_id, 'rp-test-tag')
-    RETURNING id INTO v_tag_id;
-  INSERT INTO contact_tags (contact_id, tag_id) VALUES (v_old_a, v_tag_id);
+  INSERT INTO dynamic_groups (organization_id, name) VALUES (v_org_id, 'rp-test-group')
+    RETURNING id INTO v_group_id;
+  INSERT INTO dynamic_group_members (group_id, contact_id) VALUES (v_group_id, v_old_a);
 
   -- The worker's selection query (contacts branch).
   SELECT array_agg(id ORDER BY deleted_at) INTO v_ids
@@ -92,7 +92,7 @@ BEGIN
     format('T01: selection should find exactly the 2 aged rows, found %s', array_length(v_ids, 1));
 
   -- --- the purge transaction -------------------------------------------------
-  DELETE FROM contact_tags WHERE contact_id = ANY(v_ids);
+  DELETE FROM dynamic_group_members WHERE contact_id = ANY(v_ids);
   GET DIAGNOSTICS v_junction = ROW_COUNT;
 
   DELETE FROM contacts WHERE id = ANY(v_ids);
@@ -252,7 +252,7 @@ BEGIN
 
   v_caught := 'no error';
   BEGIN
-    DELETE FROM contact_tags WHERE contact_id = ANY(v_ids);
+    DELETE FROM dynamic_group_members WHERE contact_id = ANY(v_ids);
     DELETE FROM contacts WHERE id = ANY(v_ids);
 
     INSERT INTO audit_log (

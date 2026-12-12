@@ -29,7 +29,6 @@ DECLARE
   v_et_a uuid;
   v_company_a uuid;
   v_location_a uuid;
-  v_group_a uuid;
 
   -- Synthetic users
   v_emp_role_a uuid;       -- employee with role_a, dept_a
@@ -38,7 +37,7 @@ DECLARE
   v_cust_role_a uuid;      -- customer with role_a (still external — should be excluded for 'internal')
   v_vendor_role_a uuid;
   v_partner_role_a uuid;
-  v_emp_in_group_a uuid;   -- employee in contact_group_a
+  v_emp_in_group_a uuid;   -- employee with nothing but the employee type
   v_emp_company_a uuid;    -- employee with jt_a, et_a, company_a, location_a
 
   -- Contact ids (need them for users.contact_id wiring)
@@ -55,7 +54,6 @@ DECLARE
   v_art_targeted_et uuid;
   v_art_targeted_company uuid;
   v_art_targeted_location uuid;
-  v_art_targeted_group uuid;
   v_art_targeted_multi uuid;
   v_art_targeted_empty uuid;
   v_art_internal_deleted uuid;
@@ -93,9 +91,6 @@ BEGIN
 
   INSERT INTO locations (organization_id, name) VALUES (v_org_id, 'audtest_loc_a');
   SELECT id INTO v_location_a FROM locations WHERE organization_id = v_org_id AND name = 'audtest_loc_a';
-
-  INSERT INTO contact_groups (organization_id, name) VALUES (v_org_id, 'audtest_grp_a');
-  SELECT id INTO v_group_a FROM contact_groups WHERE organization_id = v_org_id AND name = 'audtest_grp_a';
 
   -- Contacts of each contact_type, wired to axis ids
   INSERT INTO contacts (organization_id, contact_type, first_name, last_name, email,
@@ -137,8 +132,6 @@ BEGIN
   SELECT id INTO v_emp_in_group_a   FROM users WHERE email = 'audtest.emp.g@local';
   SELECT id INTO v_emp_company_a    FROM users WHERE email = 'audtest.emp.c@local';
 
-  INSERT INTO contact_group_members (contact_id, group_id) VALUES (v_c_emp_in_group_a, v_group_a);
-
   -- Articles in each kind / axis
   INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind) VALUES
     (v_org_id, 'TEST none',     'audtest-none',     'x', 'x', 'published', false, 'policy', 'none'),
@@ -162,9 +155,6 @@ BEGIN
   INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind, required_for_locations) VALUES
     (v_org_id, 'TEST tgt-loc', 'audtest-tgt-loc', 'x', 'x', 'published', true, 'policy', 'targeted', ARRAY[v_location_a]);
 
-  INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind, required_for_contact_groups) VALUES
-    (v_org_id, 'TEST tgt-grp', 'audtest-tgt-grp', 'x', 'x', 'published', true, 'policy', 'targeted', ARRAY[v_group_a]);
-
   INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind, required_for_roles, required_for_departments) VALUES
     (v_org_id, 'TEST tgt-multi', 'audtest-tgt-multi', 'x', 'x', 'published', true, 'policy', 'targeted', ARRAY[v_role_b], ARRAY[v_dept_a]);
 
@@ -182,12 +172,11 @@ BEGIN
   SELECT id INTO v_art_targeted_et       FROM kb_articles WHERE slug = 'audtest-tgt-et';
   SELECT id INTO v_art_targeted_company  FROM kb_articles WHERE slug = 'audtest-tgt-co';
   SELECT id INTO v_art_targeted_location FROM kb_articles WHERE slug = 'audtest-tgt-loc';
-  SELECT id INTO v_art_targeted_group    FROM kb_articles WHERE slug = 'audtest-tgt-grp';
   SELECT id INTO v_art_targeted_multi    FROM kb_articles WHERE slug = 'audtest-tgt-multi';
   SELECT id INTO v_art_targeted_empty    FROM kb_articles WHERE slug = 'audtest-tgt-empty';
   SELECT id INTO v_art_internal_deleted  FROM kb_articles WHERE slug = 'audtest-int-del';
 
-  RAISE NOTICE 'Setup complete (org=%, 8 users, 12 articles)', v_org_id;
+  RAISE NOTICE 'Setup complete (org=%, 8 users, 11 articles)', v_org_id;
 
   -- ============================================================
   -- TESTS: kb_article_owes
@@ -226,9 +215,8 @@ BEGIN
   ASSERT kb_article_owes(v_art_targeted_company,  v_emp_role_a)    = false, 'T05e: targeted company mismatch';
   ASSERT kb_article_owes(v_art_targeted_location, v_emp_company_a) = true,  'T05f: targeted location match';
 
-  -- T06: 'targeted' by contact_group
-  ASSERT kb_article_owes(v_art_targeted_group, v_emp_in_group_a) = true,  'T06a: targeted group match';
-  ASSERT kb_article_owes(v_art_targeted_group, v_emp_role_a)     = false, 'T06b: targeted group mismatch';
+  -- T06: (was 'targeted' by contact group; that audience was removed in
+  --      migration 116 because nothing ever created a contact group)
 
   -- T07: 'targeted' OR semantics — emp_role_a is in dept_a (matches dept axis);
   --      emp_role_b is in role_b (matches role axis); both should owe

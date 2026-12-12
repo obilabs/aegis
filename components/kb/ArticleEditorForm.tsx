@@ -52,7 +52,6 @@ export interface ArticleInitial {
   required_for_departments: string[] | null
   required_for_job_titles: string[] | null
   required_for_employment_types: string[] | null
-  required_for_contact_groups: string[] | null
 }
 
 interface Props {
@@ -123,7 +122,6 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
   const [requiredForDepartments, setRequiredForDepartments] = useState<string[]>(initial?.required_for_departments || [])
   const [requiredForJobTitles, setRequiredForJobTitles] = useState<string[]>(initial?.required_for_job_titles || [])
   const [requiredForEmploymentTypes, setRequiredForEmploymentTypes] = useState<string[]>(initial?.required_for_employment_types || [])
-  const [requiredForContactGroups, setRequiredForContactGroups] = useState<string[]>(initial?.required_for_contact_groups || [])
   const [targetingError, setTargetingError] = useState<string | null>(null)
 
   // D38: warn when the quiz DSL has been changed in edit mode. Prior pass
@@ -200,7 +198,7 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
       const totalTargets =
         requiredForRoles.length + requiredForCompanies.length + requiredForLocations.length +
         requiredForDepartments.length + requiredForJobTitles.length +
-        requiredForEmploymentTypes.length + requiredForContactGroups.length
+        requiredForEmploymentTypes.length
       if (totalTargets === 0) {
         setTargetingError('Targeted audience requires at least one axis')
         setError('Targeted audience requires at least one axis')
@@ -239,7 +237,6 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
       required_for_departments: audienceKind === 'targeted' ? requiredForDepartments : [],
       required_for_job_titles: audienceKind === 'targeted' ? requiredForJobTitles : [],
       required_for_employment_types: audienceKind === 'targeted' ? requiredForEmploymentTypes : [],
-      required_for_contact_groups: audienceKind === 'targeted' ? requiredForContactGroups : [],
     }
 
     const url = mode === 'edit' && initial?.id
@@ -552,7 +549,6 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
           requiredForDepartments={requiredForDepartments}
           requiredForJobTitles={requiredForJobTitles}
           requiredForEmploymentTypes={requiredForEmploymentTypes}
-          requiredForContactGroups={requiredForContactGroups}
           onAudienceKindChange={setAudienceKind}
           onRequiredForRolesChange={setRequiredForRoles}
           onRequiredForCompaniesChange={setRequiredForCompanies}
@@ -560,7 +556,6 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
           onRequiredForDepartmentsChange={setRequiredForDepartments}
           onRequiredForJobTitlesChange={setRequiredForJobTitles}
           onRequiredForEmploymentTypesChange={setRequiredForEmploymentTypes}
-          onRequiredForContactGroupsChange={setRequiredForContactGroups}
           validationError={targetingError}
         />
       )}

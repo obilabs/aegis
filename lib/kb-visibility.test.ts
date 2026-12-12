@@ -35,10 +35,22 @@ describe('kb visibility rule', () => {
 
   it('numbers its parameters from startIndex', () => {
     const { sql, params } = kbVisibilityPredicate(anon, { startIndex: 2 })
-    expect(params).toHaveLength(7)
+    expect(params).toHaveLength(6)
     expect(sql).toContain('$2')
-    expect(sql).toContain('$8')
-    expect(sql).not.toContain('$9')
+    expect(sql).toContain('$7')
+    expect(sql).not.toContain('$8')
+  })
+
+  // A private article's audience is roles, companies, locations, departments,
+  // job titles and employment types. There is no contact group audience: no
+  // screen or API ever created a contact group, so a rule reading one could
+  // never match (and the tables are gone since migration 116).
+  it('checks only the audience arrays an article can carry', () => {
+    const { sql } = kbVisibilityPredicate({ ...anon, userId: 'u', contactId: 'c' })
+    expect(sql).not.toMatch(/contact_group/)
+    for (const axis of ['roles', 'companies', 'locations', 'departments', 'job_titles', 'employment_types']) {
+      expect(sql).toContain(`a.visible_to_${axis}`)
+    }
   })
 
   it('gives every parameter an explicit uuid type', () => {

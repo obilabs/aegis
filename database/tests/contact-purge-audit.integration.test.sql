@@ -44,28 +44,23 @@ BEGIN;
 --   delete — the row is meaningless without the contact; the purge removes it
 --   detach — the row outlives the person; ON DELETE SET NULL nulls the link
 --
--- There is no third disposition. The five `blocks` rows this list used to carry
--- (access_requests, asset_requests, offboarding_requests) were NOT NULL against
--- an ON DELETE SET NULL foreign key, so Postgres refused the parent delete and
--- the contact could not be purged at all. Migration 100 made them nullable with
--- an `*_erased_at` stamp, which turns them into ordinary `detach` columns; T09
--- pins that, and T08 now checks the schema for the SHAPE of that bug instead of
--- keeping a list of its instances.
+-- There is no third disposition. A NOT NULL column against an ON DELETE SET
+-- NULL foreign key makes Postgres refuse the parent delete, so the contact could
+-- not be purged at all. Migration 100 made such columns nullable with an
+-- `*_erased_at` stamp, which turns them into ordinary `detach` columns (the
+-- request tables it did that for were removed in 116; service_requests, done
+-- the same way in 110, remains). T09 pins that, and T08 checks the schema for
+-- the SHAPE of that bug instead of keeping a list of its instances.
 --
 -- T08 compares this against pg_constraint, so a new column referencing
 -- `contacts` fails here until somebody classifies it.
 -- ===========================================================================
 CREATE TEMP TABLE cp_classification (table_name text, column_name text, disposition text);
 INSERT INTO cp_classification (table_name, column_name, disposition) VALUES
-  ('contact_tags',           'contact_id',        'delete'),
-  ('contact_group_members',  'contact_id',        'delete'),
   ('dynamic_group_members',  'contact_id',        'delete'),
-  ('contact_files',          'contact_id',        'delete'),
-  ('email_preferences',      'contact_id',        'delete'),
   ('kb_contributors',        'contact_id',        'delete'),
   ('kb_permissions',         'contact_id',        'delete'),
   ('team_members',           'contact_id',        'delete'),
-  ('workspace_members',      'contact_id',        'delete'),
   ('tickets',                'contact_id',        'detach'),
   ('assets',                 'contact_id',        'detach'),
   ('projects',               'contact_id',        'detach'),
@@ -74,11 +69,6 @@ INSERT INTO cp_classification (table_name, column_name, disposition) VALUES
   ('departments',            'head_contact_id',   'detach'),
   ('contacts',               'reports_to_id',     'detach'),
   ('users',                  'contact_id',        'detach'),
-  ('access_requests',        'requester_id',      'detach'),
-  ('access_requests',        'for_contact_id',    'detach'),
-  ('asset_requests',         'requester_id',      'detach'),
-  ('asset_requests',         'for_contact_id',    'detach'),
-  ('offboarding_requests',   'contact_id',        'detach'),
   ('service_requests',       'requester_id',      'detach');
 
 -- The `detach` columns that carry an erasure stamp, and the stamp's name. Same
@@ -86,11 +76,6 @@ INSERT INTO cp_classification (table_name, column_name, disposition) VALUES
 -- checks against these rows.
 CREATE TEMP TABLE cp_erasure_stamps (table_name text, column_name text, stamp_column text);
 INSERT INTO cp_erasure_stamps (table_name, column_name, stamp_column) VALUES
-  ('access_requests',      'requester_id',   'requester_erased_at'),
-  ('access_requests',      'for_contact_id', 'for_contact_erased_at'),
-  ('asset_requests',       'requester_id',   'requester_erased_at'),
-  ('asset_requests',       'for_contact_id', 'for_contact_erased_at'),
-  ('offboarding_requests', 'contact_id',     'contact_erased_at'),
   ('service_requests',     'requester_id',   'requester_erased_at');
 
 -- ===========================================================================
@@ -106,7 +91,7 @@ DECLARE
   v_org_id    uuid;
   v_actor     uuid;
   v_contact   uuid;
-  v_tag_id    uuid;
+  v_group_id  uuid;
   v_start_seq bigint;
   v_junction  int;
   v_deleted   int;
@@ -127,14 +112,14 @@ BEGIN
     VALUES (v_org_id, 'employee', 'Ada', 'Lovelace', 'ada@purge-test.example', true, NOW() - interval '1 day')
     RETURNING id INTO v_contact;
 
-  INSERT INTO tags (organization_id, name) VALUES (v_org_id, 'cp-test-tag')
-    RETURNING id INTO v_tag_id;
-  INSERT INTO contact_tags (contact_id, tag_id) VALUES (v_contact, v_tag_id);
+  INSERT INTO dynamic_groups (organization_id, name) VALUES (v_org_id, 'cp-test-group')
+    RETURNING id INTO v_group_id;
+  INSERT INTO dynamic_group_members (group_id, contact_id) VALUES (v_group_id, v_contact);
 
   v_start_seq := COALESCE((SELECT MAX(chain_seq) FROM audit_log), 0) + 1;
 
   -- --- the purge transaction -------------------------------------------------
-  DELETE FROM contact_tags WHERE contact_id = v_contact;
+  DELETE FROM dynamic_group_members WHERE contact_id = v_contact;
   GET DIAGNOSTICS v_junction = ROW_COUNT;
 
   DELETE FROM contacts WHERE id = v_contact;
@@ -234,7 +219,7 @@ BEGIN
     SELECT id, first_name, last_name, email, contact_type
       FROM contacts WHERE id = ANY(v_ids);
 
-  DELETE FROM contact_tags WHERE contact_id = ANY(v_ids);
+  DELETE FROM dynamic_group_members WHERE contact_id = ANY(v_ids);
   DELETE FROM contacts WHERE id = ANY(v_ids);
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
 
@@ -337,7 +322,7 @@ BEGIN
 
   v_caught := 'no error';
   BEGIN
-    DELETE FROM contact_tags WHERE contact_id = ANY(v_ids);
+    DELETE FROM dynamic_group_members WHERE contact_id = ANY(v_ids);
     DELETE FROM contacts WHERE id = ANY(v_ids);
 
     INSERT INTO audit_log (
@@ -379,8 +364,8 @@ END $$;
 -- T04: the other direction — a DELETE that fails must leave no audit row
 --      claiming it succeeded.
 --
---      This used to need no simulation: `access_requests.requester_id` /
---      `for_contact_id` were NOT NULL with an ON DELETE SET NULL foreign key,
+--      This used to need no simulation: the old access request table's
+--      requester columns were NOT NULL with an ON DELETE SET NULL foreign key,
 --      so deleting a contact named on an access request was refused outright
 --      and that was the fixture. That refusal was a bug — it made anyone named
 --      on a request permanently undeletable — and migration 100 fixed it, so
@@ -423,7 +408,7 @@ BEGIN
 
   v_caught := 'no error';
   BEGIN
-    DELETE FROM contact_tags WHERE contact_id = v_c;
+    DELETE FROM dynamic_group_members WHERE contact_id = v_c;
     DELETE FROM contacts WHERE id = v_c;
 
     INSERT INTO audit_log (
@@ -522,7 +507,7 @@ END $$;
 -- assert the same two things:
 --
 --   * every `delete` table holds NO row for the purged contact — memberships,
---     tags, credential links, file links and preferences mean nothing without
+--     credential links, contributions and grants mean nothing without
 --     the person and are exactly the residue an erasure request is meant to
 --     remove. Left behind they are silent: ON DELETE SET NULL nulls the link
 --     wherever it can, so there is no error and no count;
@@ -531,13 +516,12 @@ END $$;
 --     person. A purge that deleted those would be destroying history, which is
 --     the opposite failure.
 --
--- The fixture includes the three request tables (`access_requests`,
--- `asset_requests`, `offboarding_requests`), which is the whole point of
--- migration 100: a contact named on one of those could not be purged by EITHER
--- path before it — Postgres refused the delete and the admin got a 500 — so
--- these two tests ran on a fixture that quietly excluded the hardest case. They
--- now carry it, and the assertions below check both that the purge goes through
--- and that each surviving row is stamped with when its link was erased.
+-- The fixture includes a catalog request (`service_requests`), the case
+-- migrations 100 and 110 are about: a contact named on a request with a NOT
+-- NULL requester could not be purged by EITHER path — Postgres refused the
+-- delete and the admin got a 500. The assertions below check both that the
+-- purge goes through and that the surviving row is stamped with when its link
+-- was erased.
 --
 -- The delete list is read from cp_classification, so the test cannot drift
 -- from the code's definition of a purge.
@@ -547,30 +531,22 @@ END $$;
 CREATE FUNCTION cp_make_linked_contact(p_org uuid, p_label text)
 RETURNS uuid LANGUAGE plpgsql AS $fn$
 DECLARE
-  v_c uuid; v_tag uuid; v_cg uuid; v_dg uuid; v_cred uuid; v_asset uuid;
-  v_svc uuid; v_lic uuid; v_ws uuid; v_team uuid; v_user uuid; v_tier uuid;
+  v_c uuid; v_dg uuid; v_cred uuid; v_asset uuid;
+  v_svc uuid; v_lic uuid; v_team uuid;
 BEGIN
   INSERT INTO contacts (organization_id, contact_type, first_name, last_name, is_deleted, deleted_at)
     VALUES (p_org, 'employee', p_label, 'Linked', true, NOW() - interval '1 day')
     RETURNING id INTO v_c;
 
-  INSERT INTO tags (organization_id, name) VALUES (p_org, p_label || '-tag') RETURNING id INTO v_tag;
-  INSERT INTO contact_groups (organization_id, name) VALUES (p_org, p_label || '-cg') RETURNING id INTO v_cg;
   INSERT INTO dynamic_groups (organization_id, name) VALUES (p_org, p_label || '-dg') RETURNING id INTO v_dg;
   INSERT INTO credentials (organization_id, name) VALUES (p_org, p_label || '-cred') RETURNING id INTO v_cred;
   INSERT INTO assets (organization_id, name, contact_id) VALUES (p_org, p_label || '-asset', v_c) RETURNING id INTO v_asset;
   INSERT INTO services (organization_id, name) VALUES (p_org, p_label || '-svc') RETURNING id INTO v_svc;
   INSERT INTO service_licenses (organization_id, service_id, name) VALUES (p_org, v_svc, 'Standard') RETURNING id INTO v_lic;
-  INSERT INTO workspaces (organization_id, name, code) VALUES (p_org, p_label || '-ws', p_label) RETURNING id INTO v_ws;
-  INSERT INTO teams (organization_id, workspace_id, name) VALUES (p_org, v_ws, p_label || '-team') RETURNING id INTO v_team;
+  INSERT INTO teams (organization_id, name) VALUES (p_org, p_label || '-team') RETURNING id INTO v_team;
 
   -- every `delete` table
-  INSERT INTO contact_tags (contact_id, tag_id) VALUES (v_c, v_tag);
-  INSERT INTO contact_group_members (group_id, contact_id) VALUES (v_cg, v_c);
   INSERT INTO dynamic_group_members (group_id, contact_id) VALUES (v_dg, v_c);
-  INSERT INTO contact_files (contact_id, file_id, file_name, file_path)
-    VALUES (v_c, gen_random_uuid(), p_label || '.pdf', '/' || p_label || '.pdf');
-  INSERT INTO email_preferences (contact_id) VALUES (v_c);
   -- links to other items (item_links, migration 107): not foreign keys, so
   -- not in the classification; the purge removes them explicitly
   INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id) VALUES (p_org, 'contact', v_c, 'credential', v_cred);
@@ -581,7 +557,6 @@ BEGIN
   INSERT INTO kb_contributors (organization_id, contact_id) VALUES (p_org, v_c);
   INSERT INTO kb_permissions (organization_id, permission, contact_id) VALUES (p_org, 'read', v_c);
   INSERT INTO team_members (team_id, contact_id) VALUES (v_team, v_c);
-  INSERT INTO workspace_members (workspace_id, contact_id) VALUES (v_ws, v_c);
 
   -- `detach` tables: these rows must SURVIVE with a null link
   INSERT INTO tickets (organization_id, subject, contact_id)
@@ -595,32 +570,10 @@ BEGIN
     VALUES (p_org, 'employee', p_label, 'Reportee', v_c);
   UPDATE contacts SET is_deleted = true WHERE id = v_c;
 
-  -- The three request tables: `detach` since migration 100, and the reason it
-  -- exists. Both contact columns point at the same person, so the purge has to
-  -- null two NOT-NULL-until-100 columns on one row.
-  SELECT id INTO v_user FROM users WHERE organization_id = p_org LIMIT 1;
-  IF v_user IS NULL THEN
-    INSERT INTO users (organization_id, email, first_name, last_name)
-      VALUES (p_org, p_label || '-admin@purge-test.example', 'Pat', 'Admin')
-      RETURNING id INTO v_user;
-  END IF;
-
   IF NOT EXISTS (SELECT 1 FROM catalog_items WHERE organization_id = p_org) THEN
     INSERT INTO catalog_items (organization_id, name, item_type) VALUES (p_org, p_label || '-item', 'service_request');
   END IF;
 
-  INSERT INTO asset_request_tiers (organization_id, name, category)
-    VALUES (p_org, p_label || '-tier', 'laptop') RETURNING id INTO v_tier;
-
-  INSERT INTO access_requests (organization_id, requester_id, for_contact_id, requested_services)
-    VALUES (p_org, v_c, v_c, '[]'::jsonb);
-  INSERT INTO asset_requests (organization_id, requester_id, for_contact_id, tier_id)
-    VALUES (p_org, v_c, v_c, v_tier);
-  INSERT INTO offboarding_requests (
-    organization_id, contact_id, reason, last_working_day, access_termination_date, created_by
-  ) VALUES (
-    p_org, v_c, 'resignation', CURRENT_DATE, CURRENT_DATE, v_user
-  );
   -- A catalog request: `detach` since migration 110 (its requester is a contact).
   INSERT INTO service_requests (organization_id, requester_id, catalog_item_id)
     VALUES (p_org, v_c, (SELECT id FROM catalog_items WHERE organization_id = p_org LIMIT 1));
@@ -689,12 +642,11 @@ BEGIN
   END LOOP;
 
   -- Anonymised, not emptied: the substance of the record is still readable.
-  SELECT COUNT(*) INTO v_count FROM offboarding_requests
+  SELECT COUNT(*) INTO v_count FROM service_requests
    WHERE organization_id = p_org
-     AND reason = 'resignation' AND last_working_day IS NOT NULL
-     AND request_number IS NOT NULL;
+     AND catalog_item_id IS NOT NULL AND request_number IS NOT NULL;
   ASSERT v_count = v_n,
-    format('%s: %s of %s offboarding record(s) kept their substance', p_test, v_count, v_n);
+    format('%s: %s of %s request record(s) kept their substance', p_test, v_count, v_n);
 END $fn$;
 
 -- --- T06: the single-contact path -------------------------------------------
@@ -872,12 +824,12 @@ BEGIN
 END $$;
 
 -- ===========================================================================
--- T09: the decision in migration 100, and the ways of getting it wrong.
+-- T09: the decision in migrations 100 and 110, and the ways of getting it wrong.
 --
--- A contact named on an access request, an asset request or an offboarding
--- request used to be impossible to delete. T06/T07 already show that the purge
--- now goes through and leaves a stamped, anonymised record; this test is about
--- the cheaper fixes that would ALSO make T06/T07 pass, and must not:
+-- A contact named as the requester of a catalog request used to be impossible
+-- to delete. T06/T07 already show that the purge now goes through and leaves a
+-- stamped, anonymised record; this test is about the cheaper fixes that would
+-- ALSO make T06/T07 pass, and must not:
 --
 --   * dropping NOT NULL and stopping there. Then a null link is ambiguous
 --     (erased, or never filled in?) and nothing stops a new request being
@@ -895,29 +847,21 @@ DO $$
 DECLARE
   v_org    uuid;
   v_c      uuid;
-  v_u      uuid;
-  v_tier   uuid;
+  v_item   uuid;
   v_caught text;
   v_count  int;
   v_stamp  timestamptz;
   r        record;
 BEGIN
   INSERT INTO organizations (name) VALUES ('contact purge erasure stamps') RETURNING id INTO v_org;
-  INSERT INTO users (organization_id, email, first_name, last_name)
-    VALUES (v_org, 'stamps@purge-test.example', 'Pat', 'Admin') RETURNING id INTO v_u;
   INSERT INTO contacts (organization_id, contact_type, first_name, last_name, is_deleted, deleted_at)
     VALUES (v_org, 'employee', 'Stamp', 'Subject', true, NOW() - interval '1 day')
     RETURNING id INTO v_c;
-  INSERT INTO asset_request_tiers (organization_id, name, category)
-    VALUES (v_org, 'stamp-tier', 'laptop') RETURNING id INTO v_tier;
+  INSERT INTO catalog_items (organization_id, name, item_type)
+    VALUES (v_org, 'stamp-item', 'service_request') RETURNING id INTO v_item;
 
-  INSERT INTO access_requests (organization_id, requester_id, for_contact_id, requested_services)
-    VALUES (v_org, v_c, v_c, '[]'::jsonb);
-  INSERT INTO asset_requests (organization_id, requester_id, for_contact_id, tier_id)
-    VALUES (v_org, v_c, v_c, v_tier);
-  INSERT INTO offboarding_requests (
-    organization_id, contact_id, reason, last_working_day, access_termination_date, created_by
-  ) VALUES (v_org, v_c, 'termination', CURRENT_DATE, CURRENT_DATE, v_u);
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id)
+    VALUES (v_org, v_c, v_item);
 
   -- Every stamp column named in the classification really exists, with the
   -- right type. A rename in the migration without one here would otherwise
@@ -935,9 +879,9 @@ BEGIN
   DELETE FROM contacts WHERE id = v_c;
 
   SELECT COUNT(*) INTO v_count FROM contacts WHERE id = v_c;
-  ASSERT v_count = 0, 'T09: the contact named on three requests still could not be purged';
+  ASSERT v_count = 0, 'T09: the contact named on a request still could not be purged';
 
-  SELECT requester_erased_at INTO v_stamp FROM access_requests WHERE organization_id = v_org;
+  SELECT requester_erased_at INTO v_stamp FROM service_requests WHERE organization_id = v_org;
   ASSERT v_stamp IS NOT NULL, 'T09: the link was nulled without being stamped';
   ASSERT v_stamp > NOW() - interval '1 minute',
     format('T09: the stamp is not the time of the erasure (%s)', v_stamp);
@@ -946,8 +890,8 @@ BEGIN
   -- was replaced rather than given up.
   v_caught := 'no error';
   BEGIN
-    INSERT INTO access_requests (organization_id, requester_id, for_contact_id, requested_services)
-      VALUES (v_org, NULL, NULL, '[]'::jsonb);
+    INSERT INTO service_requests (organization_id, requester_id, catalog_item_id)
+      VALUES (v_org, NULL, v_item);
     v_caught := 'ACCEPTED';
   EXCEPTION WHEN check_violation THEN v_caught := 'check_violation'; END;
   ASSERT v_caught = 'check_violation',
@@ -957,7 +901,7 @@ BEGIN
   -- Control 2: an anonymised row cannot be quietly un-explained.
   v_caught := 'no error';
   BEGIN
-    UPDATE access_requests SET requester_erased_at = NULL WHERE organization_id = v_org;
+    UPDATE service_requests SET requester_erased_at = NULL WHERE organization_id = v_org;
     v_caught := 'ACCEPTED';
   EXCEPTION WHEN check_violation THEN v_caught := 'check_violation'; END;
   ASSERT v_caught = 'check_violation',
@@ -965,14 +909,13 @@ BEGIN
 
   -- Control 3: the discriminator. Without the stamping trigger the CHECK has
   -- nothing to satisfy it, so the purge is refused again.
-  EXECUTE 'ALTER TABLE access_requests DISABLE TRIGGER trg_access_requests_requester_erasure';
-  EXECUTE 'ALTER TABLE access_requests DISABLE TRIGGER trg_access_requests_for_contact_erasure';
+  EXECUTE 'ALTER TABLE service_requests DISABLE TRIGGER trg_service_requests_requester_erasure';
 
   INSERT INTO contacts (organization_id, contact_type, first_name, last_name, is_deleted, deleted_at)
     VALUES (v_org, 'employee', 'No', 'Trigger', true, NOW() - interval '1 day')
     RETURNING id INTO v_c;
-  INSERT INTO access_requests (organization_id, requester_id, for_contact_id, requested_services)
-    VALUES (v_org, v_c, v_c, '[]'::jsonb);
+  INSERT INTO service_requests (organization_id, requester_id, catalog_item_id)
+    VALUES (v_org, v_c, v_item);
 
   v_caught := 'no error';
   BEGIN
@@ -980,8 +923,7 @@ BEGIN
     v_caught := 'DELETED';
   EXCEPTION WHEN check_violation THEN v_caught := 'check_violation'; END;
 
-  EXECUTE 'ALTER TABLE access_requests ENABLE TRIGGER trg_access_requests_requester_erasure';
-  EXECUTE 'ALTER TABLE access_requests ENABLE TRIGGER trg_access_requests_for_contact_erasure';
+  EXECUTE 'ALTER TABLE service_requests ENABLE TRIGGER trg_service_requests_requester_erasure';
 
   ASSERT v_caught = 'check_violation',
     format('T09: with the stamping trigger off the purge was %s — so the trigger '

@@ -10,12 +10,12 @@ import { getOrgId } from '@/lib/org'
  * Rewritten 2026-04-27 (policy-audience Phase 1, migration 081):
  * compliance counts now consume `kb_article_audience_count(article_id)` and
  * `kb_article_owes(article_id, user_id)` — single source of truth that
- * honors all 7 `required_for_*` axes (roles, departments, job_titles,
- * employment_types, contact_groups, companies, locations) plus the
+ * honors all 6 `required_for_*` axes (roles, departments, job_titles,
+ * employment_types, companies, locations) plus the
  * `required_for_audience_kind` enum (none / internal / targeted).
  *
- * Pre-rewrite, `total_assigned` only honored `visible_to_contact_groups`
- * and silently fell back to "every user in the org" — producing wrong
+ * Pre-rewrite, `total_assigned` only honored a contact group audience
+ * (removed in migration 116) and silently fell back to "every user in the org" — producing wrong
  * compliance percentages for any policy targeting a subset by role,
  * department, job_title, etc.
  */

@@ -62,7 +62,9 @@ import { removeAllLinksOf } from '@/lib/item-links'
  * stamped, and a trigger that stamps it as the FK nulls the link. So the shape
  * of the old bug — a `NOT NULL` column with an `ON DELETE SET NULL` foreign key
  * that the purge does not delete — is now checked against the live schema by
- * T08 rather than recorded in a list here.
+ * T08 rather than recorded in a list here. (Migration 116 removed the three
+ * request tables, which nothing used; service_requests.requester_id, given the
+ * same treatment in 110, is the stamped column today.)
  */
 export type ContactLinkDisposition = 'delete' | 'detach'
 
@@ -91,15 +93,10 @@ export interface ContactLinkColumn {
  */
 export const CONTACT_LINK_COLUMNS: readonly ContactLinkColumn[] = [
   // ---- delete: meaningless without the person --------------------------------
-  { table: 'contact_tags', column: 'contact_id', disposition: 'delete', why: 'a tag applied to nobody' },
-  { table: 'contact_group_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody' },
   { table: 'dynamic_group_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody; recomputed anyway' },
-  { table: 'contact_files', column: 'contact_id', disposition: 'delete', why: 'files attached to the person' },
-  { table: 'email_preferences', column: 'contact_id', disposition: 'delete', why: "a preference belonging to nobody" },
   { table: 'kb_contributors', column: 'contact_id', disposition: 'delete', why: 'contribution credit for a person who is gone' },
   { table: 'kb_permissions', column: 'contact_id', disposition: 'delete', why: 'a grant to nobody is a grant nobody can audit' },
   { table: 'team_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody' },
-  { table: 'workspace_members', column: 'contact_id', disposition: 'delete', why: 'membership of nobody' },
 
   // ---- detach: the record outlives the person --------------------------------
   { table: 'tickets', column: 'contact_id', disposition: 'detach', why: 'the ticket and its history are a record of work done' },
@@ -111,32 +108,11 @@ export const CONTACT_LINK_COLUMNS: readonly ContactLinkColumn[] = [
   { table: 'contacts', column: 'reports_to_id', disposition: 'detach', why: 'other people keep their rows; they just report to nobody' },
   { table: 'users', column: 'contact_id', disposition: 'detach', why: 'the login account is handled by user offboarding, not by this purge' },
 
-  // ---- detach, by the decision in migration 100 ------------------------------
-  // These five were the `blocks` cases: NOT NULL against an ON DELETE SET NULL
-  // foreign key, so the purge was refused outright. They hold approval
-  // decisions, fulfilments and termination dates — records of what was decided,
-  // which outlive the person exactly as a ticket does — and `legal_hold` already
-  // exists for the case where a person's records really must be kept. So the
-  // identity goes and the record stays, stamped with when that happened.
-  { table: 'access_requests', column: 'requester_id', disposition: 'detach',
-    erasedAtColumn: 'requester_erased_at',
-    why: 'the request and its approval decision are a record of work done; who asked is erased with them' },
-  { table: 'access_requests', column: 'for_contact_id', disposition: 'detach',
-    erasedAtColumn: 'for_contact_erased_at',
-    why: 'what access was granted, and by whom, must stay auditable; who it was for is erased' },
-  { table: 'asset_requests', column: 'requester_id', disposition: 'detach',
-    erasedAtColumn: 'requester_erased_at',
-    why: 'the approval chain and fulfilment are the provenance of the asset; who asked is erased' },
-  { table: 'asset_requests', column: 'for_contact_id', disposition: 'detach',
-    erasedAtColumn: 'for_contact_erased_at',
-    why: 'as above — the asset record needs the request, not the person' },
-  { table: 'offboarding_requests', column: 'contact_id', disposition: 'detach',
-    erasedAtColumn: 'contact_erased_at',
-    why: 'termination dates and the retrieval tasks hanging off this row are what was actually done; the person is erased' },
-
-  // ---- detach, by the same decision, in migration 110 ------------------------
-  // service_requests.requester_id referred to users until 110; it is a contact
-  // now, and a catalog request is the same kind of record as an access request.
+  // ---- detach, with an erasure stamp (migrations 100 and 110) ---------------
+  // A NOT NULL requester against an ON DELETE SET NULL key made the contact
+  // impossible to purge. The column is nullable now, and a trigger stamps when
+  // the link was erased so a null is never ambiguous. service_requests.requester_id
+  // referred to users until 110; it is a contact now.
   { table: 'service_requests', column: 'requester_id', disposition: 'detach',
     erasedAtColumn: 'requester_erased_at',
     why: 'the request and its approval decision are a record of work done; who asked is erased' },

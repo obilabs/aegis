@@ -1,47 +1,49 @@
 --
 -- Aegis ITSM — consolidated fresh-install schema
 --
--- REGENERATED 2026-08-17 from a database built by the PREVIOUS init.sql plus
--- every migration 088-097, then dumped schema-only. It is now COMPLETE on its
+-- REGENERATED 2026-12-12 from a database built by the PREVIOUS init.sql plus
+-- every migration through 116, then dumped schema-only. It is COMPLETE on its
 -- own: `psql -f database/init.sql` produces the same schema the container boot
 -- produces, with no migration chain required.
 --
--- Why this was needed: the old init.sql was a PRE-092 SNAPSHOT. Everything in
--- migrations 090 (email_attempts), 092 (MTP pairing moved onto api_keys) and
--- 093 (the entire cascade-revocation schema) was absent, and it still shipped
--- the `mtp_pairings` table that 092 DROPS. Containers were fine because the
--- entrypoint applies migrations; anyone following the documented
--- `psql -f init.sql` instruction got a database where MTP pairing and cascade
--- revocation both broke at runtime — and, trusting "complete schema", would
--- have debugged the code instead of the schema.
+-- Migration 116 removed the tables no application code used (and the views
+-- and functions that only served them). Because this file is rebuilt from the
+-- result, a fresh install never creates those tables, nor the ones migrations
+-- 092, 107, 108 and 111 used to create-then-drop. Nothing before v1.0.0 is
+-- carried over: there are no *_legacy_backup tables.
 --
--- TWO THINGS THIS FILE DELIBERATELY DOES:
+-- THREE THINGS THIS FILE DELIBERATELY DOES:
 --
 -- 1. It EXCLUDES the `pgboss` schema. pg-boss creates its own schema at
 --    runtime; baking it in caused the drift fixed in 376907d. A naive pg_dump
 --    re-introduces it — regenerate with `--exclude-schema=pgboss` or that bug
 --    comes straight back.
 --
--- 2. It PRE-POPULATES `schema_migrations` with 088-098 at the end (098 is
---    appended DDL after the dump, schema-qualified). The
+-- 2. It re-applies the audit_log ACL from migration 099 after the dump
+--    (role-agnostic: the dump is taken --no-privileges, and its GRANT lines
+--    would name the role of whoever ran pg_dump).
+--
+-- 3. It PRE-POPULATES `schema_migrations` with every migration folded in, at
+--    the end (schema-qualified: pg_dump resets search_path to ''). The
 --    entrypoint runs init.sql and THEN the migration loop; without this the
---    loop would re-apply ten migrations against a schema that already has
---    everything. Marking them applied is what makes "fresh install = one flat
---    schema, no migration chain" true rather than aspirational.
+--    loop would re-apply migrations against a schema that already has
+--    everything.
 --
 -- The migrations directory is RETAINED: it is the upgrade path for databases
 -- created before this consolidation. Do not delete it.
 --
 -- TO REGENERATE (after adding a migration):
---   docker exec aegis-db pg_dump -U aegis -d aegis --schema-only \n--     --no-owner --no-privileges --exclude-schema=pgboss > init.sql
---   then re-append the seed INSERTs and the schema_migrations block at the end.
+--   build a database from this file plus the new migration, then
+--   pg_dump --schema-only --no-owner --no-privileges --exclude-schema=pgboss
+--   and re-append the three blocks after "PostgreSQL database dump complete":
+--   the seed INSERTs, the audit_log ACL and the schema_migrations ledger.
 --
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict QH3wgHWHMd4LAj5VShf9Kvt3NkqEDbYYIhRBhBCiIMvtrAqtICsFTF0Lleq86eI
+\restrict S4eb08iWBHNeDkLJUjYEsFCekbzkX8oLgK7zKOIxDHTF3wg3cXXpPBcrxHLMVOq
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
@@ -231,29 +233,6 @@ $$;
 
 
 --
--- Name: acknowledge_dns_alert(uuid, uuid, boolean, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.acknowledge_dns_alert(p_alert_id uuid, p_user_id uuid, p_is_expected boolean DEFAULT false, p_notes text DEFAULT NULL::text) RETURNS boolean
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    UPDATE dns_change_alerts
-    SET
-        status = 'acknowledged',
-        acknowledged_by = p_user_id,
-        acknowledged_at = NOW(),
-        is_expected = COALESCE(p_is_expected, is_expected),
-        resolution_notes = COALESCE(p_notes, resolution_notes),
-        updated_at = NOW()
-    WHERE id = p_alert_id;
-
-    RETURN FOUND;
-END;
-$$;
-
-
---
 -- Name: acknowledge_kb_article(uuid, uuid, uuid, character varying, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -278,38 +257,6 @@ BEGIN
     ON CONFLICT DO NOTHING;
     
     RETURN FOUND;
-END;
-$$;
-
-
---
--- Name: add_contribution_columns(text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.add_contribution_columns(p_table_name text) RETURNS void
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    -- Soft delete columns
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT false', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS deleted_by_user_id UUID REFERENCES users(id)', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS deleted_by_provider_id UUID REFERENCES provider_api_keys(id)', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS deleted_by_name VARCHAR(200)', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS delete_reason TEXT', p_table_name);
-    
-    -- Contribution tracking
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS created_by_provider_id UUID REFERENCES provider_api_keys(id)', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS created_by_provider_name VARCHAR(200)', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS last_modified_by_provider_id UUID REFERENCES provider_api_keys(id)', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS last_modified_by_provider_name VARCHAR(200)', p_table_name);
-    
-    -- Restoration tracking
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS restored_at TIMESTAMP WITH TIME ZONE', p_table_name);
-    EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS restored_by_user_id UUID REFERENCES users(id)', p_table_name);
-    
-    -- Create index for soft delete queries
-    EXECUTE format('CREATE INDEX IF NOT EXISTS idx_%I_deleted ON %I(is_deleted) WHERE is_deleted = true', p_table_name, p_table_name);
 END;
 $$;
 
@@ -363,6 +310,20 @@ BEGIN
     LEFT JOIN ticket_categories tc ON t.category_id = tc.id
     WHERE t.id = p_ticket_id
       AND t.organization_id = v_session.organization_id;
+END;
+$$;
+
+
+--
+-- Name: ai_prompt_versions_immutable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ai_prompt_versions_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'ai_prompt_versions is append-only: % refused', TG_OP
+    USING ERRCODE = 'integrity_constraint_violation';
 END;
 $$;
 
@@ -457,59 +418,6 @@ $$;
 
 
 --
--- Name: approve_category_request(uuid, uuid, character varying, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.approve_category_request(p_request_id uuid, p_reviewed_by uuid, p_final_name character varying DEFAULT NULL::character varying, p_notes text DEFAULT NULL::text) RETURNS uuid
-    LANGUAGE plpgsql
-    AS $$ -- Returns created category ID
-DECLARE
-    v_request RECORD;
-    v_category_id UUID;
-BEGIN
-    SELECT * INTO v_request FROM category_requests WHERE id = p_request_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Category request not found';
-    END IF;
-    
-    -- Create the category
-    INSERT INTO ticket_categories (
-        workspace_id,
-        organization_id,
-        name,
-        parent_id,
-        base_type,
-        created_by
-    ) VALUES (
-        v_request.workspace_id,
-        v_request.organization_id,
-        COALESCE(p_final_name, v_request.suggested_name),
-        v_request.suggested_parent_id,
-        COALESCE(v_request.suggested_base_type, 'service_request'),
-        p_reviewed_by
-    )
-    RETURNING id INTO v_category_id;
-    
-    -- Update request
-    UPDATE category_requests
-    SET status = 'approved',
-        reviewed_by = p_reviewed_by,
-        reviewed_at = NOW(),
-        review_notes = p_notes,
-        created_category_id = v_category_id
-    WHERE id = p_request_id;
-    
-    -- Update sample tickets to use new category
-    UPDATE tickets
-    SET category_id = v_category_id
-    WHERE id = ANY(v_request.sample_ticket_ids);
-    
-    RETURN v_category_id;
-END;
-$$;
-
-
---
 -- Name: assign_onboarding_policies(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -558,6 +466,229 @@ BEGIN
     RETURN v_count;
 END;
 $$;
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: audit_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_log (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    actor_type character varying(20) NOT NULL,
+    user_id uuid,
+    provider_user_id uuid,
+    provider_id uuid,
+    actor_email character varying(255),
+    actor_name character varying(255),
+    actor_ip character varying(45),
+    action character varying(100) NOT NULL,
+    action_category character varying(20),
+    entity_type character varying(50),
+    entity_id uuid,
+    entity_name character varying(255),
+    old_values jsonb,
+    new_values jsonb,
+    changed_fields text[],
+    success boolean DEFAULT true,
+    error_message text,
+    created_at timestamp with time zone DEFAULT now(),
+    revoked_by_cascade_id uuid,
+    chain_seq bigint NOT NULL,
+    hash_version smallint DEFAULT 1 NOT NULL,
+    previous_hash character varying(64),
+    record_hash character varying(64),
+    CONSTRAINT audit_log_hash_version_consistent CHECK ((((hash_version = 0) AND (record_hash IS NULL) AND (previous_hash IS NULL)) OR ((hash_version >= 1) AND (record_hash IS NOT NULL))))
+);
+
+
+--
+-- Name: TABLE audit_log; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.audit_log IS 'APPEND-ONLY, hash-chained audit trail. UPDATE / DELETE / TRUNCATE are rejected by trigger and revoked at the table ACL. Verify with SELECT * FROM verify_audit_log_chain(). See migration 098 and docs/AUDIT_LOG_INTEGRITY.md.';
+
+
+--
+-- Name: COLUMN audit_log.chain_seq; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.audit_log.chain_seq IS 'Total append order. Assigned under an advisory lock so it agrees with the hash links. Gaps are expected (rolled-back appends) and harmless.';
+
+
+--
+-- Name: COLUMN audit_log.hash_version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.audit_log.hash_version IS '0 = written before migration 098, never hash-protected (record_hash IS NULL). 1 = canonical payload v1.';
+
+
+--
+-- Name: COLUMN audit_log.previous_hash; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.audit_log.previous_hash IS 'record_hash of the preceding chained row; NULL for the genesis row.';
+
+
+--
+-- Name: COLUMN audit_log.record_hash; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.audit_log.record_hash IS 'sha256 hex of this row''s canonical payload (see audit_log_canonical_payload_v1), which includes previous_hash.';
+
+
+--
+-- Name: audit_log_canonical_payload_v1(public.audit_log); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_log_canonical_payload_v1(r public.audit_log) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT 'aegis.audit_log.v1|22|'
+      || audit_log_hash_field(r.id::text)
+      || audit_log_hash_field(r.organization_id::text)
+      || audit_log_hash_field(r.actor_type)
+      || audit_log_hash_field(r.user_id::text)
+      || audit_log_hash_field(r.provider_user_id::text)
+      || audit_log_hash_field(r.provider_id::text)
+      || audit_log_hash_field(r.actor_email)
+      || audit_log_hash_field(r.actor_name)
+      || audit_log_hash_field(r.actor_ip)
+      || audit_log_hash_field(r.action)
+      || audit_log_hash_field(r.action_category)
+      || audit_log_hash_field(r.entity_type)
+      || audit_log_hash_field(r.entity_id::text)
+      || audit_log_hash_field(r.entity_name)
+      || audit_log_hash_field(r.old_values::text)
+      || audit_log_hash_field(r.new_values::text)
+      || audit_log_hash_field(r.changed_fields::text)
+      || audit_log_hash_field(r.success::text)
+      || audit_log_hash_field(r.error_message)
+      || audit_log_hash_field(
+           to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+      || audit_log_hash_field(r.revoked_by_cascade_id::text)
+      || audit_log_hash_field(r.previous_hash);
+$$;
+
+
+--
+-- Name: FUNCTION audit_log_canonical_payload_v1(r public.audit_log); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.audit_log_canonical_payload_v1(r public.audit_log) IS 'Canonical, unambiguous serialisation of an audit_log row (22 length-prefixed fields incl. previous_hash). See the header of migration 098 for the field list. Never edit in place — add a v2.';
+
+
+--
+-- Name: audit_log_chain_before_insert(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_log_chain_before_insert() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_previous_hash varchar(64);
+BEGIN
+  -- Serialise appenders for the whole transaction. Without this, two
+  -- concurrent inserts read the same chain head and fork the chain, which is
+  -- indistinguishable from tampering at verification time. Key 7741098 is this
+  -- migration's number; it is this table's lock and nothing else's.
+  PERFORM pg_advisory_xact_lock(7741098);
+
+  SELECT record_hash INTO v_previous_hash
+    FROM audit_log
+   WHERE hash_version >= 1
+   ORDER BY chain_seq DESC
+   LIMIT 1;
+
+  -- The chain's framing is the database's to set, never the caller's.
+  NEW.chain_seq     := nextval('audit_log_chain_seq');
+  NEW.hash_version  := 1;
+  NEW.previous_hash := v_previous_hash;
+  NEW.record_hash   := audit_log_record_hash(NEW);
+
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: audit_log_hash_field(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_log_hash_field(p_value text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+  SELECT CASE
+           WHEN p_value IS NULL THEN '-1:'
+           ELSE octet_length(p_value)::text || ':' || p_value
+         END;
+$$;
+
+
+--
+-- Name: FUNCTION audit_log_hash_field(p_value text); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.audit_log_hash_field(p_value text) IS 'Length-prefixed (netstring-style) encoding of one audit field, so free-text values cannot shift bytes across a field boundary. NULL is -1:, empty string is 0:.';
+
+
+--
+-- Name: audit_log_record_hash(public.audit_log); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_log_record_hash(r public.audit_log) RETURNS character varying
+    LANGUAGE plpgsql IMMUTABLE
+    AS $$
+BEGIN
+  IF COALESCE(r.hash_version, 1) <> 1 THEN
+    RAISE EXCEPTION 'audit_log: no canonical payload for hash_version % (row id=%)',
+      r.hash_version, r.id
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
+  RETURN encode(sha256(convert_to(public.audit_log_canonical_payload_v1(r), 'UTF8')), 'hex');
+END $$;
+
+
+--
+-- Name: audit_log_reject_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_log_reject_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION
+      'audit_log is append-only: DELETE rejected (id=%, chain_seq=%)', OLD.id, OLD.chain_seq
+      USING ERRCODE = 'integrity_constraint_violation',
+            DETAIL  = 'Audit history is immutable and hash-chained; removing this row would break the chain for every row after it.',
+            HINT    = 'Nothing in Aegis may delete audit rows. Record the correction as a NEW audit event. Retention purges delete the audited entities, never the audit trail.';
+  END IF;
+
+  RAISE EXCEPTION
+    'audit_log is append-only: UPDATE rejected (id=%, chain_seq=%)', OLD.id, OLD.chain_seq
+    USING ERRCODE = 'integrity_constraint_violation',
+          DETAIL  = 'Audit history is immutable and hash-chained; editing this row would invalidate its record_hash.',
+          HINT    = 'Nothing in Aegis may edit audit rows. Record the correction as a NEW audit event.';
+END $$;
+
+
+--
+-- Name: audit_log_reject_truncate(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_log_reject_truncate() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'audit_log is append-only: TRUNCATE rejected'
+    USING ERRCODE = 'integrity_constraint_violation',
+          DETAIL  = 'Audit history is immutable and hash-chained; TRUNCATE would destroy the whole chain at once.',
+          HINT    = 'There is no supported way to clear the audit trail.';
+END $$;
 
 
 --
@@ -741,129 +872,6 @@ $$;
 
 
 --
--- Name: can_delegate_action(uuid, uuid, character varying, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.can_delegate_action(actor_uuid uuid, target_uuid uuid, action_name character varying, org_uuid uuid) RETURNS boolean
-    LANGUAGE plpgsql STABLE
-    AS $$
-DECLARE
-    can_perform BOOLEAN := false;
-    rule RECORD;
-BEGIN
-    -- Check each delegation rule
-    FOR rule IN
-        SELECT dr.*
-        FROM delegation_rules dr
-        WHERE dr.organization_id = org_uuid
-        AND dr.action = action_name
-        AND dr.is_active = true
-        AND (dr.starts_at IS NULL OR dr.starts_at <= NOW())
-        AND (dr.ends_at IS NULL OR dr.ends_at > NOW())
-    LOOP
-        -- Check if actor matches delegator criteria
-        IF rule.delegator_type = 'manager' THEN
-            -- Check if actor is manager of target
-            IF rule.target_scope = 'direct_reports' THEN
-                SELECT EXISTS(
-                    SELECT 1 FROM manager_relationships mr
-                    WHERE mr.manager_id = actor_uuid
-                    AND mr.user_id = target_uuid
-                    AND mr.is_active = true
-                    AND mr.relationship_type = 'direct'
-                ) INTO can_perform;
-            ELSIF rule.target_scope = 'all' THEN
-                SELECT EXISTS(
-                    SELECT 1 FROM get_subordinates(actor_uuid) gs
-                    WHERE gs.user_id = target_uuid
-                ) INTO can_perform;
-            END IF;
-        ELSIF rule.delegator_type = 'group_owner' THEN
-            -- Check if actor is owner of a group containing target
-            SELECT EXISTS(
-                SELECT 1 FROM user_groups ug
-                INNER JOIN user_group_memberships ugm ON ug.id = ugm.group_id
-                WHERE ug.owner_id = actor_uuid
-                AND ugm.user_id = target_uuid
-            ) INTO can_perform;
-        ELSIF rule.delegator_type = 'user' AND rule.delegator_id = actor_uuid THEN
-            can_perform := true;
-        ELSIF rule.delegator_type = 'role' THEN
-            -- Check if actor has the specified role
-            SELECT EXISTS(
-                SELECT 1 FROM users u
-                WHERE u.id = actor_uuid
-                AND u.role_id = rule.delegator_id
-            ) INTO can_perform;
-        END IF;
-
-        IF can_perform THEN
-            RETURN true;
-        END IF;
-    END LOOP;
-
-    RETURN false;
-END;
-$$;
-
-
---
--- Name: can_request_tier(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.can_request_tier(p_contact_id uuid, p_tier_id uuid) RETURNS boolean
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_contact RECORD;
-    v_tier RECORD;
-    v_rules JSONB;
-BEGIN
-    -- Get contact info
-    SELECT * INTO v_contact FROM contacts WHERE id = p_contact_id;
-    IF NOT FOUND THEN RETURN false; END IF;
-    
-    -- Get tier and eligibility rules
-    SELECT * INTO v_tier FROM asset_request_tiers WHERE id = p_tier_id AND is_active = true;
-    IF NOT FOUND THEN RETURN false; END IF;
-    
-    v_rules := v_tier.eligibility_rules;
-    
-    -- Check contact type
-    IF v_rules ? 'contact_types' AND jsonb_array_length(v_rules->'contact_types') > 0 THEN
-        IF NOT (v_rules->'contact_types' ? v_contact.contact_type) THEN
-            RETURN false;
-        END IF;
-    END IF;
-    
-    -- Check department (if not "*" for all)
-    IF v_rules ? 'departments' AND NOT (v_rules->'departments' ? '*') THEN
-        IF NOT (v_rules->'departments' ? v_contact.department) THEN
-            RETURN false;
-        END IF;
-    END IF;
-    
-    -- Check job title (if specified)
-    IF v_rules ? 'job_titles' AND jsonb_array_length(v_rules->'job_titles') > 0 THEN
-        IF NOT (v_rules->'job_titles' ? v_contact.job_title) THEN
-            RETURN false;
-        END IF;
-    END IF;
-    
-    -- Check tenure (if specified)
-    IF v_rules ? 'min_tenure_days' AND (v_rules->>'min_tenure_days')::INT > 0 THEN
-        IF v_contact.start_date IS NULL OR 
-           (CURRENT_DATE - v_contact.start_date) < (v_rules->>'min_tenure_days')::INT THEN
-            RETURN false;
-        END IF;
-    END IF;
-    
-    RETURN true;
-END;
-$$;
-
-
---
 -- Name: can_user_perform_kb_action(uuid, character varying, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -917,63 +925,6 @@ $$;
 
 
 --
--- Name: check_certificate_expiry(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.check_certificate_expiry() RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_cert RECORD;
-    v_days INT;
-    v_alerts_created INT := 0;
-BEGIN
-    -- Find certificates that need alerts
-    FOR v_cert IN
-        SELECT c.*, c.expires_at - CURRENT_DATE as days_remaining
-        FROM certificates c
-        WHERE c.archived_at IS NULL
-        AND c.status = 'active'
-        AND c.expires_at <= CURRENT_DATE + 90
-    LOOP
-        v_days := v_cert.days_remaining;
-
-        -- Check if we should send alert for this threshold
-        IF v_days = ANY(v_cert.alert_days_before) THEN
-            -- Check if we already sent this alert
-            IF NOT EXISTS (
-                SELECT 1 FROM certificate_alerts
-                WHERE certificate_id = v_cert.id
-                AND days_until_expiry = v_days
-                AND created_at > CURRENT_DATE - 1
-            ) THEN
-                INSERT INTO certificate_alerts (
-                    organization_id, certificate_id, days_until_expiry,
-                    alert_type
-                ) VALUES (
-                    v_cert.organization_id, v_cert.id, v_days,
-                    CASE
-                        WHEN v_days <= 0 THEN 'expired'
-                        WHEN v_days <= 7 THEN 'expiry_warning'
-                        ELSE 'expiry_warning'
-                    END
-                );
-
-                UPDATE certificates
-                SET last_alert_sent_at = NOW()
-                WHERE id = v_cert.id;
-
-                v_alerts_created := v_alerts_created + 1;
-            END IF;
-        END IF;
-    END LOOP;
-
-    RETURN v_alerts_created;
-END;
-$$;
-
-
---
 -- Name: check_provider_permission(uuid, character varying, character varying, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1016,121 +967,6 @@ $$;
 
 
 --
--- Name: clone_job_title(uuid, character varying, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.clone_job_title(p_source_id uuid, p_new_name character varying, p_new_department_id uuid DEFAULT NULL::uuid, p_created_by uuid DEFAULT NULL::uuid) RETURNS uuid
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_source RECORD;
-    v_new_id UUID;
-    v_new_profile_id UUID;
-BEGIN
-    -- Get source job title
-    SELECT * INTO v_source FROM job_titles WHERE id = p_source_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Source job title not found';
-    END IF;
-    
-    -- Create new job title
-    INSERT INTO job_titles (
-        organization_id, name, description, department_id, level, 
-        cloned_from_id, clone_notes
-    ) VALUES (
-        v_source.organization_id,
-        p_new_name,
-        v_source.description || ' (Cloned from ' || v_source.name || ')',
-        COALESCE(p_new_department_id, v_source.department_id),
-        v_source.level,
-        p_source_id,
-        'Cloned from: ' || v_source.name || ' on ' || NOW()::DATE
-    )
-    RETURNING id INTO v_new_id;
-    
-    -- Clone access profile if exists
-    IF v_source.default_access_profile_id IS NOT NULL THEN
-        INSERT INTO access_profiles (
-            organization_id, name, description, is_default
-        )
-        SELECT 
-            organization_id,
-            p_new_name || ' Profile',
-            'Access profile for ' || p_new_name || ' (cloned from ' || v_source.name || ')',
-            false
-        FROM access_profiles WHERE id = v_source.default_access_profile_id
-        RETURNING id INTO v_new_profile_id;
-        
-        -- Clone profile items
-        INSERT INTO access_profile_items (
-            profile_id, item_type, service_id, asset_tier_id, 
-            item_name, item_description, is_required, is_optional, 
-            quantity, provisioning_notes
-        )
-        SELECT 
-            v_new_profile_id, item_type, service_id, asset_tier_id,
-            item_name, item_description, is_required, is_optional,
-            quantity, provisioning_notes
-        FROM access_profile_items WHERE profile_id = v_source.default_access_profile_id;
-        
-        -- Link new profile to new job title
-        UPDATE job_titles SET default_access_profile_id = v_new_profile_id WHERE id = v_new_id;
-    END IF;
-    
-    RETURN v_new_id;
-END;
-$$;
-
-
---
--- Name: complete_maintenance(uuid, uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.complete_maintenance(p_schedule_id uuid, p_performed_by uuid, p_work_performed text DEFAULT NULL::text, p_ticket_id uuid DEFAULT NULL::uuid) RETURNS boolean
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_schedule RECORD;
-    v_next_date DATE;
-BEGIN
-    SELECT * INTO v_schedule FROM maintenance_schedules WHERE id = p_schedule_id;
-    IF NOT FOUND THEN
-        RETURN false;
-    END IF;
-
-    -- Calculate next maintenance date
-    v_next_date := CASE v_schedule.frequency_type
-        WHEN 'days' THEN CURRENT_DATE + (v_schedule.frequency_value || ' days')::INTERVAL
-        WHEN 'weeks' THEN CURRENT_DATE + (v_schedule.frequency_value || ' weeks')::INTERVAL
-        WHEN 'months' THEN CURRENT_DATE + (v_schedule.frequency_value || ' months')::INTERVAL
-        WHEN 'years' THEN CURRENT_DATE + (v_schedule.frequency_value || ' years')::INTERVAL
-        ELSE CURRENT_DATE + INTERVAL '30 days'
-    END;
-
-    -- Record history
-    INSERT INTO maintenance_history (
-        schedule_id, performed_at, scheduled_for,
-        performed_by, work_performed, ticket_id,
-        result, next_maintenance_at
-    ) VALUES (
-        p_schedule_id, NOW(), v_schedule.next_maintenance_at,
-        p_performed_by, p_work_performed, p_ticket_id,
-        'completed', v_next_date
-    );
-
-    -- Update schedule
-    UPDATE maintenance_schedules SET
-        last_maintenance_at = CURRENT_DATE,
-        next_maintenance_at = v_next_date,
-        updated_at = NOW()
-    WHERE id = p_schedule_id;
-
-    RETURN true;
-END;
-$$;
-
-
---
 -- Name: compute_scheduling_active_from(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1166,17 +1002,17 @@ BEGIN
   SELECT jsonb_build_object(
     'open_tickets', (SELECT COUNT(*) FROM tickets t LEFT JOIN ticket_statuses ts ON t.status_id = ts.id WHERE t.contact_id = p_contact_id AND (ts.name IS NULL OR ts.name NOT IN ('Closed', 'Resolved'))),
     'closed_tickets', (SELECT COUNT(*) FROM tickets t JOIN ticket_statuses ts ON t.status_id = ts.id WHERE t.contact_id = p_contact_id AND ts.name IN ('Closed', 'Resolved')),
-    'credentials', (SELECT COUNT(*) FROM contact_credentials WHERE contact_id = p_contact_id),
+    'credentials', (SELECT COUNT(*) FROM item_links il WHERE il.a_type = 'contact' AND il.a_id = p_contact_id AND il.b_type = 'credential'),
     'kb_articles', (SELECT COUNT(*) FROM kb_contributors WHERE contact_id = p_contact_id),
+    'group_memberships', (SELECT COUNT(*) FROM dynamic_group_members WHERE contact_id = p_contact_id AND is_active = true),
     'documents', (SELECT COUNT(*) FROM documents WHERE created_by = (SELECT u.id FROM users u WHERE u.contact_id = p_contact_id LIMIT 1)),
-    'access_requests', (SELECT COUNT(*) FROM access_requests WHERE for_contact_id = p_contact_id OR requester_id = p_contact_id),
-    'group_memberships', (SELECT COUNT(*) FROM contact_group_members WHERE contact_id = p_contact_id),
-    'asset_assignments', (SELECT COUNT(*) FROM asset_contacts WHERE contact_id = p_contact_id),
+    'asset_assignments', (SELECT COUNT(*) FROM item_links il WHERE il.a_type = 'asset' AND il.b_type = 'contact' AND il.b_id = p_contact_id),
     'onboarding_requests', (SELECT COUNT(*) FROM onboarding_requests WHERE contact_id = p_contact_id),
-    'offboarding_requests', (SELECT COUNT(*) FROM offboarding_requests WHERE contact_id = p_contact_id),
     'projects', (SELECT COUNT(*) FROM projects WHERE contact_id = p_contact_id),
     'team_memberships', (SELECT COUNT(*) FROM team_members WHERE contact_id = p_contact_id),
-    'service_ownerships', (SELECT COUNT(*) FROM service_owners WHERE contact_id = p_contact_id)
+    'service_ownerships', (SELECT COUNT(*) FROM item_links il
+                            WHERE il.a_type = 'contact' AND il.a_id = p_contact_id AND il.b_type = 'service'
+                              AND il.role IN ('service_owner', 'owner'))
   ) INTO result;
 
   RETURN result;
@@ -1185,53 +1021,98 @@ $$;
 
 
 --
--- Name: create_project_from_template(uuid, character varying, uuid, uuid, date); Type: FUNCTION; Schema: public; Owner: -
+-- Name: contacts_reporting_check(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.create_project_from_template(p_template_id uuid, p_name character varying, p_contact_id uuid DEFAULT NULL::uuid, p_manager_id uuid DEFAULT NULL::uuid, p_start_date date DEFAULT CURRENT_DATE) RETURNS uuid
+CREATE FUNCTION public.contacts_reporting_check() RETURNS void
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    v_template RECORD;
-    v_project_id UUID;
-    v_task JSONB;
+  v_self  bigint;
+  v_loops bigint;
+  v_cross bigint;
 BEGIN
-    SELECT * INTO v_template FROM project_templates WHERE id = p_template_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Template not found';
+  SELECT count(*) INTO v_self FROM public.contacts WHERE reports_to_id = id;
+  WITH RECURSIVE up AS (
+    SELECT c.id AS start_id, c.reports_to_id AS cur, 1 AS depth
+      FROM public.contacts c WHERE c.reports_to_id IS NOT NULL AND c.reports_to_id <> c.id
+    UNION ALL
+    SELECT up.start_id, m.reports_to_id, up.depth + 1
+      FROM up JOIN public.contacts m ON m.id = up.cur
+     WHERE m.reports_to_id IS NOT NULL AND up.cur <> up.start_id AND up.depth < 100
+  )
+  SELECT count(DISTINCT start_id) INTO v_loops FROM up WHERE cur = start_id;
+  SELECT count(*) INTO v_cross FROM public.contacts c JOIN public.contacts m ON m.id = c.reports_to_id
+   WHERE m.organization_id <> c.organization_id;
+  IF v_self + v_loops + v_cross > 0 THEN
+    RAISE EXCEPTION 'contacts: reporting lines to fix first: % contacts are their own manager, % are in a reporting loop, % have a manager in another organization. Fix them (Contacts > Manager), then run migration 115 again.',
+      v_self, v_loops, v_cross;
+  END IF;
+END $$;
+
+
+--
+-- Name: FUNCTION contacts_reporting_check(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.contacts_reporting_check() IS 'Raises with counts (no names) when a contact is their own manager, in a reporting loop, or has a manager in another organization (migration 115).';
+
+
+--
+-- Name: contacts_reports_to_check(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.contacts_reports_to_check() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_mgr   public.contacts%ROWTYPE;
+  v_cur   uuid;
+  v_depth int := 0;
+BEGIN
+  IF NEW.reports_to_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.reports_to_id = NEW.id THEN
+    RAISE EXCEPTION 'A person cannot be their own manager'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
+  END IF;
+  -- One reporting-line change per organization at a time, so two changes
+  -- made at once cannot close a loop between them.
+  PERFORM pg_advisory_xact_lock(hashtext('contacts_reports_to:' || NEW.organization_id::text));
+  SELECT * INTO v_mgr FROM public.contacts WHERE id = NEW.reports_to_id;
+  -- A new manager must be a current contact of the same organization. An
+  -- unchanged one is not checked again (a manager deleted since stays
+  -- recorded; approvals treat them as gone).
+  IF TG_OP = 'INSERT' OR NEW.reports_to_id IS DISTINCT FROM OLD.reports_to_id THEN
+    IF NOT FOUND OR v_mgr.organization_id IS DISTINCT FROM NEW.organization_id THEN
+      RAISE EXCEPTION 'Manager not found in this organization'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
     END IF;
+    IF COALESCE(v_mgr.is_deleted, false) THEN
+      RAISE EXCEPTION 'That manager has been deleted; choose a current contact'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
+    END IF;
+  END IF;
+  -- Walk up from the manager; reaching this person is a loop.
+  v_cur := NEW.reports_to_id;
+  WHILE v_cur IS NOT NULL AND v_depth < 100 LOOP
+    IF v_cur = NEW.id THEN
+      RAISE EXCEPTION 'That person reports to this one, so they cannot be their manager'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'contacts_reports_to_check';
+    END IF;
+    SELECT reports_to_id INTO v_cur FROM public.contacts WHERE id = v_cur;
+    v_depth := v_depth + 1;
+  END LOOP;
+  RETURN NEW;
+END $$;
 
-    -- Create project
-    INSERT INTO projects (
-        organization_id, name, description, category,
-        status, contact_id, manager_id, start_date,
-        budget_hours, template_id
-    ) VALUES (
-        v_template.organization_id, p_name, v_template.description, v_template.category,
-        v_template.default_status, p_contact_id, p_manager_id, p_start_date,
-        v_template.estimated_hours, p_template_id
-    )
-    RETURNING id INTO v_project_id;
 
-    -- Create tasks from template
-    FOR v_task IN SELECT * FROM jsonb_array_elements(v_template.task_templates)
-    LOOP
-        INSERT INTO project_tasks (
-            project_id, title, description,
-            estimated_hours, sort_order, template_task_id
-        ) VALUES (
-            v_project_id,
-            v_task->>'title',
-            v_task->>'description',
-            (v_task->>'estimated_hours')::DECIMAL,
-            (v_task->>'sort_order')::INT,
-            v_task->>'id'
-        );
-    END LOOP;
+--
+-- Name: FUNCTION contacts_reports_to_check(); Type: COMMENT; Schema: public; Owner: -
+--
 
-    RETURN v_project_id;
-END;
-$$;
+COMMENT ON FUNCTION public.contacts_reports_to_check() IS 'contacts.reports_to_id: not self, no loop, a current contact of the same organization (migration 115).';
 
 
 --
@@ -1292,152 +1173,6 @@ $$;
 
 
 --
--- Name: detect_dns_changes(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.detect_dns_changes(p_domain_id uuid, p_new_snapshot_id uuid) RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_domain RECORD;
-    v_old_snapshot RECORD;
-    v_new_snapshot RECORD;
-    v_schedule RECORD;
-    v_alerts_created INT := 0;
-    v_severity VARCHAR(20);
-    v_is_expected BOOLEAN;
-    v_change_window RECORD;
-BEGIN
-    -- Get domain info
-    SELECT * INTO v_domain FROM domains WHERE id = p_domain_id;
-
-    -- Get monitoring schedule
-    SELECT * INTO v_schedule FROM dns_monitoring_schedules
-    WHERE domain_id = p_domain_id AND is_active = true;
-
-    -- Get previous snapshot
-    SELECT * INTO v_old_snapshot FROM dns_monitoring_snapshots
-    WHERE domain_id = p_domain_id AND id != p_new_snapshot_id
-    ORDER BY checked_at DESC LIMIT 1;
-
-    -- Get new snapshot
-    SELECT * INTO v_new_snapshot FROM dns_monitoring_snapshots
-    WHERE id = p_new_snapshot_id;
-
-    -- If no old snapshot, this is first check
-    IF v_old_snapshot.id IS NULL THEN
-        RETURN 0;
-    END IF;
-
-    -- Check for active change window
-    SELECT * INTO v_change_window FROM dns_change_windows
-    WHERE (domain_id = p_domain_id OR domain_id IS NULL)
-    AND organization_id = v_domain.organization_id
-    AND is_active = true
-    AND NOW() BETWEEN starts_at AND ends_at
-    LIMIT 1;
-
-    v_is_expected := (v_change_window.id IS NOT NULL);
-
-    -- Compare A records
-    IF v_old_snapshot.a_records::text != v_new_snapshot.a_records::text THEN
-        v_severity := CASE
-            WHEN v_schedule.critical_records::text LIKE '%"A:%' THEN 'critical'
-            ELSE COALESCE(v_schedule.alert_severity_default, 'warning')
-        END;
-
-        INSERT INTO dns_change_alerts (
-            organization_id, domain_id, record_type, record_name,
-            old_value, new_value, severity, title, is_expected, status
-        ) VALUES (
-            v_domain.organization_id, p_domain_id, 'A', '@',
-            v_old_snapshot.a_records::text, v_new_snapshot.a_records::text,
-            v_severity,
-            'A record changed for ' || v_domain.name,
-            v_is_expected,
-            CASE WHEN v_is_expected THEN 'acknowledged' ELSE 'open' END
-        );
-        v_alerts_created := v_alerts_created + 1;
-    END IF;
-
-    -- Compare MX records
-    IF v_old_snapshot.mx_records::text != v_new_snapshot.mx_records::text THEN
-        v_severity := 'critical'; -- MX changes are always critical
-
-        INSERT INTO dns_change_alerts (
-            organization_id, domain_id, record_type, record_name,
-            old_value, new_value, severity, title, is_expected, status
-        ) VALUES (
-            v_domain.organization_id, p_domain_id, 'MX', '@',
-            v_old_snapshot.mx_records::text, v_new_snapshot.mx_records::text,
-            v_severity,
-            'MX record changed for ' || v_domain.name || ' - Email routing affected',
-            v_is_expected,
-            CASE WHEN v_is_expected THEN 'acknowledged' ELSE 'open' END
-        );
-        v_alerts_created := v_alerts_created + 1;
-    END IF;
-
-    -- Compare NS records
-    IF v_old_snapshot.ns_records::text != v_new_snapshot.ns_records::text THEN
-        v_severity := 'critical'; -- NS changes are always critical
-
-        INSERT INTO dns_change_alerts (
-            organization_id, domain_id, record_type, record_name,
-            old_value, new_value, severity, title, is_expected, status
-        ) VALUES (
-            v_domain.organization_id, p_domain_id, 'NS', '@',
-            v_old_snapshot.ns_records::text, v_new_snapshot.ns_records::text,
-            v_severity,
-            'Nameserver changed for ' || v_domain.name || ' - Potential security issue',
-            v_is_expected,
-            CASE WHEN v_is_expected THEN 'acknowledged' ELSE 'open' END
-        );
-        v_alerts_created := v_alerts_created + 1;
-    END IF;
-
-    -- Compare TXT records
-    IF v_old_snapshot.txt_records::text != v_new_snapshot.txt_records::text THEN
-        v_severity := COALESCE(v_schedule.alert_severity_default, 'warning');
-
-        INSERT INTO dns_change_alerts (
-            organization_id, domain_id, record_type, record_name,
-            old_value, new_value, severity, title, is_expected, status
-        ) VALUES (
-            v_domain.organization_id, p_domain_id, 'TXT', '@',
-            v_old_snapshot.txt_records::text, v_new_snapshot.txt_records::text,
-            v_severity,
-            'TXT record changed for ' || v_domain.name,
-            v_is_expected,
-            CASE WHEN v_is_expected THEN 'acknowledged' ELSE 'open' END
-        );
-        v_alerts_created := v_alerts_created + 1;
-    END IF;
-
-    -- Compare SSL expiry
-    IF v_old_snapshot.ssl_expires_at != v_new_snapshot.ssl_expires_at THEN
-        v_severity := 'info';
-
-        INSERT INTO dns_change_alerts (
-            organization_id, domain_id, record_type, record_name,
-            old_value, new_value, severity, title, is_expected, status
-        ) VALUES (
-            v_domain.organization_id, p_domain_id, 'SSL', 'expiry',
-            v_old_snapshot.ssl_expires_at::text, v_new_snapshot.ssl_expires_at::text,
-            v_severity,
-            'SSL certificate renewed for ' || v_domain.name,
-            v_is_expected,
-            CASE WHEN v_is_expected THEN 'acknowledged' ELSE 'open' END
-        );
-        v_alerts_created := v_alerts_created + 1;
-    END IF;
-
-    RETURN v_alerts_created;
-END;
-$$;
-
-
---
 -- Name: disable_feature(uuid, character varying, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1472,9 +1207,6 @@ BEGIN
         enabled = false,
         updated_at = NOW();
     
-    -- Log the action
-    INSERT INTO feature_usage_log (organization_id, feature_key, user_id, action)
-    VALUES (p_organization_id, p_feature_key, p_user_id, 'disabled');
     
     RETURN jsonb_build_object('success', true, 'feature', p_feature_key, 'message', 'Feature disabled');
 END;
@@ -1554,10 +1286,6 @@ BEGIN
             CASE WHEN v_feature.status IN ('beta', 'alpha') THEN p_user_id END),
         updated_at = NOW();
     
-    -- Log the action
-    INSERT INTO feature_usage_log (organization_id, feature_key, user_id, action, context)
-    VALUES (p_organization_id, p_feature_key, p_user_id, 'enabled', 
-        jsonb_build_object('status', v_feature.status, 'beta_ack', p_acknowledge_beta));
     
     RETURN jsonb_build_object(
         'success', true,
@@ -1668,13 +1396,8 @@ BEGIN
                         ) SELECT id FROM dept_tree
                     )';
                 ELSIF v_rule.field_name = 'location_id' THEN
-                    v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || ' IN (
-                        WITH RECURSIVE loc_tree AS (
-                            SELECT id FROM office_locations WHERE id = ' || quote_literal(v_rule.value) || '::uuid
-                            UNION ALL
-                            SELECT l.id FROM office_locations l JOIN loc_tree lt ON l.parent_id = lt.id
-                        ) SELECT id FROM loc_tree
-                    )';
+                    -- locations is flat: being under a location is being at it
+                    v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || ' = ' || quote_literal(v_rule.value) || '::uuid';
                 END IF;
             ELSE
                 -- Unsupported operator, skip
@@ -1762,116 +1485,6 @@ $$;
 
 
 --
--- Name: evaluate_routing_rules(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.evaluate_routing_rules(p_ticket_id uuid, p_workspace_id uuid) RETURNS TABLE(rule_id uuid, rule_name character varying, team_id uuid, user_id uuid, priority character varying, tags text[])
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_ticket RECORD;
-    v_rule RECORD;
-    v_match BOOLEAN;
-    v_condition JSONB;
-BEGIN
-    -- Get ticket details
-    SELECT * INTO v_ticket FROM tickets WHERE id = p_ticket_id;
-    
-    -- Evaluate each rule in priority order
-    FOR v_rule IN 
-        SELECT * FROM routing_rules 
-        WHERE workspace_id = p_workspace_id AND is_active = true
-        ORDER BY priority ASC
-    LOOP
-        v_match := true;
-        
-        -- Check each condition
-        FOR v_condition IN SELECT * FROM jsonb_array_elements(v_rule.conditions)
-        LOOP
-            -- Simplified condition evaluation (expand as needed)
-            CASE v_condition->>'field'
-                WHEN 'category' THEN
-                    IF v_condition->>'operator' = 'equals' THEN
-                        v_match := v_match AND (v_ticket.request_category::TEXT = v_condition->>'value');
-                    END IF;
-                WHEN 'priority' THEN
-                    IF v_condition->>'operator' = 'equals' THEN
-                        v_match := v_match AND (v_ticket.priority = v_condition->>'value');
-                    ELSIF v_condition->>'operator' = 'in' THEN
-                        v_match := v_match AND (v_ticket.priority = ANY(ARRAY(SELECT jsonb_array_elements_text(v_condition->'value'))));
-                    END IF;
-                WHEN 'subject' THEN
-                    IF v_condition->>'operator' = 'contains' THEN
-                        v_match := v_match AND (v_ticket.subject ILIKE '%' || (v_condition->>'value') || '%');
-                    END IF;
-                ELSE
-                    -- Unknown field, skip
-                    NULL;
-            END CASE;
-            
-            -- Early exit if no match
-            IF NOT v_match THEN
-                EXIT;
-            END IF;
-        END LOOP;
-        
-        -- If all conditions matched, return this rule
-        IF v_match THEN
-            -- Update stats
-            UPDATE routing_rules 
-            SET times_matched = times_matched + 1, last_matched_at = NOW()
-            WHERE id = v_rule.id;
-            
-            RETURN QUERY SELECT 
-                v_rule.id,
-                v_rule.name,
-                v_rule.assign_to_team_id,
-                v_rule.assign_to_user_id,
-                v_rule.set_priority,
-                v_rule.add_tags;
-            RETURN;
-        END IF;
-    END LOOP;
-    
-    -- No rule matched
-    RETURN;
-END;
-$$;
-
-
---
--- Name: expire_stale_credential_access(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.expire_stale_credential_access() RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_expired_count INT;
-BEGIN
-    -- Expire requests past their access window
-    UPDATE credential_access_requests
-    SET status = 'expired'
-    WHERE status = 'approved'
-      AND access_expires_at < NOW();
-    
-    GET DIAGNOSTICS v_expired_count = ROW_COUNT;
-    
-    -- Revoke access for missed check-ins
-    UPDATE credential_access_requests car
-    SET status = 'revoked'
-    FROM credential_sharing_policies csp
-    WHERE car.policy_id = csp.id
-      AND car.status = 'approved'
-      AND csp.check_in_required = true
-      AND car.last_check_in_at + (csp.check_in_interval_hours || ' hours')::INTERVAL < NOW();
-    
-    RETURN v_expired_count;
-END;
-$$;
-
-
---
 -- Name: find_category_matches(uuid, text, text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1908,492 +1521,6 @@ $$;
 
 
 --
--- Name: generate_asset_name(uuid, uuid, character varying, character varying); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.generate_asset_name(p_organization_id uuid, p_asset_type_id uuid, p_location character varying DEFAULT NULL::character varying, p_department character varying DEFAULT NULL::character varying) RETURNS character varying
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_template RECORD;
-    v_name VARCHAR(100);
-    v_seq_str VARCHAR(20);
-BEGIN
-    -- Get the naming template
-    SELECT * INTO v_template 
-    FROM asset_naming_templates 
-    WHERE organization_id = p_organization_id 
-      AND (asset_type_id = p_asset_type_id OR asset_type_id IS NULL)
-      AND is_active = true
-    ORDER BY asset_type_id NULLS LAST
-    LIMIT 1;
-    
-    IF NOT FOUND THEN
-        -- Default pattern if no template
-        RETURN 'ASSET-' || LPAD((SELECT COUNT(*) + 1 FROM assets WHERE organization_id = p_organization_id)::TEXT, 6, '0');
-    END IF;
-    
-    -- Increment sequence
-    UPDATE asset_naming_templates 
-    SET sequence_current = sequence_current + 1, updated_at = NOW()
-    WHERE id = v_template.id
-    RETURNING sequence_current INTO v_template.sequence_current;
-    
-    -- Format sequence with padding
-    v_seq_str := LPAD(v_template.sequence_current::TEXT, v_template.sequence_padding, '0');
-    
-    -- Build name from pattern
-    v_name := v_template.pattern;
-    v_name := REPLACE(v_name, '{PREFIX}', v_template.prefix);
-    v_name := REPLACE(v_name, '{SEQ}', v_seq_str);
-    v_name := REPLACE(v_name, '{LOCATION}', COALESCE(UPPER(LEFT(p_location, 3)), 'XXX'));
-    v_name := REPLACE(v_name, '{DEPT}', COALESCE(UPPER(LEFT(p_department, 3)), 'XXX'));
-    v_name := REPLACE(v_name, '{YEAR}', TO_CHAR(NOW(), 'YY'));
-    v_name := REPLACE(v_name, '{MONTH}', TO_CHAR(NOW(), 'MM'));
-    
-    RETURN v_name;
-END;
-$$;
-
-
---
--- Name: generate_due_recurring_tickets(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.generate_due_recurring_tickets() RETURNS TABLE(recurring_ticket_id uuid, ticket_id uuid, scheduled_for date)
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_rt RECORD;
-    v_ticket_id UUID;
-BEGIN
-    FOR v_rt IN
-        SELECT * FROM recurring_tickets
-        WHERE is_active = true
-        AND next_generation_at <= NOW()
-        AND (end_date IS NULL OR end_date >= CURRENT_DATE)
-        ORDER BY next_generation_at ASC
-        FOR UPDATE SKIP LOCKED
-    LOOP
-        -- Create the ticket
-        INSERT INTO tickets (
-            organization_id,
-            subject,
-            description,
-            type_id,
-            category_id,
-            priority,
-            assigned_to,
-            contact_id,
-            source,
-            custom_fields
-        ) VALUES (
-            v_rt.organization_id,
-            v_rt.ticket_subject,
-            v_rt.ticket_description,
-            v_rt.ticket_type_id,
-            v_rt.ticket_category_id,
-            v_rt.ticket_priority,
-            v_rt.assign_to_user_id,
-            v_rt.contact_id,
-            'recurring',
-            v_rt.custom_fields
-        )
-        RETURNING id INTO v_ticket_id;
-
-        -- Link assets to ticket
-        INSERT INTO ticket_assets (ticket_id, asset_id)
-        SELECT v_ticket_id, asset_id
-        FROM recurring_ticket_assets
-        WHERE recurring_ticket_id = v_rt.id;
-
-        -- Record instance
-        INSERT INTO recurring_ticket_instances (
-            recurring_ticket_id, ticket_id, scheduled_for, was_on_time
-        ) VALUES (
-            v_rt.id, v_ticket_id, v_rt.next_generation_at::DATE, true
-        );
-
-        -- Update next generation time
-        UPDATE recurring_tickets
-        SET
-            last_generated_at = NOW(),
-            next_generation_at = calculate_next_occurrence(
-                v_rt.schedule_type,
-                v_rt.schedule_config,
-                NOW()
-            ),
-            updated_at = NOW()
-        WHERE id = v_rt.id;
-
-        -- Return result
-        recurring_ticket_id := v_rt.id;
-        ticket_id := v_ticket_id;
-        scheduled_for := v_rt.next_generation_at::DATE;
-        RETURN NEXT;
-    END LOOP;
-END;
-$$;
-
-
---
--- Name: generate_offboarding_tasks(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.generate_offboarding_tasks(p_request_id uuid) RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_request RECORD;
-    v_contact RECORD;
-    v_access RECORD;
-    v_asset RECORD;
-    v_task_count INT := 0;
-BEGIN
-    -- Get the offboarding request
-    SELECT * INTO v_request FROM offboarding_requests WHERE id = p_request_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Offboarding request not found';
-    END IF;
-    
-    -- Get the contact
-    SELECT * INTO v_contact FROM contacts WHERE id = v_request.contact_id;
-    
-    -- Create tasks for each service access
-    FOR v_access IN 
-        SELECT usa.*, s.name as service_name
-        FROM user_service_access usa
-        JOIN services s ON usa.service_id = s.id
-        WHERE usa.contact_id = v_request.contact_id
-        AND usa.revoked_at IS NULL
-    LOOP
-        INSERT INTO offboarding_tasks (
-            offboarding_request_id, task_type, task_name, service_id,
-            assigned_team, priority, is_security_critical
-        ) VALUES (
-            p_request_id, 'revoke_access', 
-            'Revoke access: ' || v_access.service_name,
-            v_access.service_id, 'IT', 
-            CASE WHEN v_request.is_security_concern THEN 100 ELSE 70 END,
-            true
-        );
-        v_task_count := v_task_count + 1;
-    END LOOP;
-    
-    -- Create tasks for each assigned asset
-    FOR v_asset IN 
-        SELECT a.* 
-        FROM assets a
-        JOIN asset_contacts ac ON a.id = ac.asset_id
-        WHERE ac.contact_id = v_request.contact_id
-    LOOP
-        INSERT INTO offboarding_tasks (
-            offboarding_request_id, task_type, task_name, asset_id,
-            assigned_team, priority
-        ) VALUES (
-            p_request_id, 'collect_asset',
-            'Collect: ' || v_asset.name,
-            v_asset.id, 'IT', 60
-        );
-        
-        -- Also create retrieval assignment
-        INSERT INTO asset_retrieval_assignments (
-            offboarding_request_id, asset_id, assigned_to, status
-        ) VALUES (
-            p_request_id, v_asset.id, 
-            (SELECT id FROM users WHERE organization_id = v_request.organization_id LIMIT 1),
-            'pending'
-        );
-        
-        v_task_count := v_task_count + 1;
-    END LOOP;
-    
-    -- Add standard tasks
-    INSERT INTO offboarding_tasks (offboarding_request_id, task_type, task_name, assigned_team, priority, is_security_critical)
-    VALUES 
-        (p_request_id, 'disable_account', 'Disable user account', 'IT', 100, true),
-        (p_request_id, 'disable_email', 'Disable email / set forwarding', 'IT', 95, true),
-        (p_request_id, 'collect_badge', 'Collect access badge', 'Security', 90, true),
-        (p_request_id, 'transfer_data', 'Transfer/archive user data', 'IT', 50, false),
-        (p_request_id, 'exit_interview', 'Conduct exit interview', 'HR', 40, false);
-    
-    v_task_count := v_task_count + 5;
-    
-    RETURN v_task_count;
-END;
-$$;
-
-
---
--- Name: generate_offboarding_tasks_v2(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.generate_offboarding_tasks_v2(p_request_id uuid) RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_request RECORD;
-    v_contact RECORD;
-    v_access RECORD;
-    v_asset RECORD;
-    v_owner RECORD;
-    v_service RECORD;
-    v_task_count INT := 0;
-BEGIN
-    -- Get the offboarding request
-    SELECT * INTO v_request FROM offboarding_requests WHERE id = p_request_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Offboarding request not found';
-    END IF;
-    
-    -- Get the contact
-    SELECT * INTO v_contact FROM contacts WHERE id = v_request.contact_id;
-    
-    -- Create tasks for each service access
-    FOR v_access IN 
-        SELECT usa.*, s.name as service_name, s.id as sid, s.offboarding_doc_id
-        FROM user_service_access usa
-        JOIN services s ON usa.service_id = s.id
-        WHERE usa.contact_id = v_request.contact_id
-        AND usa.revoked_at IS NULL
-    LOOP
-        -- Find service owner who can deprovision
-        SELECT * INTO v_owner 
-        FROM service_owners 
-        WHERE service_id = v_access.sid 
-          AND can_deprovision = true 
-          AND is_available = true
-        ORDER BY is_primary DESC, role_type ASC
-        LIMIT 1;
-        
-        INSERT INTO offboarding_tasks (
-            offboarding_request_id, task_type, task_name, service_id,
-            assigned_to, assigned_team, 
-            service_owner_id,
-            kb_article_id,
-            priority, is_security_critical
-        ) VALUES (
-            p_request_id, 'revoke_access', 
-            'Revoke access: ' || v_access.service_name,
-            v_access.sid, 
-            v_owner.user_id, -- Assign to service owner
-            'IT', 
-            v_owner.id,
-            v_access.offboarding_doc_id, -- Link to offboarding documentation
-            CASE WHEN v_request.is_security_concern THEN 100 ELSE 70 END,
-            true
-        );
-        v_task_count := v_task_count + 1;
-    END LOOP;
-    
-    -- Create tasks for each assigned asset
-    FOR v_asset IN 
-        SELECT a.* 
-        FROM assets a
-        JOIN asset_contacts ac ON a.id = ac.asset_id
-        WHERE ac.contact_id = v_request.contact_id
-    LOOP
-        INSERT INTO offboarding_tasks (
-            offboarding_request_id, task_type, task_name, asset_id,
-            assigned_team, priority
-        ) VALUES (
-            p_request_id, 'collect_asset',
-            'Collect: ' || v_asset.name,
-            v_asset.id, 'IT', 60
-        );
-        
-        -- Also create retrieval assignment
-        INSERT INTO asset_retrieval_assignments (
-            offboarding_request_id, asset_id, assigned_to, status
-        ) VALUES (
-            p_request_id, v_asset.id, 
-            (SELECT id FROM users WHERE organization_id = v_request.organization_id LIMIT 1),
-            'pending'
-        );
-        
-        v_task_count := v_task_count + 1;
-    END LOOP;
-    
-    -- Add standard tasks
-    INSERT INTO offboarding_tasks (offboarding_request_id, task_type, task_name, assigned_team, priority, is_security_critical)
-    VALUES 
-        (p_request_id, 'disable_account', 'Disable user account', 'IT', 100, true),
-        (p_request_id, 'disable_email', 'Disable email / set forwarding', 'IT', 95, true),
-        (p_request_id, 'collect_badge', 'Collect access badge', 'Security', 90, true),
-        (p_request_id, 'transfer_data', 'Transfer/archive user data', 'IT', 50, false),
-        (p_request_id, 'exit_interview', 'Conduct exit interview', 'HR', 40, false);
-    
-    v_task_count := v_task_count + 5;
-    
-    RETURN v_task_count;
-END;
-$$;
-
-
---
--- Name: generate_onboarding_tasks(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.generate_onboarding_tasks(p_request_id uuid) RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_request RECORD;
-    v_profile RECORD;
-    v_item RECORD;
-    v_task_count INT := 0;
-BEGIN
-    -- Get the onboarding request
-    SELECT * INTO v_request FROM onboarding_requests WHERE id = p_request_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Onboarding request not found';
-    END IF;
-    
-    -- Get the access profile
-    SELECT * INTO v_profile FROM access_profiles WHERE id = v_request.access_profile_id;
-    
-    -- Create tasks for each profile item
-    FOR v_item IN 
-        SELECT * FROM access_profile_items WHERE profile_id = v_profile.id
-    LOOP
-        INSERT INTO onboarding_tasks (
-            onboarding_request_id, task_type, task_name, description,
-            service_id, assigned_team, priority
-        ) VALUES (
-            p_request_id,
-            CASE v_item.item_type
-                WHEN 'service' THEN 'provision_service'
-                WHEN 'asset_tier' THEN 'assign_asset'
-                ELSE 'other'
-            END,
-            'Provision: ' || COALESCE(
-                (SELECT name FROM services WHERE id = v_item.service_id),
-                (SELECT name FROM asset_request_tiers WHERE id = v_item.asset_tier_id),
-                v_item.item_name
-            ),
-            v_item.provisioning_notes,
-            v_item.service_id,
-            CASE v_item.item_type
-                WHEN 'service' THEN 'IT'
-                WHEN 'asset_tier' THEN 'IT'
-                WHEN 'access_card' THEN 'Security'
-                ELSE 'IT'
-            END,
-            CASE WHEN v_item.is_required THEN 70 ELSE 30 END
-        );
-        v_task_count := v_task_count + 1;
-    END LOOP;
-    
-    -- Add standard tasks
-    INSERT INTO onboarding_tasks (onboarding_request_id, task_type, task_name, assigned_team, priority)
-    VALUES 
-        (p_request_id, 'create_account', 'Create user account', 'IT', 100),
-        (p_request_id, 'create_email', 'Create email account', 'IT', 90),
-        (p_request_id, 'create_badge', 'Create access badge', 'Security', 80),
-        (p_request_id, 'setup_workstation', 'Setup workstation', 'IT', 60),
-        (p_request_id, 'orientation', 'Schedule orientation', 'HR', 50);
-    
-    v_task_count := v_task_count + 5;
-    
-    RETURN v_task_count;
-END;
-$$;
-
-
---
--- Name: generate_onboarding_tasks_v2(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.generate_onboarding_tasks_v2(p_request_id uuid) RETURNS integer
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_request RECORD;
-    v_profile RECORD;
-    v_item RECORD;
-    v_service RECORD;
-    v_owner RECORD;
-    v_task_count INT := 0;
-BEGIN
-    -- Get the onboarding request
-    SELECT * INTO v_request FROM onboarding_requests WHERE id = p_request_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Onboarding request not found';
-    END IF;
-    
-    -- Get the access profile
-    SELECT * INTO v_profile FROM access_profiles WHERE id = v_request.access_profile_id;
-    
-    -- Create tasks for each profile item
-    FOR v_item IN 
-        SELECT * FROM access_profile_items WHERE profile_id = v_profile.id
-    LOOP
-        -- Get service details and documentation
-        IF v_item.service_id IS NOT NULL THEN
-            SELECT * INTO v_service FROM services WHERE id = v_item.service_id;
-            
-            -- Find primary service owner/admin
-            SELECT * INTO v_owner 
-            FROM service_owners 
-            WHERE service_id = v_item.service_id 
-              AND can_provision = true 
-              AND is_available = true
-            ORDER BY is_primary DESC, role_type ASC
-            LIMIT 1;
-        END IF;
-        
-        INSERT INTO onboarding_tasks (
-            onboarding_request_id, task_type, task_name, description,
-            service_id, 
-            assigned_to, assigned_team,
-            service_owner_id,
-            kb_article_id,
-            priority
-        ) VALUES (
-            p_request_id,
-            CASE v_item.item_type
-                WHEN 'service' THEN 'provision_service'
-                WHEN 'asset_tier' THEN 'assign_asset'
-                ELSE 'other'
-            END,
-            'Provision: ' || COALESCE(
-                v_service.name,
-                (SELECT name FROM asset_request_tiers WHERE id = v_item.asset_tier_id),
-                v_item.item_name
-            ),
-            COALESCE(v_item.provisioning_notes, v_service.description),
-            v_item.service_id,
-            v_owner.user_id, -- Assign to service owner
-            CASE v_item.item_type
-                WHEN 'service' THEN 'IT'
-                WHEN 'asset_tier' THEN 'IT'
-                WHEN 'access_card' THEN 'Security'
-                ELSE 'IT'
-            END,
-            v_owner.id,
-            v_service.onboarding_doc_id, -- Link to onboarding documentation
-            CASE WHEN v_item.is_required THEN 70 ELSE 30 END
-        );
-        v_task_count := v_task_count + 1;
-    END LOOP;
-    
-    -- Add standard tasks
-    INSERT INTO onboarding_tasks (onboarding_request_id, task_type, task_name, assigned_team, priority)
-    VALUES 
-        (p_request_id, 'create_account', 'Create user account', 'IT', 100),
-        (p_request_id, 'create_email', 'Create email account', 'IT', 90),
-        (p_request_id, 'create_badge', 'Create access badge', 'Security', 80),
-        (p_request_id, 'setup_workstation', 'Setup workstation', 'IT', 60),
-        (p_request_id, 'orientation', 'Schedule orientation', 'HR', 50);
-    
-    v_task_count := v_task_count + 5;
-    
-    RETURN v_task_count;
-END;
-$$;
-
-
---
 -- Name: generate_project_number(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2403,22 +1530,6 @@ CREATE FUNCTION public.generate_project_number() RETURNS trigger
 BEGIN
     IF NEW.project_number IS NULL THEN
         NEW.project_number := 'PRJ-' || LPAD(nextval('project_number_seq')::TEXT, 4, '0');
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: generate_task_number(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.generate_task_number() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.task_number IS NULL THEN
-        NEW.task_number := 'TSK-' || LPAD(nextval('task_number_seq')::TEXT, 4, '0');
     END IF;
     RETURN NEW;
 END;
@@ -2509,68 +1620,6 @@ $$;
 
 
 --
--- Name: get_available_tiers_for_contact(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_available_tiers_for_contact(p_contact_id uuid) RETURNS TABLE(tier_id uuid, tier_name character varying, category character varying, description text, requires_approval boolean, available_count bigint, show_count boolean)
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_contact RECORD;
-BEGIN
-    SELECT * INTO v_contact FROM contacts WHERE id = p_contact_id;
-    
-    RETURN QUERY
-    SELECT 
-        t.id as tier_id,
-        t.name as tier_name,
-        t.category,
-        t.description,
-        t.requires_approval,
-        COALESCE(inv.available_count, 0) as available_count,
-        t.show_count_to_users as show_count
-    FROM asset_request_tiers t
-    LEFT JOIN asset_tier_inventory inv ON t.id = inv.tier_id
-    WHERE t.organization_id = v_contact.organization_id
-      AND t.is_active = true
-      AND can_request_tier(p_contact_id, t.id)
-    ORDER BY t.category, t.sort_order;
-END;
-$$;
-
-
---
--- Name: get_contextual_help(character varying, character varying, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_contextual_help(p_feature_key character varying, p_context character varying, p_user_id uuid) RETURNS TABLE(id uuid, title character varying, content text, learn_more_url character varying, video_url character varying)
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_ui_mode VARCHAR(20);
-    v_user_role VARCHAR(50);
-BEGIN
-    -- Get user's UI mode and role
-    SELECT get_user_ui_mode(p_user_id), role
-    INTO v_ui_mode, v_user_role
-    FROM users WHERE id = p_user_id;
-    
-    RETURN QUERY
-    SELECT h.id, h.title, h.content, h.learn_more_url, h.video_url
-    FROM contextual_help h
-    LEFT JOIN user_help_dismissals d ON h.id = d.help_id AND d.user_id = p_user_id
-    WHERE h.feature_key = p_feature_key
-      AND h.context = p_context
-      AND (h.ui_mode IS NULL OR v_ui_mode = ANY(h.ui_mode))
-      AND (h.user_roles IS NULL OR v_user_role = ANY(h.user_roles))
-      AND (NOT h.show_once OR d.id IS NULL)
-    ORDER BY h.display_order
-    LIMIT 1;
-END;
-$$;
-
-
---
 -- Name: get_department_tree(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2606,152 +1655,6 @@ CREATE FUNCTION public.get_direct_reports_count(manager_id uuid) RETURNS integer
     AS $$
 BEGIN
     RETURN (SELECT COUNT(*) FROM contacts WHERE reports_to_id = manager_id AND archived_at IS NULL);
-END;
-$$;
-
-
---
--- Name: get_location_map_data(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_location_map_data(p_organization_id uuid) RETURNS TABLE(id uuid, name character varying, location_level character varying, latitude numeric, longitude numeric, employee_count bigint, asset_count bigint, address text, is_remote boolean)
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    RETURN QUERY
-    SELECT 
-        l.id,
-        l.name,
-        l.location_level,
-        l.latitude,
-        l.longitude,
-        (SELECT COUNT(*) FROM contacts c WHERE c.location_id = l.id AND c.archived_at IS NULL) as employee_count,
-        (SELECT COUNT(*) FROM assets a WHERE a.location_id = l.id AND a.archived_at IS NULL) as asset_count,
-        CONCAT_WS(', ', 
-            NULLIF(l.address_line1, ''),
-            NULLIF(l.city, ''),
-            NULLIF(l.state, ''),
-            NULLIF(l.country, '')
-        ) as address,
-        l.is_remote
-    FROM office_locations l
-    WHERE l.organization_id = p_organization_id
-      AND l.is_active = true
-      AND l.latitude IS NOT NULL 
-      AND l.longitude IS NOT NULL
-    ORDER BY l.employee_count DESC;
-END;
-$$;
-
-
---
--- Name: get_location_tree(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_location_tree(p_organization_id uuid, p_parent_id uuid DEFAULT NULL::uuid) RETURNS TABLE(id uuid, name character varying, code character varying, location_level character varying, path text, depth integer, parent_id uuid, employee_count integer, asset_count integer, latitude numeric, longitude numeric, children_count bigint)
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    RETURN QUERY
-    WITH RECURSIVE location_tree AS (
-        -- Base case: root locations or children of specified parent
-        SELECT 
-            l.id, l.name, l.code, l.location_level, l.path, l.depth, l.parent_id,
-            l.employee_count, l.asset_count, l.latitude, l.longitude
-        FROM office_locations l
-        WHERE l.organization_id = p_organization_id
-          AND (
-              (p_parent_id IS NULL AND l.parent_id IS NULL) OR
-              (l.parent_id = p_parent_id)
-          )
-          AND l.is_active = true
-        
-        UNION ALL
-        
-        -- Recursive case: get children
-        SELECT 
-            l.id, l.name, l.code, l.location_level, l.path, l.depth, l.parent_id,
-            l.employee_count, l.asset_count, l.latitude, l.longitude
-        FROM office_locations l
-        INNER JOIN location_tree lt ON l.parent_id = lt.id
-        WHERE l.is_active = true
-    )
-    SELECT 
-        lt.*,
-        (SELECT COUNT(*) FROM office_locations c WHERE c.parent_id = lt.id AND c.is_active = true) as children_count
-    FROM location_tree lt
-    ORDER BY lt.path;
-END;
-$$;
-
-
---
--- Name: get_org_chart(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_org_chart(p_organization_id uuid, p_root_contact_id uuid DEFAULT NULL::uuid) RETURNS TABLE(id uuid, name text, job_title text, department text, location text, email character varying, avatar_url character varying, reports_to_id uuid, direct_reports_count bigint, depth integer)
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    RETURN QUERY
-    WITH RECURSIVE org_tree AS (
-        -- Base case: root(s)
-        SELECT 
-            c.id,
-            c.first_name || ' ' || c.last_name as name,
-            jt.name as job_title,
-            d.name as department,
-            l.name as location,
-            c.email,
-            c.avatar_url,
-            c.reports_to_id,
-            0 as depth
-        FROM contacts c
-        LEFT JOIN job_titles jt ON c.job_title_id = jt.id
-        LEFT JOIN departments d ON c.department_id = d.id
-        LEFT JOIN office_locations l ON c.location_id = l.id
-        WHERE c.organization_id = p_organization_id
-          AND c.archived_at IS NULL
-          AND c.contact_type = 'employee'
-          AND (
-              (p_root_contact_id IS NULL AND c.reports_to_id IS NULL) OR
-              (c.id = p_root_contact_id)
-          )
-        
-        UNION ALL
-        
-        -- Recursive case: get reports
-        SELECT 
-            c.id,
-            c.first_name || ' ' || c.last_name,
-            jt.name,
-            d.name,
-            l.name,
-            c.email,
-            c.avatar_url,
-            c.reports_to_id,
-            ot.depth + 1
-        FROM contacts c
-        INNER JOIN org_tree ot ON c.reports_to_id = ot.id
-        LEFT JOIN job_titles jt ON c.job_title_id = jt.id
-        LEFT JOIN departments d ON c.department_id = d.id
-        LEFT JOIN office_locations l ON c.location_id = l.id
-        WHERE c.archived_at IS NULL
-          AND c.contact_type = 'employee'
-    )
-    SELECT 
-        ot.id,
-        ot.name,
-        ot.job_title,
-        ot.department,
-        ot.location,
-        ot.email,
-        ot.avatar_url,
-        ot.reports_to_id,
-        (SELECT COUNT(*) FROM contacts r WHERE r.reports_to_id = ot.id AND r.archived_at IS NULL) as direct_reports_count,
-        ot.depth
-    FROM org_tree ot
-    ORDER BY ot.depth, ot.name;
 END;
 $$;
 
@@ -3122,25 +2025,6 @@ $$;
 
 
 --
--- Name: is_feature_enabled(uuid, character varying); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.is_feature_enabled(p_organization_id uuid, p_feature character varying) RETURNS boolean
-    LANGUAGE plpgsql
-    AS $_$
-DECLARE
-    v_enabled BOOLEAN;
-BEGIN
-    EXECUTE format('SELECT %I FROM organization_features WHERE organization_id = $1', p_feature)
-    INTO v_enabled
-    USING p_organization_id;
-    
-    RETURN COALESCE(v_enabled, false);
-END;
-$_$;
-
-
---
 -- Name: is_feature_enabled_v2(uuid, character varying); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3187,6 +2071,296 @@ $$;
 
 
 --
+-- Name: item_link_check(uuid, text, uuid, text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_link_check(p_org uuid, p_a_type text, p_a_id uuid, p_b_type text, p_b_id uuid, p_role text, OUT problem text, OUT company_id uuid) RETURNS record
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE
+  a record;
+  b record;
+  v_types text[];
+  v_a_company uuid;
+  v_b_company uuid;
+  v_license uuid;
+  v_assigned text;
+BEGIN
+  IF p_a_type IN ('system', 'website') OR p_b_type IN ('system', 'website') THEN
+    problem := format('links to a %s are not supported yet (no table for that type)',
+                      CASE WHEN p_a_type IN ('system', 'website') THEN p_a_type ELSE p_b_type END);
+    RETURN;
+  END IF;
+  IF p_a_type = p_b_type AND p_a_id = p_b_id THEN
+    problem := 'an item cannot be linked to itself';
+    RETURN;
+  END IF;
+
+  v_types := public.item_link_people_role_types(p_role);
+  IF v_types IS NOT NULL
+     AND NOT ((p_a_type = 'contact' AND p_b_type = ANY (v_types))
+              OR (p_b_type = 'contact' AND p_a_type = ANY (v_types))) THEN
+    problem := format('the %s role joins a contact to a %s, not a %s to a %s',
+                      p_role, array_to_string(v_types, ' / '), p_a_type, p_b_type);
+    RETURN;
+  END IF;
+
+  -- A device seat: an asset and a license, nothing else (113).
+  IF p_role = 'device_license'
+     AND NOT ((p_a_type = 'asset' AND p_b_type = 'license')
+              OR (p_b_type = 'asset' AND p_a_type = 'license')) THEN
+    problem := format('the device_license role joins an asset to a license, not a %s to a %s', p_a_type, p_b_type);
+    RETURN;
+  END IF;
+
+  a := public.item_link_end_owner(p_a_type, p_a_id);
+  IF NOT a.item_exists THEN problem := format('%s %s does not exist', p_a_type, p_a_id); RETURN; END IF;
+  b := public.item_link_end_owner(p_b_type, p_b_id);
+  IF NOT b.item_exists THEN problem := format('%s %s does not exist', p_b_type, p_b_id); RETURN; END IF;
+
+  IF p_org IS NULL OR a.org_id IS DISTINCT FROM p_org OR b.org_id IS DISTINCT FROM p_org THEN
+    problem := 'both ends must belong to the link''s organization';
+    RETURN;
+  END IF;
+
+  -- A license takes holders of its kind (113).
+  IF p_role IN ('license_holder', 'device_license') THEN
+    v_license := CASE WHEN p_a_type = 'license' THEN p_a_id ELSE p_b_id END;
+    SELECT l.assigned_to INTO v_assigned FROM public.service_licenses l WHERE l.id = v_license;
+    IF p_role = 'license_holder' AND v_assigned = 'devices' THEN
+      problem := 'this license is held by devices, not people: give it to an asset from the license page';
+      RETURN;
+    END IF;
+    IF p_role = 'device_license' AND v_assigned IS DISTINCT FROM 'devices' THEN
+      problem := 'this license is held by people, not devices: give it to a person from the license page';
+      RETURN;
+    END IF;
+  END IF;
+
+  v_a_company := a.company_id;
+  v_b_company := b.company_id;
+  -- A vendor's, partner's or the organization's own person may own, know or
+  -- look after a client's item; their company is not a client company here.
+  IF v_types IS NOT NULL AND p_role <> 'vendor_contact' THEN
+    IF p_a_type = 'contact' AND EXISTS (
+         SELECT 1 FROM public.companies c
+          WHERE c.id = v_a_company AND lower(c.type) IN ('internal', 'vendor', 'partner')) THEN
+      v_a_company := NULL;
+    END IF;
+    IF p_b_type = 'contact' AND EXISTS (
+         SELECT 1 FROM public.companies c
+          WHERE c.id = v_b_company AND lower(c.type) IN ('internal', 'vendor', 'partner')) THEN
+      v_b_company := NULL;
+    END IF;
+  END IF;
+
+  IF v_a_company IS NOT NULL AND v_b_company IS NOT NULL AND v_a_company <> v_b_company THEN
+    problem := 'the ends belong to different client companies';
+    RETURN;
+  END IF;
+  company_id := COALESCE(v_a_company, v_b_company);
+END;
+$$;
+
+
+--
+-- Name: item_link_end_owner(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_link_end_owner(p_type text, p_id uuid, OUT item_exists boolean, OUT org_id uuid, OUT company_id uuid) RETURNS record
+    LANGUAGE plpgsql STABLE
+    AS $$
+BEGIN
+  CASE p_type
+    WHEN 'asset' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.assets t WHERE t.id = p_id;
+    WHEN 'credential' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.credentials t WHERE t.id = p_id;
+    WHEN 'contact' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.contacts t WHERE t.id = p_id;
+    WHEN 'document' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.documents t WHERE t.id = p_id;
+    WHEN 'domain' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.domains t WHERE t.id = p_id;
+    WHEN 'certificate' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.certificates t WHERE t.id = p_id;
+    WHEN 'network' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.networks t WHERE t.id = p_id;
+    WHEN 'location' THEN
+      SELECT true, t.organization_id, t.company_id INTO item_exists, org_id, company_id
+        FROM public.locations t WHERE t.id = p_id;
+    -- No company column on these: they are the organization's own.
+    WHEN 'application' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.applications t WHERE t.id = p_id;
+    WHEN 'catalog_item' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.catalog_items t WHERE t.id = p_id;
+    WHEN 'service' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.services t WHERE t.id = p_id;
+    WHEN 'license' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.service_licenses t WHERE t.id = p_id;
+    WHEN 'kb_article' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.kb_articles t WHERE t.id = p_id;
+    WHEN 'ticket' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.tickets t WHERE t.id = p_id;
+    WHEN 'recurring_ticket' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.recurring_tickets t WHERE t.id = p_id;
+    WHEN 'project' THEN
+      SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
+        FROM public.projects t WHERE t.id = p_id;
+    -- A company is its own client company.
+    WHEN 'company' THEN
+      SELECT true, t.organization_id, t.id INTO item_exists, org_id, company_id
+        FROM public.companies t WHERE t.id = p_id;
+    ELSE
+      -- 'website' has no table yet (see 107).
+      item_exists := false;
+  END CASE;
+  item_exists := COALESCE(item_exists, false);
+END;
+$$;
+
+
+--
+-- Name: item_link_people_role_types(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_link_people_role_types(p_role text) RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT CASE p_role
+    WHEN 'owner' THEN ARRAY['application', 'asset', 'kb_article', 'service']
+    WHEN 'sme' THEN ARRAY['application', 'asset', 'kb_article', 'service']
+    WHEN 'site_contact' THEN ARRAY['location']
+    WHEN 'service_owner' THEN ARRAY['service']
+    WHEN 'license_holder' THEN ARRAY['license']
+    WHEN 'catalog_item_owner' THEN ARRAY['catalog_item']
+    WHEN 'vendor_contact' THEN ARRAY['company']
+  END
+$$;
+
+
+--
+-- Name: item_link_problem(uuid, text, uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_link_problem(p_org uuid, p_a_type text, p_a_id uuid, p_b_type text, p_b_id uuid) RETURNS text
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT (public.item_link_check(p_org, p_a_type, p_a_id, p_b_type, p_b_id, NULL)).problem
+$$;
+
+
+--
+-- Name: item_link_problem(uuid, text, uuid, text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_link_problem(p_org uuid, p_a_type text, p_a_id uuid, p_b_type text, p_b_id uuid, p_role text) RETURNS text
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT (public.item_link_check(p_org, p_a_type, p_a_id, p_b_type, p_b_id, p_role)).problem
+$$;
+
+
+--
+-- Name: item_links_audit(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_links_audit() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $_$
+DECLARE
+  v_row     public.item_links;
+  v_actor   text := NULLIF(current_setting('aegis.actor_user_id', true), '');
+  v_user_id uuid;
+  v_email   text;
+  v_name    text;
+  v_ip      text := NULLIF(current_setting('aegis.actor_ip', true), '');
+  v_reason  text := NULLIF(left(current_setting('aegis.actor_reason', true), 255), '');
+  v_extra   jsonb;
+BEGIN
+  IF TG_OP = 'INSERT' THEN v_row := NEW; ELSE v_row := OLD; END IF;
+
+  IF v_actor ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    SELECT u.id, u.email INTO v_user_id, v_email FROM public.users u WHERE u.id = v_actor::uuid;
+    IF v_email IS NOT NULL THEN
+      SELECT ba.name INTO v_name FROM public."user" ba WHERE ba.email = v_email LIMIT 1;
+    END IF;
+  END IF;
+
+  v_extra := CASE WHEN v_reason IS NULL THEN NULL ELSE jsonb_build_object('reason', v_reason) END;
+
+  INSERT INTO public.audit_log (
+    organization_id, actor_type, user_id, actor_email, actor_name, actor_ip,
+    action, action_category, entity_type, entity_id, entity_name,
+    old_values, new_values, success)
+  VALUES (
+    v_row.organization_id,
+    CASE WHEN v_user_id IS NULL THEN 'system' ELSE 'user' END,
+    v_user_id, v_email, COALESCE(v_name, v_email), left(v_ip, 45),
+    CASE WHEN TG_OP = 'INSERT' THEN 'item_link_added' ELSE 'item_link_removed' END,
+    CASE WHEN TG_OP = 'INSERT' THEN 'create' ELSE 'delete' END,
+    'item_link', v_row.id,
+    left(v_row.a_type || ' ' || v_row.a_id || ' <-> ' || v_row.b_type || ' ' || v_row.b_id, 255),
+    CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(v_row) END,
+    CASE WHEN TG_OP = 'INSERT' THEN to_jsonb(v_row) || COALESCE(v_extra, '{}'::jsonb) ELSE v_extra END,
+    true);
+  RETURN NULL;
+END;
+$_$;
+
+
+--
+-- Name: item_links_forget_item(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_links_forget_item() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  DELETE FROM public.item_links
+   WHERE (a_type = TG_ARGV[0] AND a_id = OLD.id)
+      OR (b_type = TG_ARGV[0] AND b_id = OLD.id);
+  RETURN OLD;
+END;
+$$;
+
+
+--
+-- Name: item_links_validate(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_links_validate() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v record;
+BEGIN
+  v := public.item_link_check(NEW.organization_id, NEW.a_type, NEW.a_id, NEW.b_type, NEW.b_id, NEW.role);
+  IF v.problem IS NOT NULL THEN
+    RAISE EXCEPTION 'item_links: %', v.problem
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  NEW.company_id := v.company_id;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: kb_article_audience_count(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3220,7 +2394,6 @@ DECLARE
   v_user_employment_type uuid;
   v_user_company uuid;
   v_user_location uuid;
-  v_user_contact_groups uuid[];
 BEGIN
   SELECT * INTO a FROM kb_articles WHERE id = p_article_id;
   IF NOT FOUND OR a.is_deleted = true THEN
@@ -3237,13 +2410,9 @@ BEGIN
          c.job_title_id,
          c.employment_type_id,
          c.company_id,
-         c.location_id,
-         COALESCE(
-           (SELECT array_agg(group_id) FROM contact_group_members WHERE contact_id = c.id),
-           '{}'::uuid[]
-         )
+         c.location_id
     INTO v_contact_type, v_user_role, v_user_department, v_user_job_title,
-         v_user_employment_type, v_user_company, v_user_location, v_user_contact_groups
+         v_user_employment_type, v_user_company, v_user_location
     FROM users u
     LEFT JOIN contacts c ON c.id = u.contact_id
     WHERE u.id = p_user_id;
@@ -3262,8 +2431,7 @@ BEGIN
     OR (a.required_for_job_titles <> '{}' AND v_user_job_title IS NOT NULL AND v_user_job_title = ANY(a.required_for_job_titles))
     OR (a.required_for_employment_types <> '{}' AND v_user_employment_type IS NOT NULL AND v_user_employment_type = ANY(a.required_for_employment_types))
     OR (a.required_for_companies <> '{}' AND v_user_company IS NOT NULL AND v_user_company = ANY(a.required_for_companies))
-    OR (a.required_for_locations <> '{}' AND v_user_location IS NOT NULL AND v_user_location = ANY(a.required_for_locations))
-    OR (a.required_for_contact_groups <> '{}' AND a.required_for_contact_groups && v_user_contact_groups);
+    OR (a.required_for_locations <> '{}' AND v_user_location IS NOT NULL AND v_user_location = ANY(a.required_for_locations));
 END;
 $$;
 
@@ -3286,6 +2454,67 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+
+--
+-- Name: kb_category_tree_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.kb_category_tree_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  max_depth CONSTANT integer := 3;
+  parent_org uuid;
+  parent_depth integer;
+  forms_loop boolean;
+  subtree_height integer := 1;
+BEGIN
+  IF NEW.parent_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT organization_id INTO parent_org FROM public.kb_categories WHERE id = NEW.parent_id;
+  IF parent_org IS DISTINCT FROM NEW.organization_id THEN
+    RAISE EXCEPTION 'kb_categories: parent must belong to the same organization'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- Walk up from the new parent: its depth, and whether NEW is above it
+  -- (which would form a loop). Capped so an existing bad row cannot hang it.
+  WITH RECURSIVE up(id, parent_id, depth) AS (
+    SELECT c.id, c.parent_id, 1 FROM public.kb_categories c WHERE c.id = NEW.parent_id
+    UNION ALL
+    SELECT c.id, c.parent_id, up.depth + 1
+      FROM public.kb_categories c JOIN up ON c.id = up.parent_id
+     WHERE up.depth < 50
+  )
+  SELECT max(depth), coalesce(bool_or(id = NEW.id), false) INTO parent_depth, forms_loop FROM up;
+
+  IF forms_loop THEN
+    RAISE EXCEPTION 'kb_categories: a category cannot be placed under itself or its own sub-category'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- When an existing category moves, its own sub-categories move with it.
+  IF TG_OP = 'UPDATE' THEN
+    WITH RECURSIVE down(id, height) AS (
+      SELECT c.id, 2 FROM public.kb_categories c WHERE c.parent_id = NEW.id
+      UNION ALL
+      SELECT c.id, down.height + 1
+        FROM public.kb_categories c JOIN down ON c.parent_id = down.id
+       WHERE down.height < 50
+    )
+    SELECT coalesce(max(height), 1) INTO subtree_height FROM down;
+  END IF;
+
+  IF parent_depth + subtree_height > max_depth THEN
+    RAISE EXCEPTION 'kb_categories: categories nest at most % levels', max_depth
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  RETURN NEW;
+END $$;
 
 
 --
@@ -3396,183 +2625,6 @@ $$;
 
 
 --
--- Name: renew_certificate(uuid, date, character varying, text, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.renew_certificate(p_certificate_id uuid, p_new_expires_at date, p_new_serial_number character varying DEFAULT NULL::character varying, p_new_public_key text DEFAULT NULL::text, p_user_id uuid DEFAULT NULL::uuid) RETURNS boolean
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_cert RECORD;
-BEGIN
-    SELECT * INTO v_cert FROM certificates WHERE id = p_certificate_id;
-
-    IF NOT FOUND THEN
-        RETURN false;
-    END IF;
-
-    -- Record renewal in history
-    INSERT INTO certificate_history (
-        certificate_id, event_type,
-        old_expires_at, new_expires_at,
-        old_serial_number, new_serial_number,
-        performed_by
-    ) VALUES (
-        p_certificate_id, 'renewed',
-        v_cert.expires_at, p_new_expires_at,
-        v_cert.serial_number, p_new_serial_number,
-        p_user_id
-    );
-
-    -- Update certificate
-    UPDATE certificates SET
-        expires_at = p_new_expires_at,
-        serial_number = COALESCE(p_new_serial_number, serial_number),
-        public_key = COALESCE(p_new_public_key, public_key),
-        issued_at = CURRENT_DATE,
-        status = 'active',
-        updated_at = NOW()
-    WHERE id = p_certificate_id;
-
-    -- Resolve any open alerts
-    UPDATE certificate_alerts
-    SET status = 'resolved', resolved_at = NOW()
-    WHERE certificate_id = p_certificate_id AND status != 'resolved';
-
-    RETURN true;
-END;
-$$;
-
-
---
--- Name: request_chat_handoff(uuid, character varying, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.request_chat_handoff(p_session_id uuid, p_reason character varying, p_reason_details text DEFAULT NULL::text) RETURNS uuid
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_handoff_id UUID;
-BEGIN
-    INSERT INTO chat_handoffs (session_id, reason, reason_details)
-    VALUES (p_session_id, p_reason, p_reason_details)
-    RETURNING id INTO v_handoff_id;
-
-    UPDATE ai_chat_sessions
-    SET resolution_status = 'escalated', updated_at = NOW()
-    WHERE id = p_session_id;
-
-    RETURN v_handoff_id;
-END;
-$$;
-
-
---
--- Name: request_new_category(uuid, character varying, uuid, character varying, uuid, uuid, numeric, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.request_new_category(p_workspace_id uuid, p_suggested_name character varying, p_suggested_parent_id uuid, p_requested_by_type character varying, p_requested_by_user_id uuid DEFAULT NULL::uuid, p_sample_ticket_id uuid DEFAULT NULL::uuid, p_ai_confidence numeric DEFAULT NULL::numeric, p_ai_reasoning text DEFAULT NULL::text) RETURNS uuid
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_request_id UUID;
-    v_existing RECORD;
-    v_ticket RECORD;
-BEGIN
-    -- Check if similar request already exists
-    SELECT * INTO v_existing
-    FROM category_requests
-    WHERE workspace_id = p_workspace_id
-      AND LOWER(suggested_name) = LOWER(p_suggested_name)
-      AND status = 'pending';
-    
-    IF FOUND THEN
-        -- Update existing request with new evidence
-        UPDATE category_requests
-        SET occurrence_count = occurrence_count + 1,
-            sample_ticket_ids = CASE 
-                WHEN p_sample_ticket_id IS NOT NULL 
-                THEN array_append(sample_ticket_ids, p_sample_ticket_id)
-                ELSE sample_ticket_ids
-            END,
-            updated_at = NOW()
-        WHERE id = v_existing.id;
-        
-        RETURN v_existing.id;
-    END IF;
-    
-    -- Get ticket subject if provided
-    IF p_sample_ticket_id IS NOT NULL THEN
-        SELECT subject INTO v_ticket FROM tickets WHERE id = p_sample_ticket_id;
-    END IF;
-    
-    -- Create new request
-    INSERT INTO category_requests (
-        workspace_id,
-        organization_id,
-        suggested_name,
-        suggested_parent_id,
-        requested_by_type,
-        requested_by_user_id,
-        ai_confidence,
-        ai_reasoning,
-        sample_ticket_ids,
-        sample_ticket_subjects
-    )
-    SELECT 
-        p_workspace_id,
-        w.organization_id,
-        p_suggested_name,
-        p_suggested_parent_id,
-        p_requested_by_type,
-        p_requested_by_user_id,
-        p_ai_confidence,
-        p_ai_reasoning,
-        CASE WHEN p_sample_ticket_id IS NOT NULL THEN ARRAY[p_sample_ticket_id] ELSE ARRAY[]::UUID[] END,
-        CASE WHEN v_ticket.subject IS NOT NULL THEN ARRAY[v_ticket.subject] ELSE ARRAY[]::TEXT[] END
-    FROM workspaces w
-    WHERE w.id = p_workspace_id
-    RETURNING id INTO v_request_id;
-    
-    RETURN v_request_id;
-END;
-$$;
-
-
---
--- Name: resolve_dns_alert(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.resolve_dns_alert(p_alert_id uuid, p_ticket_id uuid, p_user_id uuid, p_resolution_notes text DEFAULT NULL::text) RETURNS boolean
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    -- Ticket is REQUIRED to resolve
-    IF p_ticket_id IS NULL THEN
-        RAISE EXCEPTION 'Ticket ID is required to resolve DNS change alerts';
-    END IF;
-
-    -- Verify ticket exists
-    IF NOT EXISTS (SELECT 1 FROM tickets WHERE id = p_ticket_id) THEN
-        RAISE EXCEPTION 'Ticket not found';
-    END IF;
-
-    UPDATE dns_change_alerts
-    SET
-        status = 'resolved',
-        ticket_id = p_ticket_id,
-        resolved_by = p_user_id,
-        resolved_at = NOW(),
-        resolution_notes = p_resolution_notes,
-        updated_at = NOW()
-    WHERE id = p_alert_id;
-
-    RETURN FOUND;
-END;
-$$;
-
-
---
 -- Name: restore_deleted_item(character varying, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3654,35 +2706,6 @@ BEGIN
     END CASE;
     
     RETURN v_entity_name IS NOT NULL;
-END;
-$$;
-
-
---
--- Name: revoke_api_key(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.revoke_api_key(p_api_key_id uuid, p_revoked_by uuid, p_reason text) RETURNS boolean
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    -- Revoke the key
-    UPDATE provider_api_keys
-    SET is_active = false,
-        is_revoked = true,
-        revoked_at = NOW(),
-        revoked_by = p_revoked_by,
-        revoked_reason = p_reason
-    WHERE id = p_api_key_id;
-    
-    -- End all active sessions
-    UPDATE provider_sessions
-    SET is_active = false,
-        ended_at = NOW(),
-        end_reason = 'revoked'
-    WHERE api_key_id = p_api_key_id AND is_active = true;
-    
-    RETURN true;
 END;
 $$;
 
@@ -3861,13 +2884,6 @@ BEGIN
                   OR (v_contact_department_id IS NOT NULL AND v_contact_department_id = ANY(a.visible_to_departments))
                   OR (v_contact_job_title_id IS NOT NULL AND v_contact_job_title_id = ANY(a.visible_to_job_titles))
                   OR (v_contact_employment_type_id IS NOT NULL AND v_contact_employment_type_id = ANY(a.visible_to_employment_types))
-                  OR (p_contact_id IS NOT NULL
-                      AND array_length(a.visible_to_contact_groups, 1) IS NOT NULL
-                      AND EXISTS (
-                          SELECT 1 FROM contact_group_members cgm
-                          WHERE cgm.contact_id = p_contact_id
-                          AND cgm.group_id = ANY(a.visible_to_contact_groups)
-                      ))
               )
           )
       )
@@ -4060,279 +3076,69 @@ $$;
 
 
 --
--- Name: seed_default_categories(uuid, character varying); Type: FUNCTION; Schema: public; Owner: -
+-- Name: service_licenses_seat_rules(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.seed_default_categories(p_workspace_id uuid, p_workspace_type character varying DEFAULT 'it'::character varying) RETURNS integer
+CREATE FUNCTION public.service_licenses_seat_rules() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.seat_limit IS NULL THEN
+    NEW.seat_limit := CASE WHEN NEW.seat_count IS NULL THEN 'not_entered' ELSE 'fixed' END;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.assigned_to IS DISTINCT FROM OLD.assigned_to
+     AND EXISTS (SELECT 1 FROM public.item_links il
+                  WHERE il.organization_id = OLD.organization_id
+                    AND il.b_type = 'license' AND il.b_id = OLD.id
+                    AND il.role IN ('license_holder', 'device_license')) THEN
+    RAISE EXCEPTION 'service_licenses: the license has holders; take back every seat before changing who holds it'
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: stamp_contact_link_erasure(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.stamp_contact_link_erasure() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    v_org_id UUID;
-    v_count INT := 0;
-    v_incident_id UUID;
-    v_service_id UUID;
-    v_hardware_id UUID;
-    v_change_id UUID;
+  v_link  text := TG_ARGV[0];
+  v_stamp text := TG_ARGV[1];
 BEGIN
-    SELECT organization_id INTO v_org_id FROM workspaces WHERE id = p_workspace_id;
-    
-    IF p_workspace_type = 'it' THEN
-        -- Create top-level categories
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, icon, color, keywords, ai_description)
-        VALUES (p_workspace_id, v_org_id, 'Incident', 'incident', 'exclamation-triangle', '#ef4444', 
-                ARRAY['broken', 'not working', 'error', 'crash', 'down', 'issue', 'problem', 'bug', 'fail'],
-                'Something is broken or not working as expected')
-        RETURNING id INTO v_incident_id;
-        
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, icon, color, keywords, ai_description)
-        VALUES (p_workspace_id, v_org_id, 'Service Request', 'service_request', 'clipboard-document-list', '#3b82f6',
-                ARRAY['need', 'request', 'access', 'install', 'setup', 'help', 'how to', 'question'],
-                'User needs something - access, software, information, or help')
-        RETURNING id INTO v_service_id;
-        
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, icon, color, keywords, ai_description)
-        VALUES (p_workspace_id, v_org_id, 'Hardware Request', 'hardware_request', 'computer-desktop', '#8b5cf6',
-                ARRAY['laptop', 'monitor', 'keyboard', 'mouse', 'phone', 'equipment', 'device', 'hardware'],
-                'User needs physical equipment or hardware')
-        RETURNING id INTO v_hardware_id;
-        
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, icon, color, keywords, ai_description)
-        VALUES (p_workspace_id, v_org_id, 'Change Request', 'change_request', 'arrow-path', '#f59e0b',
-                ARRAY['change', 'modify', 'update', 'upgrade', 'migrate', 'move'],
-                'Request to change or modify systems, configurations, or infrastructure')
-        RETURNING id INTO v_change_id;
-        
-        v_count := 4;
-        
-        -- Incident subcategories
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, parent_id, keywords, ai_description, default_priority)
-        VALUES 
-            (p_workspace_id, v_org_id, 'Hardware Issue', 'incident', v_incident_id, 
-             ARRAY['laptop', 'computer', 'monitor', 'keyboard', 'mouse', 'screen', 'battery', 'charger', 'power'],
-             'Physical hardware is broken or malfunctioning', 'medium'),
-            (p_workspace_id, v_org_id, 'Software Issue', 'incident', v_incident_id,
-             ARRAY['application', 'app', 'software', 'program', 'crash', 'freeze', 'error message', 'not responding'],
-             'Software application is crashing, freezing, or showing errors', 'medium'),
-            (p_workspace_id, v_org_id, 'Network/Connectivity', 'incident', v_incident_id,
-             ARRAY['network', 'internet', 'wifi', 'vpn', 'connection', 'slow', 'disconnect', 'cannot connect'],
-             'Network connectivity issues - internet, VPN, WiFi', 'high'),
-            (p_workspace_id, v_org_id, 'Login/Authentication', 'incident', v_incident_id,
-             ARRAY['login', 'password', 'locked', 'cannot access', 'authentication', 'sign in', 'account', 'mfa', '2fa'],
-             'Cannot log in or access account', 'high'),
-            (p_workspace_id, v_org_id, 'Email Issue', 'incident', v_incident_id,
-             ARRAY['email', 'outlook', 'gmail', 'calendar', 'meeting', 'invite', 'attachment'],
-             'Email or calendar problems', 'medium'),
-            (p_workspace_id, v_org_id, 'Printer Issue', 'incident', v_incident_id,
-             ARRAY['printer', 'print', 'printing', 'scanner', 'scan', 'paper', 'jam', 'toner'],
-             'Printer or scanner problems', 'low'),
-            (p_workspace_id, v_org_id, 'Security Incident', 'incident', v_incident_id,
-             ARRAY['security', 'virus', 'malware', 'phishing', 'suspicious', 'hacked', 'breach', 'compromised'],
-             'Potential security issue or breach', 'critical');
-        v_count := v_count + 7;
-        
-        -- Service Request subcategories
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, parent_id, keywords, ai_description, requires_approval)
-        VALUES 
-            (p_workspace_id, v_org_id, 'New Access', 'service_request', v_service_id,
-             ARRAY['access', 'permission', 'grant', 'add me', 'need access'],
-             'Request access to a system, application, or resource', true),
-            (p_workspace_id, v_org_id, 'Software Installation', 'service_request', v_service_id,
-             ARRAY['install', 'software', 'application', 'program', 'download'],
-             'Request to install new software', true),
-            (p_workspace_id, v_org_id, 'Password Reset', 'service_request', v_service_id,
-             ARRAY['reset', 'password', 'forgot', 'expired', 'change password'],
-             'Need to reset a password', false),
-            (p_workspace_id, v_org_id, 'Account Setup', 'service_request', v_service_id,
-             ARRAY['new account', 'create account', 'setup', 'new user'],
-             'Set up a new account or user', false),
-            (p_workspace_id, v_org_id, 'Information/How-To', 'service_request', v_service_id,
-             ARRAY['how to', 'how do i', 'question', 'help', 'information', 'guide'],
-             'Question or request for information', false);
-        v_count := v_count + 5;
-        
-        -- Hardware Request subcategories
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, parent_id, keywords, ai_description, requires_approval)
-        VALUES 
-            (p_workspace_id, v_org_id, 'New Equipment', 'hardware_request', v_hardware_id,
-             ARRAY['new laptop', 'new monitor', 'new equipment', 'need laptop', 'need monitor'],
-             'Request for new hardware equipment', true),
-            (p_workspace_id, v_org_id, 'Replacement', 'hardware_request', v_hardware_id,
-             ARRAY['replace', 'replacement', 'broken', 'damaged', 'old'],
-             'Replace broken or outdated equipment', true),
-            (p_workspace_id, v_org_id, 'Upgrade', 'hardware_request', v_hardware_id,
-             ARRAY['upgrade', 'more memory', 'more storage', 'faster', 'better'],
-             'Upgrade existing equipment', true),
-            (p_workspace_id, v_org_id, 'Return/Disposal', 'hardware_request', v_hardware_id,
-             ARRAY['return', 'dispose', 'recycle', 'old equipment'],
-             'Return or dispose of equipment', false);
-        v_count := v_count + 4;
-        
-        -- Change Request subcategories
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, parent_id, keywords, ai_description, requires_approval, approval_type)
-        VALUES 
-            (p_workspace_id, v_org_id, 'Standard Change', 'change_request', v_change_id,
-             ARRAY['routine', 'standard', 'regular'],
-             'Pre-approved routine change', false, NULL),
-            (p_workspace_id, v_org_id, 'Normal Change', 'change_request', v_change_id,
-             ARRAY['change', 'modify', 'update'],
-             'Change requiring approval', true, 'cab'),
-            (p_workspace_id, v_org_id, 'Emergency Change', 'change_request', v_change_id,
-             ARRAY['emergency', 'urgent', 'critical', 'immediate'],
-             'Urgent change needed immediately', true, 'it_director');
-        v_count := v_count + 3;
-        
-    ELSIF p_workspace_type = 'hr' THEN
-        -- HR categories
-        INSERT INTO ticket_categories (workspace_id, organization_id, name, base_type, icon, color, keywords, ai_description)
-        VALUES 
-            (p_workspace_id, v_org_id, 'Benefits', 'service_request', 'heart', '#ec4899',
-             ARRAY['benefits', 'health', 'insurance', 'dental', 'vision', '401k', 'retirement'],
-             'Questions about employee benefits'),
-            (p_workspace_id, v_org_id, 'Time Off', 'service_request', 'calendar', '#8b5cf6',
-             ARRAY['vacation', 'pto', 'sick', 'leave', 'time off', 'holiday'],
-             'Time off requests and questions'),
-            (p_workspace_id, v_org_id, 'Payroll', 'service_request', 'currency-dollar', '#10b981',
-             ARRAY['payroll', 'paycheck', 'salary', 'pay', 'direct deposit', 'w2', 'tax'],
-             'Payroll and compensation questions'),
-            (p_workspace_id, v_org_id, 'Policy Question', 'service_request', 'document-text', '#3b82f6',
-             ARRAY['policy', 'handbook', 'procedure', 'rule'],
-             'Questions about company policies');
-        v_count := 4;
-    END IF;
-    
-    RETURN v_count;
+  -- Only the transition "named -> not named" is an erasure. A row that was
+  -- already null stays as it is, and so does its existing stamp.
+  IF (to_jsonb(OLD) ->> v_link) IS NOT NULL
+     AND (to_jsonb(NEW) ->> v_link) IS NULL THEN
+    NEW := jsonb_populate_record(NEW, jsonb_build_object(v_stamp, NOW()));
+  END IF;
+  RETURN NEW;
 END;
 $$;
 
 
 --
--- Name: send_notification(uuid, character varying, text, character varying, character varying, character varying, uuid, character varying, jsonb, boolean); Type: FUNCTION; Schema: public; Owner: -
+-- Name: FUNCTION stamp_contact_link_erasure(); Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.send_notification(p_user_id uuid, p_title character varying, p_body text, p_notification_type character varying DEFAULT 'info'::character varying, p_event_type character varying DEFAULT NULL::character varying, p_entity_type character varying DEFAULT NULL::character varying, p_entity_id uuid DEFAULT NULL::uuid, p_link character varying DEFAULT NULL::character varying, p_actions jsonb DEFAULT NULL::jsonb, p_send_email boolean DEFAULT true) RETURNS uuid
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_notification_id UUID;
-    v_user RECORD;
-    v_prefs RECORD;
-    v_template RECORD;
-BEGIN
-    -- Get user info
-    SELECT * INTO v_user FROM users WHERE id = p_user_id;
-    IF NOT FOUND THEN
-        RETURN NULL;
-    END IF;
-
-    -- Get user preferences for this event type
-    SELECT * INTO v_prefs FROM notification_preferences
-    WHERE user_id = p_user_id AND event_type = COALESCE(p_event_type, 'default');
-
-    -- Create in-app notification if enabled (default: yes)
-    IF v_prefs.in_app_enabled IS NULL OR v_prefs.in_app_enabled = true THEN
-        INSERT INTO notifications (
-            organization_id, user_id, title, body,
-            notification_type, event_type,
-            entity_type, entity_id, link, actions
-        ) VALUES (
-            v_user.organization_id, p_user_id, p_title, p_body,
-            p_notification_type, p_event_type,
-            p_entity_type, p_entity_id, p_link, p_actions
-        )
-        RETURNING id INTO v_notification_id;
-    END IF;
-
-    -- Queue email if enabled
-    IF p_send_email AND (v_prefs.email_enabled IS NULL OR v_prefs.email_enabled = true) THEN
-        INSERT INTO email_queue (
-            organization_id, to_email, to_name,
-            subject, body_text,
-            related_type, related_id
-        ) VALUES (
-            v_user.organization_id, v_user.email, v_user.first_name || ' ' || v_user.last_name,
-            p_title, p_body,
-            p_entity_type, p_entity_id
-        );
-    END IF;
-
-    RETURN v_notification_id;
-END;
-$$;
+COMMENT ON FUNCTION public.stamp_contact_link_erasure() IS 'BEFORE UPDATE trigger: stamps TG_ARGV[1] when the contact link in TG_ARGV[0] goes from set to null, which is what ON DELETE SET NULL does during a contact purge.';
 
 
 --
--- Name: set_domain_history_severity(); Type: FUNCTION; Schema: public; Owner: -
+-- Name: ticket_status_derive_state(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.set_domain_history_severity() RETURNS trigger
+CREATE FUNCTION public.ticket_status_derive_state() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    -- Set change_type based on column
-    NEW.change_type := CASE
-        WHEN NEW.field_name LIKE '%nameserver%' THEN 'nameserver'
-        WHEN NEW.field_name LIKE '%ns%' THEN 'nameserver'
-        WHEN NEW.field_name LIKE '%expir%' THEN 'expiry'
-        WHEN NEW.field_name LIKE '%whois%' THEN 'whois'
-        ELSE 'dns_record'
-    END;
-
-    -- Set severity based on field
-    NEW.severity := CASE
-        WHEN NEW.field_name LIKE '%nameserver%' THEN 'critical'
-        WHEN NEW.field_name LIKE '%ns%' THEN 'critical'
-        WHEN NEW.field_name LIKE '%mx%' THEN 'critical'
-        WHEN NEW.field_name LIKE '%mail%' THEN 'critical'
-        WHEN NEW.field_name LIKE '%expir%' THEN 'warning'
-        ELSE 'info'
-    END;
-
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: trigger_update_project_progress(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.trigger_update_project_progress() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    PERFORM update_project_progress(COALESCE(NEW.project_id, OLD.project_id));
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: update_accessory_quantities(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.update_accessory_quantities() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    -- Record quantity before
-    NEW.quantity_before := (SELECT available_quantity FROM accessories WHERE id = NEW.accessory_id);
-
-    -- Update accessory quantity
-    UPDATE accessories
-    SET
-        available_quantity = available_quantity + NEW.quantity,
-        total_quantity = CASE
-            WHEN NEW.transaction_type IN ('received', 'adjusted') THEN total_quantity + GREATEST(NEW.quantity, 0)
-            WHEN NEW.transaction_type = 'disposed' THEN total_quantity + NEW.quantity -- negative
-            ELSE total_quantity
-        END,
-        updated_at = NOW()
-    WHERE id = NEW.accessory_id;
-
-    -- Record quantity after
-    NEW.quantity_after := (SELECT available_quantity FROM accessories WHERE id = NEW.accessory_id);
-
-    RETURN NEW;
+  NEW.mapped_state := NEW.base_status::text;
+  NEW.is_closed := (NEW.base_status::text = 'closed');
+  RETURN NEW;
 END;
 $$;
 
@@ -4392,28 +3198,6 @@ $$;
 
 
 --
--- Name: update_group_path(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.update_group_path() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.parent_id IS NULL THEN
-        NEW.path := '/' || NEW.id::text;
-        NEW.depth := 0;
-    ELSE
-        SELECT path || '/' || NEW.id::text, depth + 1
-        INTO NEW.path, NEW.depth
-        FROM user_groups
-        WHERE id = NEW.parent_id;
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
 -- Name: update_kb_category_count(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4441,492 +3225,108 @@ $$;
 
 
 --
--- Name: update_location_path(); Type: FUNCTION; Schema: public; Owner: -
+-- Name: verify_audit_log_chain(bigint); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.update_location_path() RETURNS trigger
-    LANGUAGE plpgsql
+CREATE FUNCTION public.verify_audit_log_chain(p_from_seq bigint DEFAULT NULL::bigint) RETURNS TABLE(ok boolean, checked_rows bigint, unchained_legacy_rows bigint, chain_start_seq bigint, chain_end_seq bigint, first_break_id uuid, first_break_seq bigint, first_break_created_at timestamp with time zone, first_break_reason text)
+    LANGUAGE plpgsql STABLE
     AS $$
 DECLARE
-    v_parent_path TEXT;
-    v_parent_depth INT;
+  r              audit_log;
+  v_expected     varchar(64);
+  v_checked      bigint := 0;
+  v_legacy       bigint;
+  v_start        bigint;
+  v_end          bigint;
+  v_break_id     uuid;
+  v_break_seq    bigint;
+  v_break_at     timestamptz;
+  v_break_reason text;
+  v_recomputed   varchar(64);
 BEGIN
-    IF NEW.parent_id IS NULL THEN
-        NEW.path := NEW.name;
-        NEW.depth := 0;
-    ELSE
-        SELECT path, depth INTO v_parent_path, v_parent_depth 
-        FROM office_locations WHERE id = NEW.parent_id;
-        
-        NEW.path := v_parent_path || '/' || NEW.name;
-        NEW.depth := v_parent_depth + 1;
+  SELECT COUNT(*) INTO v_legacy FROM audit_log WHERE hash_version = 0;
+
+  -- Where to start, and what previous_hash the first inspected row must carry.
+  IF p_from_seq IS NULL THEN
+    -- Whole chain: the first chained row is the genesis and must have no
+    -- predecessor.
+    v_expected := NULL;
+  ELSE
+    -- Partial verification from a known-good point: trust that row's own
+    -- previous_hash as the seed. Content hashes are still checked.
+    SELECT previous_hash INTO v_expected
+      FROM audit_log
+     WHERE hash_version >= 1 AND chain_seq >= p_from_seq
+     ORDER BY chain_seq
+     LIMIT 1;
+  END IF;
+
+  FOR r IN
+    SELECT *
+      FROM audit_log
+     WHERE hash_version >= 1
+       AND (p_from_seq IS NULL OR chain_seq >= p_from_seq)
+     ORDER BY chain_seq
+  LOOP
+    IF v_start IS NULL THEN
+      v_start := r.chain_seq;
     END IF;
-    
-    RETURN NEW;
-END;
-$$;
+    v_end     := r.chain_seq;
+    v_checked := v_checked + 1;
 
-
---
--- Name: update_project_progress(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.update_project_progress(p_project_id uuid) RETURNS void
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_total_tasks INT;
-    v_completed_tasks INT;
-    v_total_hours DECIMAL(10,2);
-    v_percent INT;
-BEGIN
-    SELECT
-        COUNT(*),
-        COUNT(*) FILTER (WHERE status = 'done'),
-        COALESCE(SUM(actual_hours), 0)
-    INTO v_total_tasks, v_completed_tasks, v_total_hours
-    FROM project_tasks
-    WHERE project_id = p_project_id;
-
-    IF v_total_tasks > 0 THEN
-        v_percent := ROUND((v_completed_tasks::DECIMAL / v_total_tasks) * 100);
-    ELSE
-        v_percent := 0;
+    IF r.hash_version <> 1 THEN
+      v_break_id     := r.id;
+      v_break_seq    := r.chain_seq;
+      v_break_at     := r.created_at;
+      v_break_reason := format('unsupported_hash_version: row carries hash_version %s, this verifier knows v1', r.hash_version);
+      EXIT;
     END IF;
 
-    UPDATE projects SET
-        percent_complete = v_percent,
-        hours_logged = v_total_hours,
-        updated_at = NOW()
-    WHERE id = p_project_id;
-END;
-$$;
-
-
---
--- Name: validate_ticket_closure(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.validate_ticket_closure(p_ticket_id uuid, p_user_id uuid) RETURNS TABLE(can_close boolean, errors text[])
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_ticket RECORD;
-    v_type RECORD;
-    v_errors TEXT[] := '{}';
-    v_total_time INT;
-BEGIN
-    -- Get ticket and type
-    SELECT t.*, tt.requires_time_entry as type_requires_time, tt.requires_resolution as type_requires_resolution,
-           tt.minimum_time_minutes
-    INTO v_ticket
-    FROM tickets t
-    LEFT JOIN ticket_types tt ON t.type_id = tt.id
-    WHERE t.id = p_ticket_id;
-
-    IF NOT FOUND THEN
-        RETURN QUERY SELECT false, ARRAY['Ticket not found'];
-        RETURN;
+    -- (a) The link. Catches a DELETED row: the successor still points at the
+    --     hash of a row that is no longer in front of it.
+    IF r.previous_hash IS DISTINCT FROM v_expected THEN
+      v_break_id     := r.id;
+      v_break_seq    := r.chain_seq;
+      v_break_at     := r.created_at;
+      v_break_reason := format(
+        'chain_link_mismatch: row previous_hash=%s but predecessor record_hash=%s (a row before this one was removed or altered)',
+        COALESCE(r.previous_hash, '<genesis>'), COALESCE(v_expected, '<genesis>'));
+      EXIT;
     END IF;
 
-    -- Check time entry requirement
-    IF v_ticket.type_requires_time THEN
-        SELECT COALESCE(SUM(duration_minutes), 0) INTO v_total_time
-        FROM ticket_time_entries
-        WHERE ticket_id = p_ticket_id;
-
-        IF v_total_time = 0 THEN
-            v_errors := array_append(v_errors, 'Time entry required before closing');
-        ELSIF v_ticket.minimum_time_minutes IS NOT NULL AND v_total_time < v_ticket.minimum_time_minutes THEN
-            v_errors := array_append(v_errors, 'Minimum time of ' || v_ticket.minimum_time_minutes || ' minutes required');
-        END IF;
+    -- (b) The content. Catches an EDITED row.
+    v_recomputed := audit_log_record_hash(r);
+    IF v_recomputed <> r.record_hash THEN
+      v_break_id     := r.id;
+      v_break_seq    := r.chain_seq;
+      v_break_at     := r.created_at;
+      v_break_reason := format(
+        'record_hash_mismatch: stored=%s recomputed=%s (this row''s contents were altered)',
+        r.record_hash, v_recomputed);
+      EXIT;
     END IF;
 
-    -- Check resolution notes requirement
-    IF v_ticket.type_requires_resolution AND (v_ticket.resolution_notes IS NULL OR v_ticket.resolution_notes = '') THEN
-        v_errors := array_append(v_errors, 'Resolution notes required before closing');
-    END IF;
+    v_expected := r.record_hash;
+  END LOOP;
 
-    -- Check approval requirement (for change requests)
-    IF v_ticket.type_id IS NOT NULL THEN
-        SELECT * INTO v_type FROM ticket_types WHERE id = v_ticket.type_id;
-        IF v_type.requires_approval AND v_ticket.approved_at IS NULL THEN
-            v_errors := array_append(v_errors, 'Ticket requires approval before closing');
-        END IF;
-    END IF;
-
-    RETURN QUERY SELECT (array_length(v_errors, 1) IS NULL OR array_length(v_errors, 1) = 0), v_errors;
-END;
-$$;
-
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
-
---
--- Name: access_profile_items; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.access_profile_items (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    profile_id uuid NOT NULL,
-    item_type character varying(50) NOT NULL,
-    service_id uuid,
-    asset_tier_id uuid,
-    item_name character varying(255),
-    item_description text,
-    is_required boolean DEFAULT true,
-    is_optional boolean DEFAULT false,
-    quantity integer DEFAULT 1,
-    provisioning_notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
+  RETURN QUERY SELECT
+    v_break_reason IS NULL,
+    v_checked,
+    v_legacy,
+    v_start,
+    v_end,
+    v_break_id,
+    v_break_seq,
+    v_break_at,
+    v_break_reason;
+END $$;
 
 
 --
--- Name: access_profiles; Type: TABLE; Schema: public; Owner: -
+-- Name: FUNCTION verify_audit_log_chain(p_from_seq bigint); Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.access_profiles (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    for_job_titles uuid[],
-    for_departments uuid[],
-    is_default boolean DEFAULT false,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: access_request_comments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.access_request_comments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    access_request_id uuid NOT NULL,
-    user_id uuid,
-    comment text NOT NULL,
-    is_internal boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: access_requests; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.access_requests (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    request_number integer NOT NULL,
-    requester_id uuid NOT NULL,
-    for_contact_id uuid NOT NULL,
-    requested_services jsonb NOT NULL,
-    request_type character varying(50) DEFAULT 'new'::character varying,
-    business_justification text,
-    status character varying(50) DEFAULT 'pending'::character varying,
-    approver_id uuid,
-    approved_by uuid,
-    approved_at timestamp with time zone,
-    denial_reason text,
-    requested_at timestamp with time zone DEFAULT now(),
-    expires_at timestamp with time zone,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: access_requests_request_number_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.access_requests_request_number_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: access_requests_request_number_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.access_requests_request_number_seq OWNED BY public.access_requests.request_number;
-
-
---
--- Name: accessories; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.accessories (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    category character varying(100),
-    manufacturer character varying(255),
-    model character varying(255),
-    total_quantity integer DEFAULT 0,
-    available_quantity integer DEFAULT 0,
-    minimum_quantity integer DEFAULT 0,
-    requires_return boolean DEFAULT true,
-    is_consumable boolean DEFAULT false,
-    unit_cost numeric(10,2),
-    currency_code character varying(3) DEFAULT 'USD'::character varying,
-    storage_location character varying(255),
-    is_active boolean DEFAULT true,
-    tags character varying(100)[],
-    custom_fields jsonb DEFAULT '{}'::jsonb,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    model_id uuid
-);
-
-
---
--- Name: accessory_disposals; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.accessory_disposals (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    accessory_id uuid NOT NULL,
-    model_id uuid,
-    quantity integer DEFAULT 1 NOT NULL,
-    disposal_type character varying(50) NOT NULL,
-    reason text,
-    condition_notes text,
-    assigned_to_user_id uuid,
-    assignment_id uuid,
-    reported_by uuid,
-    reported_at timestamp with time zone DEFAULT now(),
-    verified_by uuid,
-    verified_at timestamp with time zone,
-    replacement_cost numeric(10,2),
-    was_replaced boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: accessory_inventory_transactions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.accessory_inventory_transactions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    accessory_id uuid NOT NULL,
-    transaction_type character varying(50) NOT NULL,
-    quantity integer NOT NULL,
-    quantity_before integer,
-    quantity_after integer,
-    purchase_order_id uuid,
-    assignment_id uuid,
-    disposal_id uuid,
-    user_id uuid,
-    notes text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: accessory_models; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.accessory_models (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    manufacturer character varying(255),
-    model_number character varying(100),
-    sku character varying(100),
-    upc character varying(50),
-    accessory_category character varying(100),
-    specifications jsonb DEFAULT '{}'::jsonb,
-    preferred_vendor_id uuid,
-    unit_cost numeric(10,2),
-    currency_code character varying(3) DEFAULT 'USD'::character varying,
-    minimum_order_quantity integer DEFAULT 1,
-    lead_time_days integer,
-    product_url character varying(500),
-    image_url character varying(500),
-    avg_lifespan_months numeric(5,1),
-    failure_rate numeric(5,2),
-    return_rate numeric(5,2),
-    is_active boolean DEFAULT true,
-    is_preferred boolean DEFAULT false,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: accessory_purchase_order_items; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.accessory_purchase_order_items (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    purchase_order_id uuid NOT NULL,
-    accessory_id uuid,
-    model_id uuid,
-    item_name character varying(255),
-    item_description text,
-    quantity_ordered integer NOT NULL,
-    quantity_received integer DEFAULT 0,
-    unit_cost numeric(10,2),
-    line_total numeric(10,2),
-    notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: accessory_purchase_orders; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.accessory_purchase_orders (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    po_number character varying(100),
-    vendor_id uuid,
-    status character varying(20) DEFAULT 'draft'::character varying,
-    order_date date,
-    expected_delivery date,
-    received_date date,
-    subtotal numeric(10,2),
-    tax numeric(10,2),
-    shipping numeric(10,2),
-    total numeric(10,2),
-    currency_code character varying(3) DEFAULT 'USD'::character varying,
-    tracking_number character varying(255),
-    invoice_number character varying(100),
-    notes text,
-    created_by uuid,
-    approved_by uuid,
-    approved_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: user_assignments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.user_assignments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    resource_type character varying(50) NOT NULL,
-    resource_id uuid NOT NULL,
-    resource_name character varying(255),
-    quantity integer DEFAULT 1,
-    returned_quantity integer DEFAULT 0,
-    serial_number character varying(255),
-    asset_tag character varying(100),
-    assigned_at timestamp with time zone DEFAULT now(),
-    assigned_by uuid,
-    reason character varying(255),
-    status character varying(20) DEFAULT 'active'::character varying,
-    expected_return_date date,
-    returned_at timestamp with time zone,
-    returned_to uuid,
-    return_condition character varying(50),
-    return_notes text,
-    transferred_to_user uuid,
-    transferred_at timestamp with time zone,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: accessory_model_performance; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.accessory_model_performance AS
- SELECT am.organization_id,
-    am.id AS model_id,
-    am.name,
-    am.manufacturer,
-    am.model_number,
-    am.unit_cost,
-    COALESCE(sum(apoi.quantity_ordered), (0)::bigint) AS total_purchased,
-    COALESCE(sum(apoi.line_total), (0)::numeric) AS total_spent,
-    ( SELECT COALESCE(sum(ad.quantity), (0)::bigint) AS "coalesce"
-           FROM (public.accessory_disposals ad
-             JOIN public.accessories a ON ((ad.accessory_id = a.id)))
-          WHERE ((a.model_id = am.id) AND ((ad.disposal_type)::text = ANY (ARRAY[('lost'::character varying)::text, ('stolen'::character varying)::text, ('not_returned'::character varying)::text])))) AS total_lost,
-    ( SELECT COALESCE(sum(ad.quantity), (0)::bigint) AS "coalesce"
-           FROM (public.accessory_disposals ad
-             JOIN public.accessories a ON ((ad.accessory_id = a.id)))
-          WHERE ((a.model_id = am.id) AND ((ad.disposal_type)::text = ANY (ARRAY[('damaged'::character varying)::text, ('broken'::character varying)::text])))) AS total_broken,
-        CASE
-            WHEN (( SELECT count(*) AS count
-               FROM (public.user_assignments ua
-                 JOIN public.accessories a ON (((ua.resource_id = a.id) AND ((ua.resource_type)::text = 'accessory'::text))))
-              WHERE ((a.model_id = am.id) AND ((ua.status)::text <> 'active'::text))) > 0) THEN round(((( SELECT (count(*))::numeric AS count
-               FROM (public.user_assignments ua
-                 JOIN public.accessories a ON (((ua.resource_id = a.id) AND ((ua.resource_type)::text = 'accessory'::text))))
-              WHERE ((a.model_id = am.id) AND ((ua.status)::text <> ALL (ARRAY[('active'::character varying)::text, ('returned'::character varying)::text])))) * 100.0) / (( SELECT count(*) AS count
-               FROM (public.user_assignments ua
-                 JOIN public.accessories a ON (((ua.resource_id = a.id) AND ((ua.resource_type)::text = 'accessory'::text))))
-              WHERE ((a.model_id = am.id) AND ((ua.status)::text <> 'active'::text))))::numeric), 1)
-            ELSE (0)::numeric
-        END AS non_return_rate,
-    am.avg_lifespan_months,
-        CASE
-            WHEN (am.avg_lifespan_months > (0)::numeric) THEN round((am.unit_cost / am.avg_lifespan_months), 2)
-            ELSE NULL::numeric
-        END AS cost_per_month
-   FROM ((public.accessory_models am
-     LEFT JOIN public.accessory_purchase_order_items apoi ON ((apoi.model_id = am.id)))
-     LEFT JOIN public.accessory_purchase_orders apo ON (((apoi.purchase_order_id = apo.id) AND ((apo.status)::text = 'received'::text))))
-  GROUP BY am.id, am.organization_id, am.name, am.manufacturer, am.model_number, am.unit_cost, am.avg_lifespan_months;
-
-
---
--- Name: accessory_spending_analytics; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.accessory_spending_analytics AS
- SELECT a.organization_id,
-    am.id AS model_id,
-    COALESCE(am.name, a.name) AS item_name,
-    am.manufacturer,
-    a.category,
-    count(DISTINCT apo.id) AS order_count,
-    sum(apoi.quantity_ordered) AS total_purchased,
-    sum(apoi.line_total) AS total_spent,
-    avg(apoi.unit_cost) AS avg_unit_cost,
-    ( SELECT count(*) AS count
-           FROM public.user_assignments ua
-          WHERE (((ua.resource_type)::text = 'accessory'::text) AND (ua.resource_id = a.id))) AS times_assigned,
-    ( SELECT count(*) AS count
-           FROM public.user_assignments ua
-          WHERE (((ua.resource_type)::text = 'accessory'::text) AND (ua.resource_id = a.id) AND ((ua.status)::text = 'returned'::text))) AS times_returned,
-    ( SELECT COALESCE(sum(ad.quantity), (0)::bigint) AS "coalesce"
-           FROM public.accessory_disposals ad
-          WHERE ((ad.accessory_id = a.id) AND ((ad.disposal_type)::text = ANY (ARRAY[('lost'::character varying)::text, ('stolen'::character varying)::text, ('not_returned'::character varying)::text])))) AS total_lost,
-    ( SELECT COALESCE(sum(ad.quantity), (0)::bigint) AS "coalesce"
-           FROM public.accessory_disposals ad
-          WHERE ((ad.accessory_id = a.id) AND ((ad.disposal_type)::text = ANY (ARRAY[('damaged'::character varying)::text, ('broken'::character varying)::text])))) AS total_damaged
-   FROM (((public.accessories a
-     LEFT JOIN public.accessory_models am ON ((a.model_id = am.id)))
-     LEFT JOIN public.accessory_purchase_order_items apoi ON (((apoi.accessory_id = a.id) OR (apoi.model_id = am.id))))
-     LEFT JOIN public.accessory_purchase_orders apo ON (((apoi.purchase_order_id = apo.id) AND ((apo.status)::text = 'received'::text))))
-  GROUP BY a.organization_id, am.id, am.name, am.manufacturer, a.id, a.name, a.category;
+COMMENT ON FUNCTION public.verify_audit_log_chain(p_from_seq bigint) IS 'Walks the audit_log hash chain in chain_seq order and returns the FIRST break with its row id, chain_seq, created_at and reason (chain_link_mismatch | record_hash_mismatch | unsupported_hash_version). Rows written before migration 098 (hash_version 0) are counted separately, never treated as verified. Pass p_from_seq to verify a suffix from a known-good point.';
 
 
 --
@@ -4947,69 +3347,6 @@ CREATE TABLE public.account (
     password text,
     "createdAt" timestamp without time zone DEFAULT now(),
     "updatedAt" timestamp without time zone DEFAULT now()
-);
-
-
---
--- Name: ai_action_executions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ai_action_executions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    session_id uuid NOT NULL,
-    message_id uuid,
-    action_id uuid,
-    action_name character varying(100),
-    input_data jsonb,
-    output_data jsonb,
-    status character varying(20),
-    error_message text,
-    confirmed_by_user boolean,
-    confirmed_at timestamp with time zone,
-    executed_at timestamp with time zone,
-    duration_ms integer,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: ai_actions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ai_actions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    display_name character varying(255),
-    description text,
-    action_type character varying(50),
-    action_config jsonb,
-    allowed_chat_types character varying(20)[],
-    requires_confirmation boolean DEFAULT false,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: ai_category_matches; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ai_category_matches (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    ticket_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
-    matched_at timestamp with time zone DEFAULT now(),
-    matches jsonb DEFAULT '[]'::jsonb NOT NULL,
-    best_match_id uuid,
-    best_match_confidence numeric(3,2),
-    had_good_match boolean,
-    final_category_id uuid,
-    was_ai_suggestion_used boolean,
-    suggested_new_category boolean DEFAULT false,
-    category_request_id uuid,
-    agent_feedback character varying(20),
-    feedback_notes text
 );
 
 
@@ -5063,7 +3400,6 @@ CREATE TABLE public.ai_chat_sessions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
     user_id uuid,
-    preset_id uuid,
     context_type character varying(50),
     context_id uuid,
     title character varying(255),
@@ -5126,23 +3462,21 @@ CREATE TABLE public.ai_models (
 
 
 --
--- Name: ai_presets; Type: TABLE; Schema: public; Owner: -
+-- Name: ai_prompt_versions; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.ai_presets (
+CREATE TABLE public.ai_prompt_versions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider_id uuid,
-    name character varying(100) NOT NULL,
-    description text,
-    use_case character varying(50),
-    model_name character varying(100),
-    system_prompt text,
-    temperature numeric(3,2) DEFAULT 0.7,
-    max_tokens integer DEFAULT 2000,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    prompt_key character varying(50) NOT NULL,
+    instructions text,
+    default_hash character(64) NOT NULL,
+    action character varying(20) NOT NULL,
+    restored_from uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ai_prompt_versions_action_check CHECK (((action)::text = ANY ((ARRAY['saved'::character varying, 'reset'::character varying, 'restored'::character varying, 'carried_over'::character varying])::text[]))),
+    CONSTRAINT ai_prompt_versions_length_check CHECK (((instructions IS NULL) OR ((length(btrim(instructions)) >= 1) AND (length(btrim(instructions)) <= 20000)))),
+    CONSTRAINT ai_prompt_versions_reset_check CHECK ((((action)::text = 'reset'::text) = (instructions IS NULL)))
 );
 
 
@@ -5190,48 +3524,12 @@ CREATE TABLE public.ai_settings (
 
 
 --
--- Name: ai_triage_config; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ai_triage_config (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    workspace_id uuid NOT NULL,
-    enabled boolean DEFAULT false,
-    auto_categorize boolean DEFAULT true,
-    categorize_confidence_threshold numeric(3,2) DEFAULT 0.80,
-    auto_priority boolean DEFAULT true,
-    priority_confidence_threshold numeric(3,2) DEFAULT 0.85,
-    auto_route boolean DEFAULT true,
-    route_confidence_threshold numeric(3,2) DEFAULT 0.85,
-    auto_assign boolean DEFAULT false,
-    assign_confidence_threshold numeric(3,2) DEFAULT 0.95,
-    suggest_kb_articles boolean DEFAULT true,
-    kb_suggestion_threshold numeric(3,2) DEFAULT 0.70,
-    max_kb_suggestions integer DEFAULT 3,
-    auto_respond boolean DEFAULT false,
-    auto_respond_threshold numeric(3,2) DEFAULT 0.98,
-    detect_similar_tickets boolean DEFAULT true,
-    similar_ticket_threshold numeric(3,2) DEFAULT 0.85,
-    fallback_team_id uuid,
-    fallback_priority character varying(20) DEFAULT 'medium'::character varying,
-    ai_provider_id uuid,
-    ai_model_id uuid,
-    categorization_prompt text,
-    priority_prompt text,
-    routing_prompt text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: ai_triage_results; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.ai_triage_results (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     ticket_id uuid NOT NULL,
-    workspace_id uuid NOT NULL,
     triaged_at timestamp with time zone DEFAULT now(),
     ai_response jsonb,
     suggested_category character varying(50),
@@ -5258,155 +3556,6 @@ CREATE TABLE public.ai_triage_results (
     feedback_notes text,
     feedback_at timestamp with time zone,
     feedback_by uuid
-);
-
-
---
--- Name: ai_triage_performance; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.ai_triage_performance AS
- SELECT workspace_id,
-    count(*) AS total_triaged,
-    avg(category_confidence) AS avg_category_confidence,
-    avg(priority_confidence) AS avg_priority_confidence,
-    avg(routing_confidence) AS avg_routing_confidence,
-    count(*) FILTER (WHERE (category_accepted = true)) AS category_accepted_count,
-    count(*) FILTER (WHERE (priority_accepted = true)) AS priority_accepted_count,
-    count(*) FILTER (WHERE (routing_accepted = true)) AS routing_accepted_count,
-    round((((count(*) FILTER (WHERE (category_accepted = true)))::numeric / (NULLIF(count(*), 0))::numeric) * (100)::numeric), 1) AS category_acceptance_rate,
-    count(*) FILTER (WHERE ((agent_feedback)::text = 'correct'::text)) AS correct_count,
-    count(*) FILTER (WHERE ((agent_feedback)::text = 'incorrect'::text)) AS incorrect_count
-   FROM public.ai_triage_results
-  WHERE (triaged_at > (now() - '30 days'::interval))
-  GROUP BY workspace_id;
-
-
---
--- Name: alert_correlation_rules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_correlation_rules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    match_source character varying(100),
-    match_alert_type character varying(100),
-    match_severity character varying(20)[],
-    match_tags character varying(100)[],
-    correlation_type character varying(50) NOT NULL,
-    correlation_window_minutes integer DEFAULT 15,
-    correlation_key_template character varying(500),
-    auto_create_incident boolean DEFAULT true,
-    auto_create_ticket boolean DEFAULT false,
-    incident_severity character varying(20),
-    escalate_after_minutes integer,
-    escalate_to_team uuid,
-    priority integer DEFAULT 100,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: alert_integrations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_integrations (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    source_type character varying(100) NOT NULL,
-    webhook_token character varying(255),
-    webhook_secret character varying(255),
-    field_mapping jsonb,
-    severity_mapping jsonb,
-    auto_resolve boolean DEFAULT true,
-    default_severity character varying(20) DEFAULT 'medium'::character varying,
-    is_active boolean DEFAULT true,
-    last_received_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: alert_notification_rules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_notification_rules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    match_severity character varying(20)[],
-    match_source character varying(100),
-    match_alert_type character varying(100),
-    notify_channel character varying(50) NOT NULL,
-    notify_config jsonb,
-    delay_minutes integer DEFAULT 0,
-    repeat_interval_minutes integer,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: alert_suppression_rules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_suppression_rules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    reason character varying(255),
-    match_source character varying(100),
-    match_alert_type character varying(100),
-    match_asset_id uuid,
-    match_hostname character varying(255),
-    match_tags character varying(100)[],
-    starts_at timestamp with time zone NOT NULL,
-    ends_at timestamp with time zone,
-    created_by uuid,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: alerts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alerts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    company_id uuid,
-    source character varying(100) NOT NULL,
-    source_alert_id character varying(255),
-    source_url character varying(500),
-    alert_type character varying(100) NOT NULL,
-    title character varying(500) NOT NULL,
-    message text,
-    severity character varying(20) DEFAULT 'medium'::character varying NOT NULL,
-    asset_id uuid,
-    hostname character varying(255),
-    ip_address character varying(45),
-    service_name character varying(100),
-    correlation_key character varying(255),
-    fingerprint character varying(255),
-    metric_name character varying(100),
-    metric_value double precision,
-    threshold_value double precision,
-    status character varying(20) DEFAULT 'firing'::character varying,
-    incident_id uuid,
-    fired_at timestamp with time zone NOT NULL,
-    acknowledged_at timestamp with time zone,
-    cleared_at timestamp with time zone,
-    raw_payload jsonb,
-    tags character varying(100)[],
-    created_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -5687,39 +3836,7 @@ CREATE TABLE public.api_keys (
     paired_from_ip text,
     paired_user_agent text,
     parent_key_id uuid,
-    CONSTRAINT api_keys_key_type_chk CHECK (((key_type)::text = ANY ((ARRAY['personal'::character varying, 'mtp-polling'::character varying, 'delegated-write'::character varying, 'standard'::character varying, 'aegis-mtp-pairing'::character varying])::text[])))
-);
-
-
---
--- Name: api_keys_legacy_permissions_backup; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.api_keys_legacy_permissions_backup (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    api_key_id uuid NOT NULL,
-    organization_id uuid NOT NULL,
-    legacy_permissions jsonb NOT NULL,
-    legacy_scopes text[] NOT NULL,
-    backed_up_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: api_scopes; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.api_scopes (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    scope character varying(100) NOT NULL,
-    category character varying(50) NOT NULL,
-    action character varying(20) NOT NULL,
-    name character varying(200) NOT NULL,
-    description text,
-    risk_level character varying(20) DEFAULT 'low'::character varying,
-    requires_contract boolean DEFAULT false,
-    requires_mfa boolean DEFAULT false,
-    display_order integer DEFAULT 0
+    CONSTRAINT api_keys_key_type_chk CHECK (((key_type)::text = ANY (ARRAY[('personal'::character varying)::text, ('mtp-polling'::character varying)::text, ('delegated-write'::character varying)::text, ('standard'::character varying)::text, ('aegis-mtp-pairing'::character varying)::text])))
 );
 
 
@@ -5733,36 +3850,22 @@ CREATE TABLE public.applications (
     name character varying(100) NOT NULL,
     description text,
     icon_url text,
-    owner_id uuid,
     access_levels jsonb DEFAULT '["Standard"]'::jsonb,
     requires_approval boolean DEFAULT true,
     approval_levels integer DEFAULT 1,
     provisioning_notes text,
-    cost_per_license numeric(10,2),
-    license_type character varying(50),
-    vendor_id uuid,
     is_active boolean DEFAULT true,
     created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    service_id uuid NOT NULL
 );
 
 
 --
--- Name: approval_steps; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN applications.service_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.approval_steps (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    workflow_id uuid NOT NULL,
-    step_number integer NOT NULL,
-    approver_type character varying(50) DEFAULT 'manager'::character varying NOT NULL,
-    approver_id uuid,
-    approver_role_id uuid,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.applications.service_id IS 'The service this application belongs to (migration 111).';
 
 
 --
@@ -5807,145 +3910,6 @@ CREATE TABLE public.approval_workflows (
 
 
 --
--- Name: asset_contacts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_contacts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    contact_id uuid NOT NULL,
-    relationship_type character varying(50) DEFAULT 'user'::character varying,
-    is_primary boolean DEFAULT false,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    created_by uuid
-);
-
-
---
--- Name: asset_credentials; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_credentials (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    credential_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_documents; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_documents (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    document_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_files; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_files (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    file_id uuid NOT NULL,
-    file_name character varying(255) NOT NULL,
-    file_type character varying(100),
-    file_size integer,
-    file_path text NOT NULL,
-    description text,
-    created_at timestamp with time zone DEFAULT now(),
-    created_by uuid
-);
-
-
---
--- Name: asset_history; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_history (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    user_id uuid,
-    action character varying(100) NOT NULL,
-    field_name character varying(100),
-    old_value text,
-    new_value text,
-    notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_import_items; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_import_items (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    import_job_id uuid NOT NULL,
-    row_number integer,
-    raw_data jsonb NOT NULL,
-    parsed_data jsonb,
-    generated_name character varying(100),
-    status character varying(50) DEFAULT 'pending'::character varying,
-    validation_errors text[],
-    created_asset_id uuid,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_import_jobs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_import_jobs (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255),
-    source character varying(50) DEFAULT 'manual'::character varying,
-    status character varying(50) DEFAULT 'pending'::character varying,
-    total_items integer DEFAULT 0,
-    processed_items integer DEFAULT 0,
-    success_count integer DEFAULT 0,
-    error_count integer DEFAULT 0,
-    options jsonb DEFAULT '{}'::jsonb,
-    errors jsonb DEFAULT '[]'::jsonb,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    started_at timestamp with time zone,
-    completed_at timestamp with time zone
-);
-
-
---
--- Name: asset_interfaces; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_interfaces (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    type character varying(50),
-    ip_address character varying(45),
-    subnet_mask character varying(45),
-    gateway character varying(45),
-    mac_address character varying(17),
-    dns_servers character varying(255)[],
-    port_number character varying(20),
-    speed character varying(20),
-    is_primary boolean DEFAULT false,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: asset_models; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5963,168 +3927,6 @@ CREATE TABLE public.asset_models (
     sort_order integer DEFAULT 0,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_naming_templates; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_naming_templates (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    asset_type_id uuid,
-    asset_type_name character varying(100),
-    prefix character varying(10) NOT NULL,
-    pattern character varying(100) DEFAULT '{PREFIX}-{SEQ}'::character varying NOT NULL,
-    sequence_start integer DEFAULT 1,
-    sequence_current integer DEFAULT 0,
-    sequence_padding integer DEFAULT 4,
-    example_output character varying(100),
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_request_tiers; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_request_tiers (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    icon character varying(50),
-    category character varying(100) NOT NULL,
-    fulfillment_criteria jsonb DEFAULT '[]'::jsonb NOT NULL,
-    eligibility_rules jsonb DEFAULT '{"departments": ["*"], "contact_types": ["employee"]}'::jsonb,
-    requires_approval boolean DEFAULT false,
-    approval_type character varying(50) DEFAULT 'manager'::character varying,
-    approver_user_id uuid,
-    approver_role_id uuid,
-    approval_chain jsonb DEFAULT '[]'::jsonb,
-    show_specs_to_users boolean DEFAULT false,
-    show_count_to_users boolean DEFAULT true,
-    show_brands_to_users boolean DEFAULT false,
-    sort_order integer DEFAULT 0,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_requests; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_requests (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    request_number integer NOT NULL,
-    requester_id uuid NOT NULL,
-    for_contact_id uuid NOT NULL,
-    tier_id uuid NOT NULL,
-    quantity integer DEFAULT 1,
-    justification text,
-    preferred_specs jsonb,
-    status character varying(50) DEFAULT 'pending'::character varying,
-    current_approval_level integer DEFAULT 1,
-    approval_history jsonb DEFAULT '[]'::jsonb,
-    decided_by uuid,
-    decided_at timestamp with time zone,
-    denial_reason text,
-    fulfilled_by uuid,
-    fulfilled_at timestamp with time zone,
-    assigned_asset_id uuid,
-    requested_at timestamp with time zone DEFAULT now(),
-    needed_by date,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_requests_request_number_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.asset_requests_request_number_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: asset_requests_request_number_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.asset_requests_request_number_seq OWNED BY public.asset_requests.request_number;
-
-
---
--- Name: asset_retrieval_assignments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_retrieval_assignments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    offboarding_request_id uuid NOT NULL,
-    asset_id uuid NOT NULL,
-    assigned_to uuid NOT NULL,
-    status character varying(50) DEFAULT 'pending'::character varying,
-    scheduled_date date,
-    scheduled_time time without time zone,
-    pickup_location character varying(255),
-    collected_at timestamp with time zone,
-    collected_by uuid,
-    verified_at timestamp with time zone,
-    verified_by uuid,
-    condition_on_return character varying(50),
-    condition_notes text,
-    photos jsonb DEFAULT '[]'::jsonb,
-    returned_to_stock_at timestamp with time zone,
-    returned_to_stock_by uuid,
-    new_asset_status character varying(50),
-    departing_employee_acknowledged boolean DEFAULT false,
-    departing_employee_acknowledged_at timestamp with time zone,
-    collector_acknowledged boolean DEFAULT false,
-    collector_acknowledged_at timestamp with time zone,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_software; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_software (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    software_id uuid NOT NULL,
-    version character varying(100),
-    install_date date,
-    license_key character varying(500),
-    notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: asset_status_requestability; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_status_requestability (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    status_name character varying(100) NOT NULL,
-    is_requestable boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -6148,25 +3950,19 @@ CREATE TABLE public.asset_subtypes (
 
 
 --
--- Name: asset_tags; Type: TABLE; Schema: public; Owner: -
+-- Name: asset_types; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.asset_tags (
-    asset_id uuid NOT NULL,
-    tag_id uuid NOT NULL
-);
-
-
---
--- Name: asset_tickets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.asset_tickets (
+CREATE TABLE public.asset_types (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    asset_id uuid NOT NULL,
-    ticket_id uuid NOT NULL,
-    relationship_type character varying(50) DEFAULT 'related'::character varying,
-    created_at timestamp with time zone DEFAULT now()
+    organization_id uuid NOT NULL,
+    name character varying(100) NOT NULL,
+    description text,
+    icon character varying(50),
+    color character varying(20),
+    is_active boolean DEFAULT true,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -6210,7 +4006,6 @@ CREATE TABLE public.assets (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     is_requestable boolean DEFAULT false,
-    request_tier_id uuid,
     is_deleted boolean DEFAULT false,
     deleted_at timestamp with time zone,
     deleted_by_user_id uuid,
@@ -6230,73 +4025,47 @@ CREATE TABLE public.assets (
     external_data jsonb DEFAULT '{}'::jsonb,
     last_synced_at timestamp with time zone,
     os_id uuid,
-    legal_hold boolean DEFAULT false
+    legal_hold boolean DEFAULT false,
+    ownership character varying(20) DEFAULT 'owned'::character varying NOT NULL,
+    owned_by_company_id uuid,
+    ownership_ends_on date,
+    CONSTRAINT assets_ownership_check CHECK (((ownership)::text = ANY ((ARRAY['owned'::character varying, 'leased'::character varying, 'vendor_owned'::character varying, 'rented'::character varying])::text[]))),
+    CONSTRAINT assets_ownership_company_check CHECK ((((ownership)::text = 'owned'::text) = (owned_by_company_id IS NULL))),
+    CONSTRAINT assets_ownership_ends_check CHECK ((((ownership)::text <> 'owned'::text) OR (ownership_ends_on IS NULL)))
 );
 
 
 --
--- Name: asset_tier_inventory; Type: VIEW; Schema: public; Owner: -
+-- Name: COLUMN assets.ownership; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE VIEW public.asset_tier_inventory AS
- SELECT t.id AS tier_id,
-    t.organization_id,
-    t.name AS tier_name,
-    t.category,
-    count(a.id) AS total_assets,
-    count(a.id) FILTER (WHERE ((a.status)::text = ANY (ARRAY[('In Stock'::character varying)::text, ('Available'::character varying)::text, ('Ready for Deployment'::character varying)::text]))) AS available_count,
-    count(a.id) FILTER (WHERE ((a.status)::text = 'In Use'::text)) AS in_use_count,
-    jsonb_agg(DISTINCT jsonb_build_object('brand', a.make, 'model', a.model, 'count', 1)) FILTER (WHERE ((a.status)::text = ANY (ARRAY[('In Stock'::character varying)::text, ('Available'::character varying)::text, ('Ready for Deployment'::character varying)::text]))) AS available_breakdown
-   FROM (public.asset_request_tiers t
-     LEFT JOIN public.assets a ON (((a.request_tier_id = t.id) AND (a.organization_id = t.organization_id))))
-  WHERE (t.is_active = true)
-  GROUP BY t.id, t.organization_id, t.name, t.category;
+COMMENT ON COLUMN public.assets.ownership IS 'owned (default), leased, vendor_owned or rented: whether the organization owns the asset or only uses it (migration 109).';
 
 
 --
--- Name: asset_types; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN assets.owned_by_company_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.asset_types (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    icon character varying(50),
-    color character varying(20),
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.assets.owned_by_company_id IS 'The company that owns an asset the organization does not own; set exactly when ownership is not owned.';
 
 
 --
--- Name: audit_log; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN assets.ownership_ends_on; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.audit_log (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    actor_type character varying(20) NOT NULL,
-    user_id uuid,
-    provider_user_id uuid,
-    provider_id uuid,
-    actor_email character varying(255),
-    actor_name character varying(255),
-    actor_ip character varying(45),
-    action character varying(100) NOT NULL,
-    action_category character varying(20),
-    entity_type character varying(50),
-    entity_id uuid,
-    entity_name character varying(255),
-    old_values jsonb,
-    new_values jsonb,
-    changed_fields text[],
-    success boolean DEFAULT true,
-    error_message text,
-    created_at timestamp with time zone DEFAULT now(),
-    revoked_by_cascade_id uuid
-);
+COMMENT ON COLUMN public.assets.ownership_ends_on IS 'When a lease or rental ends, or a vendor takes the asset back; empty for owned assets.';
+
+
+--
+-- Name: audit_log_chain_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.audit_log_chain_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
 
 
 --
@@ -6309,76 +4078,6 @@ CREATE TABLE public.backlog_comments (
     user_id uuid,
     content text NOT NULL,
     created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: badge_retrieval_assignments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.badge_retrieval_assignments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    offboarding_request_id uuid NOT NULL,
-    badge_number character varying(50),
-    badge_type character varying(50),
-    assigned_to uuid NOT NULL,
-    status character varying(50) DEFAULT 'pending'::character varying,
-    collected_at timestamp with time zone,
-    collected_by uuid,
-    deactivated_at timestamp with time zone,
-    deactivated_by uuid,
-    notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: break_glass_incidents; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.break_glass_incidents (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    credential_id uuid NOT NULL,
-    credential_name character varying(200),
-    provider_api_key_id uuid,
-    provider_name character varying(200),
-    accessor_name character varying(200) NOT NULL,
-    accessor_email character varying(255) NOT NULL,
-    justification text NOT NULL,
-    ticket_reference character varying(100),
-    status character varying(20) DEFAULT 'open'::character varying,
-    reviewed_by uuid,
-    reviewed_at timestamp with time zone,
-    review_notes text,
-    alerts_sent_to text[],
-    alerts_sent_at timestamp with time zone,
-    ip_address character varying(45),
-    user_agent text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: bulk_access_operations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.bulk_access_operations (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    operation_type character varying(50) NOT NULL,
-    target_service_id uuid,
-    target_contact_id uuid,
-    items jsonb NOT NULL,
-    access_level character varying(50) DEFAULT 'user'::character varying,
-    expires_at timestamp with time zone,
-    status character varying(50) DEFAULT 'pending'::character varying,
-    processed_count integer DEFAULT 0,
-    failed_count integer DEFAULT 0,
-    error_details jsonb,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    completed_at timestamp with time zone
 );
 
 
@@ -6399,21 +4098,7 @@ CREATE TABLE public.cascade_revocation_queue (
     cancelled_at timestamp with time zone,
     failure_reason text,
     cascade_audit_id uuid,
-    CONSTRAINT cascade_revocation_queue_state_check CHECK (((state)::text = ANY ((ARRAY['queued'::character varying, 'cancelled'::character varying, 'committed'::character varying, 'failed'::character varying])::text[])))
-);
-
-
---
--- Name: catalog_bundles; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.catalog_bundles (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    bundle_item_id uuid NOT NULL,
-    included_item_id uuid NOT NULL,
-    quantity integer DEFAULT 1,
-    is_optional boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
+    CONSTRAINT cascade_revocation_queue_state_check CHECK (((state)::text = ANY (ARRAY[('queued'::character varying)::text, ('cancelled'::character varying)::text, ('committed'::character varying)::text, ('failed'::character varying)::text])))
 );
 
 
@@ -6454,7 +4139,6 @@ CREATE TABLE public.catalog_items (
     image_url character varying(500),
     display_order integer DEFAULT 0,
     is_requestable boolean DEFAULT true,
-    requires_approval boolean DEFAULT true,
     approval_workflow_id uuid,
     available_to character varying(50) DEFAULT 'all'::character varying,
     available_to_roles uuid[],
@@ -6473,99 +4157,22 @@ CREATE TABLE public.catalog_items (
     is_active boolean DEFAULT true,
     tags character varying(100)[],
     slug character varying(100),
-    owner_id uuid,
     approval_config jsonb DEFAULT '{"levels": []}'::jsonb,
     auto_category character varying(100),
     auto_subcategory character varying(100),
     application_id uuid,
     created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    approval_chain character varying(30),
+    CONSTRAINT catalog_items_approval_chain_check CHECK (((approval_chain IS NULL) OR ((approval_chain)::text = ANY ((ARRAY['none'::character varying, 'manager'::character varying, 'service_owner'::character varying, 'manager_then_owner'::character varying, 'it'::character varying])::text[]))))
 );
 
 
 --
--- Name: category_requests; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN catalog_items.approval_chain; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.category_requests (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    workspace_id uuid NOT NULL,
-    organization_id uuid NOT NULL,
-    suggested_name character varying(100) NOT NULL,
-    suggested_description text,
-    suggested_parent_id uuid,
-    suggested_base_type public.request_category,
-    requested_by_type character varying(20) NOT NULL,
-    requested_by_user_id uuid,
-    ai_confidence numeric(3,2),
-    ai_reasoning text,
-    sample_ticket_ids uuid[],
-    sample_ticket_subjects text[],
-    occurrence_count integer DEFAULT 1,
-    status character varying(20) DEFAULT 'pending'::character varying,
-    reviewed_by uuid,
-    reviewed_at timestamp with time zone,
-    review_notes text,
-    created_category_id uuid,
-    merged_into_category_id uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: certificate_alerts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.certificate_alerts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    certificate_id uuid NOT NULL,
-    days_until_expiry integer,
-    alert_type character varying(50),
-    status character varying(20) DEFAULT 'open'::character varying,
-    ticket_id uuid,
-    acknowledged_by uuid,
-    acknowledged_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: certificate_assets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.certificate_assets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    certificate_id uuid NOT NULL,
-    asset_id uuid NOT NULL,
-    usage_type character varying(50),
-    installed_at timestamp with time zone,
-    verified_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: certificate_history; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.certificate_history (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    certificate_id uuid NOT NULL,
-    event_type character varying(50) NOT NULL,
-    field_name character varying(100),
-    old_value text,
-    new_value text,
-    old_expires_at date,
-    new_expires_at date,
-    old_serial_number character varying(255),
-    new_serial_number character varying(255),
-    performed_by uuid,
-    notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.catalog_items.approval_chain IS 'Who approves requests for this item: none, manager, service_owner, manager_then_owner or it. NULL uses its application''s service, or the organization default when it has no application. Replaces requires_approval (migration 115).';
 
 
 --
@@ -6593,50 +4200,6 @@ CREATE TABLE public.certificates (
     is_active boolean DEFAULT true,
     auto_renew boolean DEFAULT false,
     notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: chat_handoffs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.chat_handoffs (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    session_id uuid NOT NULL,
-    reason character varying(100),
-    reason_details text,
-    assigned_to uuid,
-    assigned_team uuid,
-    status character varying(20) DEFAULT 'pending'::character varying,
-    requested_at timestamp with time zone DEFAULT now(),
-    accepted_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    wait_time_seconds integer,
-    resolution_notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: chat_quick_replies; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.chat_quick_replies (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    title character varying(255) NOT NULL,
-    content text NOT NULL,
-    shortcut character varying(50),
-    category character varying(100),
-    tags character varying(100)[],
-    usage_count integer DEFAULT 0,
-    last_used_at timestamp with time zone,
-    available_to character varying(20) DEFAULT 'all'::character varying,
-    chat_types character varying(20)[],
-    is_active boolean DEFAULT true,
-    created_by uuid,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
 );
@@ -6806,101 +4369,6 @@ CREATE VIEW public.clients AS
 
 
 --
--- Name: company_tag_assignments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.company_tag_assignments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    tag_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: company_tags; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.company_tags (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    color character varying(20),
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: contact_credentials; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contact_credentials (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    contact_id uuid NOT NULL,
-    credential_id uuid NOT NULL,
-    is_primary boolean DEFAULT false,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    created_by uuid
-);
-
-
---
--- Name: contact_files; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contact_files (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    contact_id uuid NOT NULL,
-    file_id uuid NOT NULL,
-    file_name character varying(255) NOT NULL,
-    file_type character varying(100),
-    file_size integer,
-    file_path text NOT NULL,
-    description text,
-    created_at timestamp with time zone DEFAULT now(),
-    created_by uuid
-);
-
-
---
--- Name: contact_group_members; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contact_group_members (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    group_id uuid NOT NULL,
-    contact_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: contact_groups; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contact_groups (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    color character varying(20),
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: contact_tags; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contact_tags (
-    contact_id uuid NOT NULL,
-    tag_id uuid NOT NULL
-);
-
-
---
 -- Name: contacts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6964,99 +4432,6 @@ CREATE TABLE public.contacts (
 
 
 --
--- Name: contextual_help; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contextual_help (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    feature_key character varying(100) NOT NULL,
-    context character varying(50) NOT NULL,
-    title character varying(200),
-    content text NOT NULL,
-    learn_more_url character varying(500),
-    video_url character varying(500),
-    ui_mode character varying(20)[],
-    user_roles character varying(50)[],
-    display_order integer DEFAULT 0,
-    is_dismissible boolean DEFAULT true,
-    show_once boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: contracts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.contracts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    company_id uuid,
-    name character varying(255) NOT NULL,
-    description text,
-    type character varying(50),
-    start_date date,
-    end_date date,
-    signed_date date,
-    rate_standard numeric(10,2),
-    rate_after_hours numeric(10,2),
-    rate_emergency numeric(10,2),
-    currency_code character varying(3) DEFAULT 'USD'::character varying,
-    monthly_hours_included integer,
-    hours_rollover boolean DEFAULT false,
-    sla_critical_response integer,
-    sla_critical_resolution integer,
-    sla_high_response integer,
-    sla_high_resolution integer,
-    sla_medium_response integer,
-    sla_medium_resolution integer,
-    sla_low_response integer,
-    sla_low_resolution integer,
-    support_hours_start time without time zone,
-    support_hours_end time without time zone,
-    support_days character varying(20) DEFAULT 'Mon-Fri'::character varying,
-    status character varying(50) DEFAULT 'active'::character varying,
-    document_url character varying(500),
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: credential_access; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.credential_access (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    credential_id uuid NOT NULL,
-    user_id uuid,
-    role_id uuid,
-    access_level character varying(20) DEFAULT 'view'::character varying,
-    granted_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT credential_access_target CHECK ((((user_id IS NOT NULL) AND (role_id IS NULL)) OR ((user_id IS NULL) AND (role_id IS NOT NULL))))
-);
-
-
---
--- Name: credential_access_checkins; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.credential_access_checkins (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    access_request_id uuid NOT NULL,
-    checked_in_at timestamp with time zone DEFAULT now(),
-    checked_in_by_name character varying(200),
-    checked_in_by_email character varying(255),
-    ip_address character varying(45),
-    user_agent text,
-    access_extended_until timestamp with time zone,
-    is_renewal boolean DEFAULT false
-);
-
-
---
 -- Name: credential_access_log; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7068,40 +4443,6 @@ CREATE TABLE public.credential_access_log (
     ip_address character varying(45),
     user_agent text,
     created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: credential_access_requests; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.credential_access_requests (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    credential_id uuid NOT NULL,
-    policy_id uuid,
-    provider_api_key_id uuid NOT NULL,
-    provider_name character varying(200),
-    requester_name character varying(200) NOT NULL,
-    requester_email character varying(255) NOT NULL,
-    request_mode public.credential_share_mode NOT NULL,
-    justification text,
-    ticket_reference character varying(100),
-    status public.credential_request_status DEFAULT 'pending'::public.credential_request_status NOT NULL,
-    approved_by uuid,
-    approved_at timestamp with time zone,
-    denial_reason text,
-    access_granted_at timestamp with time zone,
-    access_expires_at timestamp with time zone,
-    last_check_in_at timestamp with time zone,
-    check_ins_count integer DEFAULT 0,
-    renewals_count integer DEFAULT 0,
-    reveals_count integer DEFAULT 0,
-    last_reveal_at timestamp with time zone,
-    request_ip character varying(45),
-    request_user_agent text,
-    created_at timestamp with time zone DEFAULT now(),
-    expires_at timestamp with time zone
 );
 
 
@@ -7122,46 +4463,6 @@ CREATE TABLE public.credential_categories (
 
 
 --
--- Name: credential_contributions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.credential_contributions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    credential_id uuid,
-    action character varying(20) NOT NULL,
-    provider_api_key_id uuid NOT NULL,
-    provider_name character varying(200),
-    contributor_name character varying(200),
-    contributor_email character varying(255),
-    service_name character varying(200),
-    account_identifier character varying(500),
-    reason text,
-    related_ticket_id uuid,
-    client_notified boolean DEFAULT false,
-    client_notified_at timestamp with time zone,
-    client_acknowledged boolean DEFAULT false,
-    client_acknowledged_at timestamp with time zone,
-    client_acknowledged_by uuid,
-    ip_address character varying(45),
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: credential_links; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.credential_links (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    credential_id uuid NOT NULL,
-    link_type character varying(50) NOT NULL,
-    link_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: credential_reveal_log; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7170,7 +4471,6 @@ CREATE TABLE public.credential_reveal_log (
     organization_id uuid NOT NULL,
     credential_id uuid NOT NULL,
     credential_name character varying(200),
-    access_request_id uuid,
     revealed_by_type character varying(20) NOT NULL,
     revealed_by_user_id uuid,
     revealed_by_api_key_id uuid,
@@ -7188,46 +4488,6 @@ CREATE TABLE public.credential_reveal_log (
     break_glass_justification text,
     incident_created boolean DEFAULT false,
     incident_id uuid
-);
-
-
---
--- Name: credential_sharing_policies; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.credential_sharing_policies (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    credential_id uuid NOT NULL,
-    provider_api_key_id uuid,
-    share_mode public.credential_share_mode DEFAULT 'never'::public.credential_share_mode NOT NULL,
-    requires_approval boolean DEFAULT true,
-    auto_approve_for_roles uuid[],
-    approval_timeout_minutes integer DEFAULT 60,
-    access_duration_hours integer DEFAULT 8,
-    check_in_required boolean DEFAULT true,
-    check_in_interval_hours integer DEFAULT 24,
-    max_renewals integer DEFAULT 7,
-    alert_on_access boolean DEFAULT true,
-    alert_emails text[],
-    alert_slack_webhook character varying(500),
-    requires_justification boolean DEFAULT true,
-    creates_incident boolean DEFAULT true,
-    max_reveals_per_session integer DEFAULT 3,
-    reveal_duration_seconds integer DEFAULT 30,
-    mask_after_reveal boolean DEFAULT true,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: credential_tags; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.credential_tags (
-    credential_id uuid NOT NULL,
-    tag_id uuid NOT NULL
 );
 
 
@@ -7270,49 +4530,6 @@ CREATE TABLE public.credentials (
     restored_at timestamp with time zone,
     restored_by_user_id uuid,
     legal_hold boolean DEFAULT false
-);
-
-
---
--- Name: dashboard_configs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dashboard_configs (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    view_type public.dashboard_view_type NOT NULL,
-    is_default_for_role character varying(50),
-    assigned_users uuid[],
-    assigned_roles text[],
-    layout jsonb DEFAULT '{}'::jsonb,
-    widgets jsonb DEFAULT '[]'::jsonb,
-    default_filters jsonb DEFAULT '{}'::jsonb,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: dashboard_widgets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dashboard_widgets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    name character varying(100) NOT NULL,
-    display_name character varying(100) NOT NULL,
-    description text,
-    widget_type character varying(50) NOT NULL,
-    data_source character varying(100) NOT NULL,
-    available_for public.dashboard_view_type[],
-    default_config jsonb DEFAULT '{}'::jsonb,
-    min_width integer DEFAULT 1,
-    min_height integer DEFAULT 1,
-    max_width integer DEFAULT 4,
-    max_height integer DEFAULT 4,
-    is_active boolean DEFAULT true
 );
 
 
@@ -7404,160 +4621,6 @@ CREATE TABLE public.departments (
 
 
 --
--- Name: dns_change_alerts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dns_change_alerts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    domain_id uuid NOT NULL,
-    record_type character varying(20) NOT NULL,
-    record_name character varying(255),
-    old_value text,
-    new_value text,
-    severity character varying(20) DEFAULT 'warning'::character varying,
-    title character varying(500),
-    description text,
-    status character varying(20) DEFAULT 'open'::character varying,
-    is_expected boolean DEFAULT false,
-    ticket_id uuid,
-    acknowledged_by uuid,
-    acknowledged_at timestamp with time zone,
-    resolved_by uuid,
-    resolved_at timestamp with time zone,
-    resolution_notes text,
-    detected_at timestamp with time zone DEFAULT now(),
-    snapshot_id uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: domains; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.domains (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    company_id uuid,
-    name character varying(255) NOT NULL,
-    description text,
-    registrar character varying(255),
-    registrar_url character varying(500),
-    registered_at date,
-    expires_at date,
-    auto_renew boolean DEFAULT true,
-    nameservers character varying(255)[],
-    dns_provider character varying(255),
-    webhost character varying(255),
-    webhost_url character varying(500),
-    mail_provider character varying(100),
-    mx_records text[],
-    is_active boolean DEFAULT true,
-    is_important boolean DEFAULT false,
-    notes text,
-    tags character varying(100)[],
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: dns_alerts_by_domain; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.dns_alerts_by_domain AS
- SELECT d.organization_id,
-    d.id AS domain_id,
-    d.name AS domain_name,
-    count(*) FILTER (WHERE ((a.status)::text = 'open'::text)) AS open_alerts,
-    count(*) FILTER (WHERE (((a.status)::text = 'open'::text) AND ((a.severity)::text = 'critical'::text))) AS critical_alerts,
-    count(*) FILTER (WHERE (((a.status)::text = 'open'::text) AND ((a.severity)::text = 'warning'::text))) AS warning_alerts,
-    count(*) FILTER (WHERE ((a.status)::text = 'acknowledged'::text)) AS acknowledged_alerts,
-    max(a.detected_at) FILTER (WHERE ((a.status)::text = 'open'::text)) AS latest_alert_at
-   FROM (public.domains d
-     LEFT JOIN public.dns_change_alerts a ON ((d.id = a.domain_id)))
-  GROUP BY d.id, d.organization_id, d.name;
-
-
---
--- Name: dns_change_windows; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dns_change_windows (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    domain_id uuid,
-    title character varying(255) NOT NULL,
-    description text,
-    starts_at timestamp with time zone NOT NULL,
-    ends_at timestamp with time zone NOT NULL,
-    expected_changes jsonb,
-    ticket_id uuid,
-    is_active boolean DEFAULT true,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: dns_monitoring_schedules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dns_monitoring_schedules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    domain_id uuid NOT NULL,
-    check_frequency_minutes integer DEFAULT 60,
-    last_check_at timestamp with time zone,
-    next_check_at timestamp with time zone,
-    monitor_a_records boolean DEFAULT true,
-    monitor_aaaa_records boolean DEFAULT true,
-    monitor_mx_records boolean DEFAULT true,
-    monitor_txt_records boolean DEFAULT true,
-    monitor_ns_records boolean DEFAULT true,
-    monitor_cname_records boolean DEFAULT true,
-    monitor_whois boolean DEFAULT true,
-    monitor_ssl_expiry boolean DEFAULT true,
-    alert_on_any_change boolean DEFAULT true,
-    alert_severity_default character varying(20) DEFAULT 'warning'::character varying,
-    critical_records jsonb DEFAULT '[]'::jsonb,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: dns_monitoring_snapshots; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dns_monitoring_snapshots (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    domain_id uuid NOT NULL,
-    a_records jsonb DEFAULT '[]'::jsonb,
-    aaaa_records jsonb DEFAULT '[]'::jsonb,
-    mx_records jsonb DEFAULT '[]'::jsonb,
-    txt_records jsonb DEFAULT '[]'::jsonb,
-    ns_records jsonb DEFAULT '[]'::jsonb,
-    cname_records jsonb DEFAULT '[]'::jsonb,
-    whois_registrar character varying(255),
-    whois_expiry date,
-    whois_nameservers jsonb DEFAULT '[]'::jsonb,
-    whois_raw text,
-    ssl_issuer character varying(255),
-    ssl_expires_at date,
-    ssl_valid boolean,
-    checked_at timestamp with time zone DEFAULT now(),
-    check_duration_ms integer,
-    check_status character varying(20) DEFAULT 'success'::character varying,
-    check_error text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: dns_records; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7592,28 +4655,6 @@ CREATE TABLE public.document_attachments (
     storage_key text NOT NULL,
     uploaded_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: document_shares; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.document_shares (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    document_id uuid NOT NULL,
-    share_token character varying(64) NOT NULL,
-    shared_by uuid,
-    shared_with_email character varying(255),
-    access_type character varying(20) DEFAULT 'view'::character varying NOT NULL,
-    auth_method character varying(20) DEFAULT 'none'::character varying NOT NULL,
-    expires_at timestamp with time zone,
-    max_views integer,
-    view_count integer DEFAULT 0 NOT NULL,
-    is_active boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_accessed_at timestamp with time zone
 );
 
 
@@ -7693,26 +4734,32 @@ CREATE TABLE public.documents (
 
 
 --
--- Name: domain_history; Type: TABLE; Schema: public; Owner: -
+-- Name: domains; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.domain_history (
+CREATE TABLE public.domains (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    domain_id uuid NOT NULL,
-    user_id uuid,
-    action character varying(100) NOT NULL,
-    old_value text,
-    new_value text,
+    organization_id uuid NOT NULL,
+    company_id uuid,
+    name character varying(255) NOT NULL,
+    description text,
+    registrar character varying(255),
+    registrar_url character varying(500),
+    registered_at date,
+    expires_at date,
+    auto_renew boolean DEFAULT true,
+    nameservers character varying(255)[],
+    dns_provider character varying(255),
+    webhost character varying(255),
+    webhost_url character varying(500),
+    mail_provider character varying(100),
+    mx_records text[],
+    is_active boolean DEFAULT true,
+    is_important boolean DEFAULT false,
     notes text,
+    tags character varying(100)[],
     created_at timestamp with time zone DEFAULT now(),
-    change_type character varying(50),
-    severity character varying(20) DEFAULT 'info'::character varying,
-    is_acknowledged boolean DEFAULT false,
-    acknowledged_at timestamp with time zone,
-    acknowledged_by uuid,
-    ticket_id uuid,
-    is_expected boolean DEFAULT false,
-    expected_reason text
+    updated_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -7788,60 +4835,7 @@ CREATE TABLE public.email_attempts (
     provider_message_id text,
     queue_job_id text,
     attempted_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT email_attempts_status_chk CHECK (((status)::text = ANY ((ARRAY['success'::character varying, 'failed'::character varying])::text[])))
-);
-
-
---
--- Name: email_delivery_logs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.email_delivery_logs (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    email_queue_id uuid NOT NULL,
-    event_type character varying(50) NOT NULL,
-    event_data jsonb,
-    external_id character varying(255),
-    ip_address inet,
-    user_agent text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: email_events; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.email_events (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    email_id uuid NOT NULL,
-    event_type character varying(50) NOT NULL,
-    event_data jsonb DEFAULT '{}'::jsonb,
-    source character varying(50),
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: email_preferences; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.email_preferences (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    contact_id uuid,
-    user_id uuid,
-    email character varying(255),
-    ticket_notifications boolean DEFAULT true,
-    ticket_replies boolean DEFAULT true,
-    sla_warnings boolean DEFAULT true,
-    system_notifications boolean DEFAULT true,
-    marketing boolean DEFAULT false,
-    digest_frequency character varying(20) DEFAULT 'immediate'::character varying,
-    unsubscribed_at timestamp with time zone,
-    unsubscribe_reason text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT email_preferences_unique CHECK ((((contact_id IS NOT NULL) AND (user_id IS NULL) AND (email IS NULL)) OR ((contact_id IS NULL) AND (user_id IS NOT NULL) AND (email IS NULL)) OR ((contact_id IS NULL) AND (user_id IS NULL) AND (email IS NOT NULL))))
+    CONSTRAINT email_attempts_status_chk CHECK (((status)::text = ANY (ARRAY[('success'::character varying)::text, ('failed'::character varying)::text])))
 );
 
 
@@ -7871,7 +4865,6 @@ CREATE TABLE public.email_queue (
     next_retry_at timestamp with time zone,
     related_type character varying(50),
     related_id uuid,
-    template_id uuid,
     metadata jsonb DEFAULT '{}'::jsonb,
     message_id character varying(255),
     created_at timestamp with time zone DEFAULT now(),
@@ -7898,27 +4891,9 @@ CREATE TABLE public.email_settings (
     last_send_error_message text,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT email_settings_provider_chk CHECK (((provider)::text = ANY ((ARRAY['gmail-relay'::character varying, 'gmail-smtp'::character varying, 'resend'::character varying, 'ses'::character varying, 'sendgrid'::character varying, 'smtp'::character varying])::text[]))),
-    CONSTRAINT email_settings_send_status_chk CHECK (((last_send_status IS NULL) OR ((last_send_status)::text = ANY ((ARRAY['success'::character varying, 'failed'::character varying])::text[])))),
-    CONSTRAINT email_settings_test_status_chk CHECK (((last_test_status IS NULL) OR ((last_test_status)::text = ANY ((ARRAY['success'::character varying, 'failed'::character varying])::text[]))))
-);
-
-
---
--- Name: email_templates; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.email_templates (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    subject character varying(500) NOT NULL,
-    body_html text,
-    body_text text,
-    variables jsonb DEFAULT '[]'::jsonb,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    CONSTRAINT email_settings_provider_chk CHECK (((provider)::text = ANY (ARRAY[('gmail-relay'::character varying)::text, ('gmail-smtp'::character varying)::text, ('resend'::character varying)::text, ('ses'::character varying)::text, ('sendgrid'::character varying)::text, ('smtp'::character varying)::text]))),
+    CONSTRAINT email_settings_send_status_chk CHECK (((last_send_status IS NULL) OR ((last_send_status)::text = ANY (ARRAY[('success'::character varying)::text, ('failed'::character varying)::text])))),
+    CONSTRAINT email_settings_test_status_chk CHECK (((last_test_status IS NULL) OR ((last_test_status)::text = ANY (ARRAY[('success'::character varying)::text, ('failed'::character varying)::text]))))
 );
 
 
@@ -7972,42 +4947,6 @@ CREATE TABLE public.feature_registry (
 
 
 --
--- Name: feature_usage_log; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.feature_usage_log (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    feature_key character varying(100) NOT NULL,
-    user_id uuid,
-    action character varying(50) NOT NULL,
-    context jsonb DEFAULT '{}'::jsonb,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: files; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.files (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    reference_type character varying(50) NOT NULL,
-    reference_id uuid NOT NULL,
-    filename character varying(255) NOT NULL,
-    original_filename character varying(255),
-    file_path character varying(500),
-    file_size bigint,
-    mime_type character varying(100),
-    file_hash character varying(64),
-    description text,
-    uploaded_by uuid,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: folder_permissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8037,18 +4976,6 @@ CREATE TABLE public.folders (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     is_restricted boolean DEFAULT false NOT NULL
-);
-
-
---
--- Name: group_permissions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.group_permissions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    group_id uuid NOT NULL,
-    permission_set_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -8144,87 +5071,33 @@ CREATE TABLE public.inbound_mailboxes (
 
 
 --
--- Name: incident_timeline; Type: TABLE; Schema: public; Owner: -
+-- Name: item_links; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.incident_timeline (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    incident_id uuid NOT NULL,
-    event_type character varying(50) NOT NULL,
-    event_data jsonb,
-    user_id uuid,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: incidents; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.incidents (
+CREATE TABLE public.item_links (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
     company_id uuid,
-    incident_number integer NOT NULL,
-    title character varying(500) NOT NULL,
-    description text,
-    severity character varying(20) DEFAULT 'medium'::character varying NOT NULL,
-    category character varying(100),
-    subcategory character varying(100),
-    status character varying(20) DEFAULT 'new'::character varying,
-    acknowledged_at timestamp with time zone,
-    acknowledged_by uuid,
-    resolved_at timestamp with time zone,
-    resolved_by uuid,
-    correlation_key character varying(255),
-    alert_count integer DEFAULT 0,
-    first_alert_at timestamp with time zone,
-    last_alert_at timestamp with time zone,
-    ticket_id uuid,
-    auto_created_ticket boolean DEFAULT false,
-    assigned_to uuid,
-    assigned_team uuid,
-    affected_assets integer DEFAULT 0,
-    affected_users integer DEFAULT 0,
-    notes text,
-    resolution_notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    a_type text NOT NULL,
+    a_id uuid NOT NULL,
+    b_type text NOT NULL,
+    b_id uuid NOT NULL,
+    role text,
+    note text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT item_links_a_type_check CHECK ((a_type = ANY (ARRAY['application'::text, 'asset'::text, 'catalog_item'::text, 'credential'::text, 'contact'::text, 'kb_article'::text, 'document'::text, 'domain'::text, 'website'::text, 'certificate'::text, 'network'::text, 'location'::text, 'service'::text, 'license'::text, 'ticket'::text, 'recurring_ticket'::text, 'project'::text, 'company'::text]))),
+    CONSTRAINT item_links_b_type_check CHECK ((b_type = ANY (ARRAY['application'::text, 'asset'::text, 'catalog_item'::text, 'credential'::text, 'contact'::text, 'kb_article'::text, 'document'::text, 'domain'::text, 'website'::text, 'certificate'::text, 'network'::text, 'location'::text, 'service'::text, 'license'::text, 'ticket'::text, 'recurring_ticket'::text, 'project'::text, 'company'::text]))),
+    CONSTRAINT item_links_canonical_order CHECK ((((a_type COLLATE "C") < (b_type COLLATE "C")) OR ((a_type = b_type) AND (a_id < b_id)))),
+    CONSTRAINT item_links_role_check CHECK (((role IS NULL) OR ((length(btrim(role)) >= 1) AND (length(btrim(role)) <= 50))))
 );
 
 
 --
--- Name: incidents_incident_number_seq; Type: SEQUENCE; Schema: public; Owner: -
+-- Name: TABLE item_links; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE SEQUENCE public.incidents_incident_number_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: incidents_incident_number_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.incidents_incident_number_seq OWNED BY public.incidents.incident_number;
-
-
---
--- Name: interface_links; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.interface_links (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    source_interface_id uuid NOT NULL,
-    target_interface_id uuid NOT NULL,
-    link_type character varying(50),
-    notes text,
-    created_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON TABLE public.item_links IS 'Every link between two items (migration 107). Stored once in canonical order; read from both sides via lib/item-links.ts.';
 
 
 --
@@ -8306,6 +5179,26 @@ CREATE TABLE public.kb_article_chunks (
 
 
 --
+-- Name: kb_article_feedback; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kb_article_feedback (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    article_id uuid NOT NULL,
+    session_id character varying(64) NOT NULL,
+    is_helpful boolean NOT NULL,
+    feedback_text text,
+    feedback_category character varying(50),
+    source character varying(30) DEFAULT 'public_kb'::character varying NOT NULL,
+    ip_address character varying(45),
+    user_agent text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    user_id uuid,
+    updated_at timestamp with time zone
+);
+
+
+--
 -- Name: kb_article_sources; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8372,7 +5265,6 @@ CREATE TABLE public.kb_articles (
     visible_to_companies uuid[] DEFAULT '{}'::uuid[],
     visible_to_locations uuid[] DEFAULT '{}'::uuid[],
     visible_to_employment_types uuid[] DEFAULT '{}'::uuid[],
-    visible_to_contact_groups uuid[] DEFAULT '{}'::uuid[],
     acknowledgment_days integer,
     last_modified_by_provider_id uuid,
     last_modified_by_provider_name character varying(255),
@@ -8404,7 +5296,6 @@ CREATE TABLE public.kb_articles (
     required_for_departments uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     required_for_job_titles uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     required_for_employment_types uuid[] DEFAULT '{}'::uuid[] NOT NULL,
-    required_for_contact_groups uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     required_for_companies uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     required_for_locations uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     assessment_hash text,
@@ -8412,7 +5303,7 @@ CREATE TABLE public.kb_articles (
     visible_to_job_titles uuid[] DEFAULT '{}'::uuid[],
     content_format character varying(20) DEFAULT 'html'::character varying NOT NULL,
     CONSTRAINT kb_articles_article_type_chk CHECK (((article_type)::text = ANY (ARRAY[('standard'::character varying)::text, ('policy'::character varying)::text, ('procedure'::character varying)::text, ('training'::character varying)::text]))),
-    CONSTRAINT kb_articles_content_format_chk CHECK (((content_format)::text = ANY ((ARRAY['html'::character varying, 'markdown'::character varying])::text[]))),
+    CONSTRAINT kb_articles_content_format_chk CHECK (((content_format)::text = ANY (ARRAY[('html'::character varying)::text, ('markdown'::character varying)::text]))),
     CONSTRAINT kb_articles_required_for_audience_kind_chk CHECK (((required_for_audience_kind)::text = ANY (ARRAY[('none'::character varying)::text, ('internal'::character varying)::text, ('targeted'::character varying)::text])))
 );
 
@@ -8442,7 +5333,8 @@ CREATE TABLE public.kb_categories (
     visible_to_employment_types uuid[] DEFAULT '{}'::uuid[],
     is_system boolean DEFAULT false,
     visible_to_departments uuid[] DEFAULT '{}'::uuid[],
-    sort_order integer DEFAULT 0 NOT NULL
+    sort_order integer DEFAULT 0 NOT NULL,
+    CONSTRAINT kb_categories_not_own_parent CHECK (((parent_id IS NULL) OR (parent_id <> id)))
 );
 
 
@@ -8497,6 +5389,63 @@ CREATE TABLE public.kb_gaps (
 
 
 --
+-- Name: kb_images; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kb_images (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    storage_key text NOT NULL,
+    file_name character varying(255) NOT NULL,
+    content_type character varying(100) NOT NULL,
+    size_bytes integer NOT NULL,
+    source_url text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: kb_import_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kb_import_items (
+    organization_id uuid NOT NULL,
+    source character varying(30) NOT NULL,
+    source_url text NOT NULL,
+    source_type character varying(20) NOT NULL,
+    source_id character varying(100) NOT NULL,
+    target_type character varying(20) NOT NULL,
+    target_id uuid NOT NULL,
+    source_updated_at timestamp with time zone,
+    imported_at timestamp with time zone DEFAULT now() NOT NULL,
+    run_id uuid
+);
+
+
+--
+-- Name: kb_import_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kb_import_runs (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    source character varying(30) NOT NULL,
+    source_url text NOT NULL,
+    source_version character varying(50),
+    visibility character varying(20) NOT NULL,
+    status character varying(20) DEFAULT 'running'::character varying NOT NULL,
+    counts jsonb DEFAULT '{}'::jsonb NOT NULL,
+    problems jsonb DEFAULT '[]'::jsonb NOT NULL,
+    error text,
+    started_by uuid,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    CONSTRAINT kb_import_runs_status_chk CHECK (((status)::text = ANY ((ARRAY['running'::character varying, 'done'::character varying, 'failed'::character varying])::text[])))
+);
+
+
+--
 -- Name: kb_permissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8538,143 +5487,6 @@ CREATE TABLE public.locations (
 
 
 --
--- Name: maintenance_schedules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.maintenance_schedules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    maintenance_type character varying(50),
-    asset_id uuid,
-    asset_type character varying(100),
-    location_id uuid,
-    frequency_type character varying(20) NOT NULL,
-    frequency_value integer NOT NULL,
-    usage_threshold integer,
-    last_maintenance_at date,
-    next_maintenance_at date,
-    due_soon_days integer DEFAULT 7,
-    auto_create_ticket boolean DEFAULT true,
-    recurring_ticket_id uuid,
-    is_regulatory boolean DEFAULT false,
-    regulation_reference character varying(255),
-    compliance_notes text,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: maintenance_due_soon; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.maintenance_due_soon AS
- SELECT ms.id,
-    ms.organization_id,
-    ms.name,
-    ms.description,
-    ms.maintenance_type,
-    ms.asset_id,
-    ms.asset_type,
-    ms.location_id,
-    ms.frequency_type,
-    ms.frequency_value,
-    ms.usage_threshold,
-    ms.last_maintenance_at,
-    ms.next_maintenance_at,
-    ms.due_soon_days,
-    ms.auto_create_ticket,
-    ms.recurring_ticket_id,
-    ms.is_regulatory,
-    ms.regulation_reference,
-    ms.compliance_notes,
-    ms.is_active,
-    ms.created_at,
-    ms.updated_at,
-    a.name AS asset_name,
-    a.serial_number,
-    l.name AS location_name,
-    (ms.next_maintenance_at - CURRENT_DATE) AS days_until_due,
-        CASE
-            WHEN (ms.next_maintenance_at <= CURRENT_DATE) THEN 'overdue'::text
-            WHEN (ms.next_maintenance_at <= (CURRENT_DATE + ms.due_soon_days)) THEN 'due_soon'::text
-            ELSE 'upcoming'::text
-        END AS status
-   FROM ((public.maintenance_schedules ms
-     LEFT JOIN public.assets a ON ((ms.asset_id = a.id)))
-     LEFT JOIN public.locations l ON ((ms.location_id = l.id)))
-  WHERE ((ms.is_active = true) AND (ms.next_maintenance_at <= (CURRENT_DATE + 30)))
-  ORDER BY ms.next_maintenance_at;
-
-
---
--- Name: maintenance_history; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.maintenance_history (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    schedule_id uuid NOT NULL,
-    performed_at timestamp with time zone NOT NULL,
-    scheduled_for date,
-    performed_by uuid,
-    verified_by uuid,
-    work_performed text,
-    findings text,
-    parts_used jsonb,
-    duration_minutes integer,
-    downtime_minutes integer,
-    result character varying(20),
-    next_maintenance_at date,
-    ticket_id uuid,
-    attachments jsonb DEFAULT '[]'::jsonb,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: manager_relationships; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.manager_relationships (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    manager_id uuid NOT NULL,
-    relationship_type character varying(50) DEFAULT 'direct'::character varying,
-    starts_at timestamp with time zone DEFAULT now(),
-    ends_at timestamp with time zone,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: master_data_requests; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.master_data_requests (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    item_type character varying(50) NOT NULL,
-    proposed_name character varying(255) NOT NULL,
-    proposed_description text,
-    proposed_details jsonb DEFAULT '{}'::jsonb,
-    business_justification text NOT NULL,
-    onboarding_request_id uuid,
-    status character varying(50) DEFAULT 'pending'::character varying,
-    created_item_id uuid,
-    reviewed_by uuid,
-    reviewed_at timestamp with time zone,
-    review_notes text,
-    requested_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: master_data_settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8694,184 +5506,6 @@ CREATE TABLE public.master_data_settings (
     updated_at timestamp with time zone DEFAULT now(),
     updated_by uuid
 );
-
-
---
--- Name: mcp_tools; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.mcp_tools (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    input_schema jsonb,
-    output_schema jsonb,
-    handler_type character varying(50),
-    handler_config jsonb,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: mtp_pairings_legacy_backup; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.mtp_pairings_legacy_backup (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    display_name character varying(255) NOT NULL,
-    api_key_hash character varying(255) NOT NULL,
-    api_key_prefix character varying(20) NOT NULL,
-    created_by_user_id uuid,
-    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
-    scopes text[] DEFAULT ARRAY['tickets:read'::text] NOT NULL,
-    last_used_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    revoked_at timestamp with time zone,
-    revocation_reason text,
-    pairing_window_expires_at timestamp with time zone DEFAULT (now() + '00:15:00'::interval) NOT NULL,
-    paired_at timestamp with time zone,
-    paired_from_ip text,
-    paired_user_agent text,
-    CONSTRAINT mtp_pairings_status_chk CHECK (((status)::text = ANY (ARRAY[('active'::character varying)::text, ('revoked'::character varying)::text])))
-);
-
-
---
--- Name: project_milestones; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.project_milestones (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    project_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    due_date date,
-    completed_at timestamp with time zone,
-    status character varying(20) DEFAULT 'pending'::character varying,
-    sort_order integer DEFAULT 0,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: project_tasks; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.project_tasks (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    project_id uuid NOT NULL,
-    milestone_id uuid,
-    title character varying(500) NOT NULL,
-    description text,
-    task_number character varying(50),
-    status character varying(50) DEFAULT 'todo'::character varying,
-    priority character varying(20) DEFAULT 'medium'::character varying,
-    assigned_to uuid,
-    reviewer_id uuid,
-    estimated_hours numeric(6,2),
-    actual_hours numeric(6,2) DEFAULT 0,
-    start_date date,
-    due_date date,
-    completed_at timestamp with time zone,
-    depends_on uuid[],
-    blocks uuid[],
-    sort_order integer DEFAULT 0,
-    template_task_id character varying(100),
-    ticket_id uuid,
-    parent_task_id uuid,
-    tags character varying(100)[],
-    custom_fields jsonb DEFAULT '{}'::jsonb,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: projects; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.projects (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    project_number character varying(50),
-    category character varying(100),
-    project_type character varying(50),
-    contact_id uuid,
-    status character varying(50) DEFAULT 'planning'::character varying,
-    priority character varying(20) DEFAULT 'medium'::character varying,
-    health character varying(20) DEFAULT 'on_track'::character varying,
-    start_date date,
-    target_end_date date,
-    actual_end_date date,
-    budget_hours integer,
-    budget_amount numeric(12,2),
-    currency character varying(3) DEFAULT 'USD'::character varying,
-    percent_complete integer DEFAULT 0,
-    hours_logged numeric(10,2) DEFAULT 0,
-    amount_spent numeric(12,2) DEFAULT 0,
-    manager_id uuid,
-    team_members uuid[],
-    template_id uuid,
-    parent_project_id uuid,
-    tags character varying(100)[],
-    custom_fields jsonb DEFAULT '{}'::jsonb,
-    notes text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    archived_at timestamp with time zone,
-    CONSTRAINT projects_percent_complete_check CHECK (((percent_complete >= 0) AND (percent_complete <= 100)))
-);
-
-
---
--- Name: my_project_tasks; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.my_project_tasks AS
- SELECT t.id,
-    t.project_id,
-    t.milestone_id,
-    t.title,
-    t.description,
-    t.task_number,
-    t.status,
-    t.priority,
-    t.assigned_to,
-    t.reviewer_id,
-    t.estimated_hours,
-    t.actual_hours,
-    t.start_date,
-    t.due_date,
-    t.completed_at,
-    t.depends_on,
-    t.blocks,
-    t.sort_order,
-    t.template_task_id,
-    t.ticket_id,
-    t.parent_task_id,
-    t.tags,
-    t.custom_fields,
-    t.created_by,
-    t.created_at,
-    t.updated_at,
-    p.name AS project_name,
-    p.project_number,
-    p.status AS project_status,
-    m.name AS milestone_name,
-    m.due_date AS milestone_due_date
-   FROM ((public.project_tasks t
-     JOIN public.projects p ON ((t.project_id = p.id)))
-     LEFT JOIN public.project_milestones m ON ((t.milestone_id = m.id)))
-  WHERE ((p.archived_at IS NULL) AND ((t.status)::text <> ALL (ARRAY[('done'::character varying)::text, ('cancelled'::character varying)::text])))
-  ORDER BY t.due_date, t.priority DESC;
 
 
 --
@@ -8904,53 +5538,6 @@ CREATE TABLE public.networks (
 
 
 --
--- Name: notification_preferences; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.notification_preferences (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_id uuid NOT NULL,
-    event_type character varying(100) NOT NULL,
-    email_enabled boolean DEFAULT true,
-    in_app_enabled boolean DEFAULT true,
-    push_enabled boolean DEFAULT false,
-    sms_enabled boolean DEFAULT false,
-    digest_enabled boolean DEFAULT false,
-    digest_frequency character varying(20),
-    quiet_hours_enabled boolean DEFAULT false,
-    quiet_hours_start time without time zone,
-    quiet_hours_end time without time zone,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: notification_templates; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.notification_templates (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    event_type character varying(100) NOT NULL,
-    subject_template text,
-    body_template text NOT NULL,
-    body_html_template text,
-    send_email boolean DEFAULT true,
-    send_in_app boolean DEFAULT true,
-    send_push boolean DEFAULT false,
-    send_sms boolean DEFAULT false,
-    is_active boolean DEFAULT true,
-    is_default boolean DEFAULT false,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: notifications; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8967,152 +5554,6 @@ CREATE TABLE public.notifications (
     is_read boolean DEFAULT false,
     read_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: offboarding_requests; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.offboarding_requests (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    request_number integer NOT NULL,
-    contact_id uuid NOT NULL,
-    reason character varying(50) NOT NULL,
-    reason_details text,
-    last_working_day date NOT NULL,
-    access_termination_date date NOT NULL,
-    is_immediate boolean DEFAULT false,
-    is_security_concern boolean DEFAULT false,
-    status character varying(50) DEFAULT 'draft'::character varying,
-    approved_by uuid,
-    approved_at timestamp with time zone,
-    created_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: offboarding_requests_request_number_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.offboarding_requests_request_number_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: offboarding_requests_request_number_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.offboarding_requests_request_number_seq OWNED BY public.offboarding_requests.request_number;
-
-
---
--- Name: offboarding_task_items; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.offboarding_task_items (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    offboarding_id uuid NOT NULL,
-    task_type character varying(50) NOT NULL,
-    title character varying(255) NOT NULL,
-    description text,
-    resource_type character varying(50),
-    resource_id uuid,
-    assignment_id uuid,
-    expected_quantity integer,
-    collected_quantity integer,
-    assigned_to uuid,
-    status character varying(20) DEFAULT 'pending'::character varying,
-    priority integer DEFAULT 50,
-    completed_by uuid,
-    completed_at timestamp with time zone,
-    notes text,
-    due_date date,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: offboarding_tasks; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.offboarding_tasks (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    offboarding_date date NOT NULL,
-    initiated_by uuid,
-    reason character varying(100),
-    status character varying(20) DEFAULT 'pending'::character varying,
-    total_tasks integer DEFAULT 0,
-    completed_tasks integer DEFAULT 0,
-    last_day date,
-    access_revoked_at timestamp with time zone,
-    equipment_collected_at timestamp with time zone,
-    notes text,
-    started_at timestamp with time zone,
-    completed_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: offboarding_templates; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.offboarding_templates (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    offboarding_type character varying(100),
-    tasks jsonb DEFAULT '[]'::jsonb,
-    is_default boolean DEFAULT false,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: office_locations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.office_locations (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    code character varying(10),
-    address_line1 character varying(255),
-    address_line2 character varying(255),
-    city character varying(100),
-    state character varying(100),
-    postal_code character varying(20),
-    country character varying(100),
-    location_type character varying(50) DEFAULT 'office'::character varying,
-    is_remote boolean DEFAULT false,
-    timezone character varying(50),
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    parent_id uuid,
-    location_level character varying(50) DEFAULT 'office'::character varying,
-    path text,
-    depth integer DEFAULT 0,
-    latitude numeric(10,8),
-    longitude numeric(11,8),
-    employee_count integer DEFAULT 0,
-    asset_count integer DEFAULT 0
 );
 
 
@@ -9141,63 +5582,6 @@ CREATE TABLE public.onboarding_requests (
     completed_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: onboarding_tasks; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.onboarding_tasks (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    onboarding_request_id uuid NOT NULL,
-    task_type character varying(50) NOT NULL,
-    task_name character varying(255) NOT NULL,
-    description text,
-    service_id uuid,
-    asset_request_id uuid,
-    assigned_to uuid,
-    assigned_team character varying(100),
-    status character varying(50) DEFAULT 'pending'::character varying,
-    completed_by uuid,
-    completed_at timestamp with time zone,
-    completion_notes text,
-    depends_on_task_id uuid,
-    due_days_before_start integer DEFAULT 0,
-    due_date date,
-    priority integer DEFAULT 50,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: onboarding_wizard; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.onboarding_wizard (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    current_step integer DEFAULT 1,
-    completed_steps integer[] DEFAULT '{}'::integer[],
-    skipped_steps integer[] DEFAULT '{}'::integer[],
-    company_name character varying(255),
-    industry character varying(50),
-    team_size character varying(20),
-    primary_use_case character varying(50),
-    enable_tickets boolean DEFAULT true,
-    enable_kb boolean DEFAULT true,
-    enable_assets boolean DEFAULT true,
-    enable_credentials boolean DEFAULT true,
-    enable_contacts boolean DEFAULT true,
-    enable_network_docs boolean DEFAULT false,
-    enable_runbooks boolean DEFAULT false,
-    enable_sla boolean DEFAULT false,
-    wants_email_integration boolean DEFAULT false,
-    wants_sso boolean DEFAULT false,
-    wants_api_access boolean DEFAULT false,
-    started_at timestamp with time zone DEFAULT now(),
-    completed_at timestamp with time zone
 );
 
 
@@ -9267,35 +5651,6 @@ CREATE TABLE public.organization_feature_flags (
 
 
 --
--- Name: organization_features; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.organization_features (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    tickets_enabled boolean DEFAULT true,
-    kb_enabled boolean DEFAULT true,
-    contacts_enabled boolean DEFAULT true,
-    assets_enabled boolean DEFAULT true,
-    credentials_enabled boolean DEFAULT true,
-    network_docs_enabled boolean DEFAULT false,
-    runbooks_enabled boolean DEFAULT false,
-    configurations_enabled boolean DEFAULT false,
-    ssl_monitoring_enabled boolean DEFAULT false,
-    dns_monitoring_enabled boolean DEFAULT false,
-    sla_enabled boolean DEFAULT false,
-    workflows_enabled boolean DEFAULT false,
-    approval_chains_enabled boolean DEFAULT false,
-    audit_log_enabled boolean DEFAULT true,
-    multi_tenant_enabled boolean DEFAULT false,
-    client_portal_enabled boolean DEFAULT false,
-    white_label_enabled boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: organizations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9332,43 +5687,22 @@ CREATE TABLE public.organizations (
 
 
 --
--- Name: overdue_project_tasks; Type: VIEW; Schema: public; Owner: -
+-- Name: passkey; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE VIEW public.overdue_project_tasks AS
- SELECT t.id,
-    t.project_id,
-    t.milestone_id,
-    t.title,
-    t.description,
-    t.task_number,
-    t.status,
-    t.priority,
-    t.assigned_to,
-    t.reviewer_id,
-    t.estimated_hours,
-    t.actual_hours,
-    t.start_date,
-    t.due_date,
-    t.completed_at,
-    t.depends_on,
-    t.blocks,
-    t.sort_order,
-    t.template_task_id,
-    t.ticket_id,
-    t.parent_task_id,
-    t.tags,
-    t.custom_fields,
-    t.created_by,
-    t.created_at,
-    t.updated_at,
-    p.name AS project_name,
-    p.manager_id,
-    (t.due_date - CURRENT_DATE) AS days_overdue
-   FROM (public.project_tasks t
-     JOIN public.projects p ON ((t.project_id = p.id)))
-  WHERE (((t.status)::text <> ALL (ARRAY[('done'::character varying)::text, ('cancelled'::character varying)::text])) AND (t.due_date < CURRENT_DATE))
-  ORDER BY t.due_date;
+CREATE TABLE public.passkey (
+    id text NOT NULL,
+    name text,
+    "publicKey" text NOT NULL,
+    "userId" text NOT NULL,
+    "credentialID" text NOT NULL,
+    counter integer NOT NULL,
+    "deviceType" text NOT NULL,
+    "backedUp" boolean NOT NULL,
+    transports text,
+    "createdAt" timestamp without time zone DEFAULT now(),
+    aaguid text
+);
 
 
 --
@@ -9390,337 +5724,6 @@ CREATE TABLE public.password_setup_tokens (
 
 
 --
--- Name: ticket_categories; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_categories (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    icon character varying(50),
-    color character varying(20),
-    display_order integer DEFAULT 0,
-    is_active boolean DEFAULT true,
-    description_template text,
-    subject_prefix character varying(50),
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    parent_id uuid,
-    depth smallint DEFAULT 0 NOT NULL,
-    CONSTRAINT ticket_categories_max_depth CHECK (((depth >= 0) AND (depth <= 2)))
-);
-
-
---
--- Name: users; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.users (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    email character varying(255) NOT NULL,
-    password_hash character varying(255),
-    first_name character varying(100),
-    last_name character varying(100),
-    phone character varying(50),
-    avatar_url character varying(500),
-    role_id uuid,
-    auth_method character varying(50) DEFAULT 'local'::character varying,
-    status character varying(20) DEFAULT 'active'::character varying,
-    email_verified boolean DEFAULT false,
-    last_login_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    ui_mode character varying(20),
-    show_tooltips boolean DEFAULT true,
-    compact_view boolean DEFAULT false,
-    keyboard_shortcuts_enabled boolean DEFAULT true,
-    external_source character varying(50),
-    external_id character varying(255),
-    last_synced_at timestamp with time zone,
-    contact_id uuid,
-    dismissed_banners text[] DEFAULT '{}'::text[],
-    dashboard_view_preference character varying(20),
-    user_origin character varying(32) DEFAULT 'customer_native'::character varying NOT NULL,
-    msp_pairing_key_id uuid,
-    disabled_at timestamp with time zone,
-    disabled_reason text,
-    key_version bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT users_user_origin_chk CHECK (((user_origin)::text = ANY ((ARRAY['msp_provisioned'::character varying, 'customer_native'::character varying, 'customer_linked_to_msp'::character varying])::text[])))
-);
-
-
---
--- Name: workspaces; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.workspaces (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    code character varying(20) NOT NULL,
-    description text,
-    icon character varying(50),
-    color character varying(20),
-    portal_name character varying(100),
-    portal_description text,
-    welcome_message text,
-    is_active boolean DEFAULT true,
-    is_default boolean DEFAULT false,
-    is_internal_only boolean DEFAULT false,
-    support_email character varying(255),
-    email_enabled boolean DEFAULT false,
-    default_sla_id uuid,
-    auto_assign_enabled boolean DEFAULT false,
-    auto_assign_method character varying(50) DEFAULT 'round_robin'::character varying,
-    has_separate_kb boolean DEFAULT false,
-    kb_public boolean DEFAULT true,
-    sort_order integer DEFAULT 0,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: pending_category_requests; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.pending_category_requests AS
- SELECT cr.id,
-    cr.workspace_id,
-    cr.organization_id,
-    cr.suggested_name,
-    cr.suggested_description,
-    cr.suggested_parent_id,
-    cr.suggested_base_type,
-    cr.requested_by_type,
-    cr.requested_by_user_id,
-    cr.ai_confidence,
-    cr.ai_reasoning,
-    cr.sample_ticket_ids,
-    cr.sample_ticket_subjects,
-    cr.occurrence_count,
-    cr.status,
-    cr.reviewed_by,
-    cr.reviewed_at,
-    cr.review_notes,
-    cr.created_category_id,
-    cr.merged_into_category_id,
-    cr.created_at,
-    cr.updated_at,
-    w.name AS workspace_name,
-    pc.name AS parent_category_name,
-    (((u.first_name)::text || ' '::text) || (u.last_name)::text) AS requested_by_name
-   FROM (((public.category_requests cr
-     JOIN public.workspaces w ON ((cr.workspace_id = w.id)))
-     LEFT JOIN public.ticket_categories pc ON ((cr.suggested_parent_id = pc.id)))
-     LEFT JOIN public.users u ON ((cr.requested_by_user_id = u.id)))
-  WHERE ((cr.status)::text = 'pending'::text)
-  ORDER BY cr.occurrence_count DESC, cr.created_at DESC;
-
-
---
--- Name: tickets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.tickets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    ticket_number integer NOT NULL,
-    prefix character varying(10) DEFAULT 'TKT'::character varying,
-    subject character varying(500) NOT NULL,
-    description text,
-    source character varying(50) DEFAULT 'portal'::character varying,
-    type character varying(50) DEFAULT 'incident'::character varying,
-    priority character varying(20) DEFAULT 'medium'::character varying,
-    status_id uuid,
-    category_id uuid,
-    assigned_to uuid,
-    assigned_team character varying(100),
-    contact_id uuid,
-    asset_id uuid,
-    location_id uuid,
-    due_at timestamp with time zone,
-    first_response_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    closed_at timestamp with time zone,
-    is_billable boolean DEFAULT false,
-    time_spent_minutes integer DEFAULT 0,
-    is_scheduled boolean DEFAULT false,
-    scheduled_for timestamp with time zone,
-    is_onsite boolean DEFAULT false,
-    external_ticket_number character varying(100),
-    external_url character varying(500),
-    satisfaction_rating integer,
-    satisfaction_feedback text,
-    url_key character varying(100),
-    tags character varying(100)[],
-    custom_fields jsonb DEFAULT '{}'::jsonb,
-    created_by uuid,
-    closed_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    type_id uuid,
-    resolution_notes text,
-    approved_at timestamp with time zone,
-    approved_by uuid,
-    sla_paused_at timestamp with time zone,
-    sla_total_paused_seconds integer DEFAULT 0,
-    sla_due_at timestamp with time zone,
-    sla_first_response_due_at timestamp with time zone,
-    sla_first_response_at timestamp with time zone,
-    sla_resolution_due_at timestamp with time zone,
-    sla_resolved_at timestamp with time zone,
-    sla_breached boolean DEFAULT false,
-    request_category public.request_category DEFAULT 'incident'::public.request_category,
-    subcategory_id uuid,
-    workspace_id uuid,
-    team_id uuid,
-    ai_triaged boolean DEFAULT false,
-    ai_triage_id uuid,
-    ai_category_match_id uuid,
-    is_deleted boolean DEFAULT false,
-    deleted_at timestamp with time zone,
-    deleted_by_user_id uuid,
-    deleted_by_provider_id uuid,
-    deleted_by_name character varying(200),
-    delete_reason text,
-    created_by_provider_id uuid,
-    created_by_provider_name character varying(200),
-    last_modified_by_provider_id uuid,
-    last_modified_by_provider_name character varying(200),
-    restored_at timestamp with time zone,
-    restored_by_user_id uuid,
-    root_cause text,
-    resolution_steps text,
-    resolution_category character varying(50),
-    first_viewed_at timestamp with time zone,
-    first_viewed_by uuid,
-    embedding public.vector,
-    embedding_status character varying(20) DEFAULT 'pending'::character varying,
-    embedding_model character varying(100),
-    embedded_at timestamp with time zone,
-    legal_hold boolean DEFAULT false,
-    action_date_type public.action_date_type DEFAULT 'complete_by'::public.action_date_type,
-    lead_time_days integer DEFAULT 3,
-    scheduling_active_from timestamp with time zone,
-    kind character varying(16) DEFAULT 'incident'::character varying NOT NULL,
-    requester_email text,
-    cc_list text[] DEFAULT '{}'::text[] NOT NULL,
-    collaborators text[] DEFAULT '{}'::text[] NOT NULL,
-    source_mailbox_id uuid,
-    CONSTRAINT chk_lead_time_days CHECK (((lead_time_days >= 1) AND (lead_time_days <= 30))),
-    CONSTRAINT tickets_kind_check CHECK (((kind)::text = ANY (ARRAY[('incident'::character varying)::text, ('request'::character varying)::text, ('conversation'::character varying)::text, ('task'::character varying)::text]))),
-    CONSTRAINT tickets_satisfaction_rating_check CHECK (((satisfaction_rating >= 1) AND (satisfaction_rating <= 5)))
-);
-
-
---
--- Name: pending_credential_acknowledgments; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.pending_credential_acknowledgments AS
- SELECT cc.id,
-    cc.credential_id,
-    c.name AS credential_name,
-    cc.action,
-    cc.provider_name,
-    cc.contributor_name,
-    cc.service_name,
-    cc.account_identifier,
-    cc.reason,
-    cc.created_at,
-    t.subject AS related_ticket_subject
-   FROM ((public.credential_contributions cc
-     JOIN public.credentials c ON ((cc.credential_id = c.id)))
-     LEFT JOIN public.tickets t ON ((cc.related_ticket_id = t.id)))
-  WHERE (cc.client_acknowledged = false)
-  ORDER BY cc.created_at DESC;
-
-
---
--- Name: permission_definitions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.permission_definitions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    code character varying(100) NOT NULL,
-    resource character varying(50) NOT NULL,
-    action character varying(50) NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    risk_level character varying(20) DEFAULT 'low'::character varying,
-    requires_approval boolean DEFAULT false,
-    category character varying(50),
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: permission_sets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.permission_sets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    permissions jsonb DEFAULT '{}'::jsonb NOT NULL,
-    is_system boolean DEFAULT false,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: permissions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.permissions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    code character varying(100) NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    category character varying(50) NOT NULL,
-    risk_level character varying(20) DEFAULT 'low'::character varying,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: project_activity; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.project_activity (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    project_id uuid NOT NULL,
-    activity_type character varying(50) NOT NULL,
-    description text,
-    entity_type character varying(50),
-    entity_id uuid,
-    performed_by uuid,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: project_documents; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.project_documents (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    project_id uuid NOT NULL,
-    document_id uuid NOT NULL,
-    description text,
-    document_type character varying(50),
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: project_number_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -9733,35 +5736,41 @@ CREATE SEQUENCE public.project_number_seq
 
 
 --
--- Name: project_templates; Type: TABLE; Schema: public; Owner: -
+-- Name: projects; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.project_templates (
+CREATE TABLE public.projects (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
     name character varying(255) NOT NULL,
     description text,
+    project_number character varying(50),
     category character varying(100),
-    default_status character varying(50) DEFAULT 'planning'::character varying,
-    estimated_hours integer,
-    task_templates jsonb DEFAULT '[]'::jsonb,
-    is_active boolean DEFAULT true,
+    project_type character varying(50),
+    contact_id uuid,
+    status character varying(50) DEFAULT 'planning'::character varying,
+    priority character varying(20) DEFAULT 'medium'::character varying,
+    health character varying(20) DEFAULT 'on_track'::character varying,
+    start_date date,
+    target_end_date date,
+    actual_end_date date,
+    budget_hours integer,
+    budget_amount numeric(12,2),
+    currency character varying(3) DEFAULT 'USD'::character varying,
+    percent_complete integer DEFAULT 0,
+    hours_logged numeric(10,2) DEFAULT 0,
+    amount_spent numeric(12,2) DEFAULT 0,
+    manager_id uuid,
+    team_members uuid[],
+    parent_project_id uuid,
+    tags character varying(100)[],
+    custom_fields jsonb DEFAULT '{}'::jsonb,
+    notes text,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: project_tickets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.project_tickets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    project_id uuid NOT NULL,
-    ticket_id uuid NOT NULL,
-    relationship character varying(50) DEFAULT 'related'::character varying,
-    created_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    archived_at timestamp with time zone,
+    CONSTRAINT projects_percent_complete_check CHECK (((percent_complete >= 0) AND (percent_complete <= 100)))
 );
 
 
@@ -9827,193 +5836,6 @@ CREATE TABLE public.provider_action_log (
 
 
 --
--- Name: provider_api_keys; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.provider_api_keys (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(200) NOT NULL,
-    key_type public.api_key_type DEFAULT 'provider'::public.api_key_type NOT NULL,
-    key_prefix character varying(8) NOT NULL,
-    key_hash character varying(64) NOT NULL,
-    provider_name character varying(200),
-    provider_contact_email character varying(255),
-    provider_company character varying(200),
-    requires_contract boolean DEFAULT true,
-    required_contract_id uuid,
-    contract_acknowledged boolean DEFAULT false,
-    scopes text[] DEFAULT '{}'::text[] NOT NULL,
-    allowed_ips text[],
-    allowed_hours_start time without time zone,
-    allowed_hours_end time without time zone,
-    allowed_days integer[],
-    rate_limit_per_minute integer DEFAULT 60,
-    rate_limit_per_hour integer DEFAULT 1000,
-    rate_limit_per_day integer DEFAULT 10000,
-    expires_at timestamp with time zone,
-    is_active boolean DEFAULT true,
-    is_revoked boolean DEFAULT false,
-    revoked_at timestamp with time zone,
-    revoked_by uuid,
-    revoked_reason text,
-    last_used_at timestamp with time zone,
-    last_used_ip character varying(45),
-    total_requests bigint DEFAULT 0,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: provider_contract_acknowledgments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.provider_contract_acknowledgments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    contract_id uuid NOT NULL,
-    api_key_id uuid NOT NULL,
-    acknowledged_by_name character varying(200) NOT NULL,
-    acknowledged_by_email character varying(255) NOT NULL,
-    acknowledged_by_title character varying(100),
-    acknowledged_by_company character varying(200),
-    acknowledged_at timestamp with time zone DEFAULT now(),
-    ip_address character varying(45),
-    user_agent text,
-    signature_hash character varying(64),
-    expires_at timestamp with time zone
-);
-
-
---
--- Name: provider_contracts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.provider_contracts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(200) NOT NULL,
-    version character varying(20) DEFAULT '1.0'::character varying NOT NULL,
-    summary text NOT NULL,
-    full_text text NOT NULL,
-    covers_data_access boolean DEFAULT true,
-    covers_data_modification boolean DEFAULT false,
-    covers_credential_access boolean DEFAULT false,
-    covers_user_management boolean DEFAULT false,
-    requires_mfa boolean DEFAULT true,
-    requires_ip_whitelist boolean DEFAULT false,
-    max_session_hours integer DEFAULT 8,
-    data_retention_days integer,
-    data_export_allowed boolean DEFAULT false,
-    data_sharing_allowed boolean DEFAULT false,
-    liability_cap_usd numeric(12,2),
-    indemnification_required boolean DEFAULT true,
-    is_active boolean DEFAULT true,
-    is_default boolean DEFAULT false,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: provider_access_summary; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.provider_access_summary AS
- SELECT k.id,
-    k.name,
-    k.provider_name,
-    k.provider_contact_email,
-    k.key_type,
-    k.scopes,
-    k.is_active,
-    k.contract_acknowledged,
-    k.last_used_at,
-    k.total_requests,
-    k.created_at,
-    k.expires_at,
-    c.name AS contract_name,
-    ca.acknowledged_at AS contract_acknowledged_at,
-    ( SELECT count(*) AS count
-           FROM public.provider_action_log
-          WHERE ((provider_action_log.api_key_id = k.id) AND (provider_action_log.started_at > (now() - '24:00:00'::interval)))) AS requests_24h,
-    ( SELECT count(*) AS count
-           FROM public.provider_action_log
-          WHERE ((provider_action_log.api_key_id = k.id) AND (provider_action_log.response_success = false) AND (provider_action_log.started_at > (now() - '24:00:00'::interval)))) AS errors_24h
-   FROM ((public.provider_api_keys k
-     LEFT JOIN public.provider_contracts c ON ((k.required_contract_id = c.id)))
-     LEFT JOIN public.provider_contract_acknowledgments ca ON (((ca.api_key_id = k.id) AND (ca.contract_id = c.id))))
-  WHERE (k.is_revoked = false)
-  ORDER BY k.last_used_at DESC NULLS LAST;
-
-
---
--- Name: provider_contributions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.provider_contributions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider_api_key_id uuid NOT NULL,
-    provider_name character varying(200),
-    contributor_name character varying(200),
-    contributor_email character varying(255),
-    action character varying(20) NOT NULL,
-    entity_type character varying(50) NOT NULL,
-    entity_id uuid NOT NULL,
-    entity_name character varying(500),
-    fields_changed text[],
-    old_values jsonb,
-    new_values jsonb,
-    change_summary text,
-    delete_reason text,
-    related_ticket_id uuid,
-    ip_address character varying(45),
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: provider_contribution_summary; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.provider_contribution_summary AS
- SELECT provider_api_key_id,
-    provider_name,
-    count(*) FILTER (WHERE ((action)::text = 'create'::text)) AS items_created,
-    count(*) FILTER (WHERE ((action)::text = 'update'::text)) AS items_updated,
-    count(*) FILTER (WHERE ((action)::text = 'soft_delete'::text)) AS items_deleted,
-    count(DISTINCT entity_type) AS entity_types_touched,
-    min(created_at) AS first_contribution,
-    max(created_at) AS last_contribution
-   FROM public.provider_contributions pc
-  GROUP BY provider_api_key_id, provider_name;
-
-
---
--- Name: provider_sessions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.provider_sessions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    api_key_id uuid NOT NULL,
-    session_token_hash character varying(64) NOT NULL,
-    user_name character varying(200),
-    user_email character varying(255),
-    started_at timestamp with time zone DEFAULT now(),
-    last_activity_at timestamp with time zone DEFAULT now(),
-    expires_at timestamp with time zone NOT NULL,
-    ip_address character varying(45),
-    user_agent text,
-    is_active boolean DEFAULT true,
-    ended_at timestamp with time zone,
-    end_reason character varying(50)
-);
-
-
---
 -- Name: provider_users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10050,103 +5872,12 @@ CREATE TABLE public.public_assets (
 
 
 --
--- Name: recent_credential_reveals; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.recent_credential_reveals AS
- SELECT crl.id,
-    crl.credential_name,
-    crl.revealed_by_type,
-    crl.revealed_by_name,
-    crl.revealed_by_email,
-    crl.reveal_method,
-    crl.fields_revealed,
-    crl.is_break_glass,
-    crl.revealed_at,
-    crl.ip_address,
-    car.provider_name
-   FROM (public.credential_reveal_log crl
-     LEFT JOIN public.credential_access_requests car ON ((crl.access_request_id = car.id)))
-  ORDER BY crl.revealed_at DESC
- LIMIT 100;
-
-
---
--- Name: recent_provider_activity; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.recent_provider_activity AS
- SELECT l.id,
-    l.provider_name,
-    l.provider_user_name,
-    l.action,
-    l.resource_type,
-    l.resource_name,
-    l.response_success,
-    l.ip_address,
-    l.started_at,
-    k.name AS api_key_name
-   FROM (public.provider_action_log l
-     JOIN public.provider_api_keys k ON ((l.api_key_id = k.id)))
-  ORDER BY l.started_at DESC
- LIMIT 100;
-
-
---
--- Name: recent_provider_contributions; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.recent_provider_contributions AS
- SELECT pc.id,
-    pc.provider_name,
-    pc.contributor_name,
-    pc.action,
-    pc.entity_type,
-    pc.entity_name,
-    pc.change_summary,
-    pc.created_at,
-    t.subject AS related_ticket_subject
-   FROM (public.provider_contributions pc
-     LEFT JOIN public.tickets t ON ((pc.related_ticket_id = t.id)))
-  ORDER BY pc.created_at DESC
- LIMIT 100;
-
-
---
--- Name: recurring_ticket_assets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.recurring_ticket_assets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    recurring_ticket_id uuid NOT NULL,
-    asset_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: recurring_ticket_instances; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.recurring_ticket_instances (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    recurring_ticket_id uuid NOT NULL,
-    ticket_id uuid NOT NULL,
-    scheduled_for date NOT NULL,
-    generated_at timestamp with time zone DEFAULT now(),
-    was_on_time boolean,
-    generation_notes text
-);
-
-
---
 -- Name: recurring_tickets; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.recurring_tickets (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
-    template_id uuid,
     frequency character varying(20) NOT NULL,
     day_of_week integer,
     day_of_month integer,
@@ -10160,23 +5891,6 @@ CREATE TABLE public.recurring_tickets (
 
 
 --
--- Name: request_activity; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.request_activity (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    request_id uuid NOT NULL,
-    activity_type character varying(50) NOT NULL,
-    user_id uuid,
-    old_value text,
-    new_value text,
-    comment text,
-    is_internal boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: request_approvals; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10185,143 +5899,65 @@ CREATE TABLE public.request_approvals (
     request_id uuid NOT NULL,
     workflow_step_id uuid,
     step_order integer,
-    approver_id uuid NOT NULL,
+    approver_id uuid,
     decision character varying(20),
     decision_notes text,
     decided_at timestamp with time zone,
     delegated_from uuid,
     last_reminder_at timestamp with time zone,
     reminder_count integer DEFAULT 0,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: request_subcategories; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.request_subcategories (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    category public.request_category NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    icon character varying(50),
-    default_priority character varying(20) DEFAULT 'medium'::character varying,
-    default_assignee_team character varying(100),
-    requires_approval boolean DEFAULT false,
-    approval_type character varying(50),
-    default_sla_id uuid,
-    custom_fields jsonb DEFAULT '[]'::jsonb,
-    is_active boolean DEFAULT true,
-    sort_order integer DEFAULT 0,
     created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    decided_as character varying(20),
+    approver_kind character varying(20),
+    route_reason character varying(40),
+    decided_by uuid,
+    CONSTRAINT request_approvals_approver_check CHECK (((approver_id IS NOT NULL) OR ((approver_kind)::text = 'it'::text))),
+    CONSTRAINT request_approvals_approver_kind_check CHECK (((approver_kind IS NULL) OR ((approver_kind)::text = ANY ((ARRAY['manager'::character varying, 'owner'::character varying, 'it'::character varying])::text[])))),
+    CONSTRAINT request_approvals_decided_as_check CHECK (((decided_as IS NULL) OR ((decided_as)::text = ANY ((ARRAY['manager'::character varying, 'owner'::character varying, 'it'::character varying, 'stand_in'::character varying, 'it_override'::character varying, 'admin_override'::character varying])::text[])))),
+    CONSTRAINT request_approvals_decision_check CHECK (((decision IS NULL) OR ((decision)::text = ANY ((ARRAY['approved'::character varying, 'rejected'::character varying, 'cancelled'::character varying, 'superseded'::character varying])::text[]))))
 );
 
 
 --
--- Name: role_permissions; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN request_approvals.approver_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.role_permissions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    role_id uuid NOT NULL,
-    permission_set_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.request_approvals.approver_id IS 'The person asked, recorded when the step starts; empty for an IT step. Migration 115.';
 
 
 --
--- Name: role_templates; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN request_approvals.delegated_from; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.role_templates (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    permissions text[] DEFAULT '{}'::text[] NOT NULL,
-    for_internal_users boolean DEFAULT true,
-    for_providers boolean DEFAULT false,
-    risk_level character varying(20) DEFAULT 'low'::character varying,
-    display_order integer DEFAULT 0,
-    created_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.request_approvals.delegated_from IS 'Set when a stand-in decided: the approver they stood in for (Settings > Delegation). Migration 115.';
 
 
 --
--- Name: roles; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN request_approvals.decided_as; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.roles (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    is_system boolean DEFAULT false,
-    is_default boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.request_approvals.decided_as IS 'manager, owner, it, stand_in, or it_override (IT in place of the approver, reason in decision_notes). owner / it / admin_override on rows from 110. Migration 115.';
 
 
 --
--- Name: routing_rules; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN request_approvals.approver_kind; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.routing_rules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    workspace_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    priority integer DEFAULT 100,
-    conditions jsonb DEFAULT '[]'::jsonb NOT NULL,
-    assign_to_team_id uuid,
-    assign_to_user_id uuid,
-    set_priority character varying(20),
-    add_tags text[],
-    set_sla_id uuid,
-    send_notification boolean DEFAULT false,
-    notification_template character varying(100),
-    is_active boolean DEFAULT true,
-    times_matched integer DEFAULT 0,
-    last_matched_at timestamp with time zone,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.request_approvals.approver_kind IS 'manager, owner or it: whose step this is. Migration 115.';
 
 
 --
--- Name: saas_services; Type: TABLE; Schema: public; Owner: -
+-- Name: COLUMN request_approvals.route_reason; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.saas_services (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    vendor character varying(255),
-    category character varying(100),
-    login_url character varying(500),
-    admin_url character varying(500),
-    sso_enabled boolean DEFAULT false,
-    license_type character varying(50),
-    total_licenses integer,
-    used_licenses integer DEFAULT 0,
-    monthly_cost_per_license numeric(10,2),
-    currency_code character varying(3) DEFAULT 'USD'::character varying,
-    auto_provision boolean DEFAULT false,
-    auto_deprovision boolean DEFAULT false,
-    provisioning_notes text,
-    requires_offboarding_review boolean DEFAULT true,
-    data_retention_days integer,
-    is_active boolean DEFAULT true,
-    account_owner uuid,
-    tags character varying(100)[],
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
+COMMENT ON COLUMN public.request_approvals.route_reason IS 'Why this approver (lib/request-routing.ts ROUTE_REASONS), e.g. manager, service_owner, no_manager, self. Migration 115.';
+
+
+--
+-- Name: COLUMN request_approvals.decided_by; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.request_approvals.decided_by IS 'Who decided the step: the approver, their stand-in, or IT in their place. Migration 115.';
 
 
 --
@@ -10331,19 +5967,6 @@ CREATE TABLE public.saas_services (
 CREATE TABLE public.schema_migrations (
     version text NOT NULL,
     applied_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: service_assets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.service_assets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    service_id uuid NOT NULL,
-    asset_id uuid NOT NULL,
-    notes text,
-    created_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -10363,43 +5986,62 @@ CREATE TABLE public.service_categories (
 
 
 --
--- Name: service_credentials; Type: TABLE; Schema: public; Owner: -
+-- Name: service_licenses; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.service_credentials (
+CREATE TABLE public.service_licenses (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
     service_id uuid NOT NULL,
-    credential_id uuid NOT NULL,
-    credential_type character varying(50) DEFAULT 'admin'::character varying,
+    name character varying(255) NOT NULL,
+    cost numeric(10,2),
+    currency_code character varying(3),
+    billing_period character varying(10),
+    seat_count integer,
+    renews_on date,
     notes text,
-    created_at timestamp with time zone DEFAULT now()
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    seat_limit character varying(20) NOT NULL,
+    assigned_to character varying(10) DEFAULT 'people'::character varying NOT NULL,
+    CONSTRAINT service_licenses_assigned_to_check CHECK (((assigned_to)::text = ANY ((ARRAY['people'::character varying, 'devices'::character varying])::text[]))),
+    CONSTRAINT service_licenses_billing_period_check CHECK (((billing_period IS NULL) OR ((billing_period)::text = ANY ((ARRAY['month'::character varying, 'year'::character varying, 'once'::character varying])::text[])))),
+    CONSTRAINT service_licenses_cost_check CHECK (((cost IS NULL) OR (cost >= (0)::numeric))),
+    CONSTRAINT service_licenses_currency_check CHECK (((currency_code IS NULL) OR ((currency_code)::text ~ '^[A-Z]{3}$'::text))),
+    CONSTRAINT service_licenses_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT service_licenses_seat_count_check CHECK (((seat_count IS NULL) OR (seat_count >= 0))),
+    CONSTRAINT service_licenses_seat_limit_check CHECK (((seat_limit)::text = ANY ((ARRAY['fixed'::character varying, 'unlimited'::character varying, 'not_entered'::character varying])::text[]))),
+    CONSTRAINT service_licenses_seat_limit_count_check CHECK ((((seat_limit)::text = 'fixed'::text) = (seat_count IS NOT NULL)))
 );
 
 
 --
--- Name: service_owners; Type: TABLE; Schema: public; Owner: -
+-- Name: TABLE service_licenses; Type: COMMENT; Schema: public; Owner: -
 --
 
-CREATE TABLE public.service_owners (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    service_id uuid NOT NULL,
-    user_id uuid,
-    contact_id uuid,
-    role_type character varying(50) NOT NULL,
-    can_provision boolean DEFAULT false,
-    can_deprovision boolean DEFAULT false,
-    can_modify_settings boolean DEFAULT false,
-    can_view_audit_log boolean DEFAULT false,
-    notify_on_provision boolean DEFAULT true,
-    notify_on_deprovision boolean DEFAULT true,
-    notify_on_issues boolean DEFAULT true,
-    is_primary boolean DEFAULT false,
-    is_available boolean DEFAULT true,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT service_owner_person CHECK (((user_id IS NOT NULL) OR (contact_id IS NOT NULL)))
-);
+COMMENT ON TABLE public.service_licenses IS 'A license of a service: cost, seat count (NULL = seats not counted) and renewal. Who holds a seat is a license_holder link (migration 111).';
+
+
+--
+-- Name: COLUMN service_licenses.seat_count; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.service_licenses.seat_count IS 'The number of seats when seat_limit is fixed; empty otherwise (migration 113).';
+
+
+--
+-- Name: COLUMN service_licenses.seat_limit; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.service_licenses.seat_limit IS 'fixed (seat_count seats), unlimited, or not_entered (nobody entered the number yet). seat_count is set exactly when fixed (migration 113).';
+
+
+--
+-- Name: COLUMN service_licenses.assigned_to; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.service_licenses.assigned_to IS 'Who holds a seat: people (license_holder links from contacts) or devices (device_license links from assets). Migration 113.';
 
 
 --
@@ -10437,7 +6079,7 @@ CREATE TABLE public.service_requests (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
     request_number integer NOT NULL,
-    requester_id uuid NOT NULL,
+    requester_id uuid,
     requested_for_id uuid,
     catalog_item_id uuid NOT NULL,
     quantity integer DEFAULT 1,
@@ -10464,8 +6106,45 @@ CREATE TABLE public.service_requests (
     cancelled_at timestamp with time zone,
     cancelled_by uuid,
     created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    updated_at timestamp with time zone DEFAULT now(),
+    requester_erased_at timestamp with time zone,
+    license_id uuid,
+    seat_given_at timestamp with time zone,
+    seat_given_by uuid,
+    cancel_reason text,
+    approval_chain character varying(30),
+    CONSTRAINT service_requests_approval_chain_check CHECK (((approval_chain IS NULL) OR ((approval_chain)::text = ANY ((ARRAY['none'::character varying, 'manager'::character varying, 'service_owner'::character varying, 'manager_then_owner'::character varying, 'it'::character varying])::text[])))),
+    CONSTRAINT service_requests_requester_present CHECK (((requester_id IS NOT NULL) OR (requester_erased_at IS NOT NULL))),
+    CONSTRAINT service_requests_seat_given_check CHECK ((((license_id IS NULL) AND (seat_given_at IS NULL) AND (seat_given_by IS NULL)) OR ((license_id IS NOT NULL) AND (seat_given_at IS NOT NULL))))
 );
+
+
+--
+-- Name: COLUMN service_requests.requester_erased_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.service_requests.requester_erased_at IS 'Set when the requesting contact was purged and the link nulled.';
+
+
+--
+-- Name: COLUMN service_requests.license_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.service_requests.license_id IS 'The license IT gave a seat on for this request (migration 112). The seat is a license_holder link.';
+
+
+--
+-- Name: COLUMN service_requests.cancel_reason; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.service_requests.cancel_reason IS 'Why the request was cancelled (required since migration 115).';
+
+
+--
+-- Name: COLUMN service_requests.approval_chain; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.service_requests.approval_chain IS 'The approval chain the request follows, fixed when it is submitted: the catalog item''s, else its service''s, else the organization default. Later changes to any of them do not change it. Migration 115.';
 
 
 --
@@ -10495,25 +6174,50 @@ ALTER SEQUENCE public.service_requests_request_number_seq OWNED BY public.servic
 CREATE TABLE public.services (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
-    company_id uuid,
     name character varying(255) NOT NULL,
     description text,
-    category_id uuid,
-    price numeric(10,2),
-    currency_code character varying(3) DEFAULT 'USD'::character varying,
-    frequency character varying(20),
-    billing_day integer,
-    start_date date,
-    end_date date,
-    next_billing_date date,
-    status character varying(50) DEFAULT 'active'::character varying,
-    last_billed_at timestamp with time zone,
+    kind character varying(20),
+    vendor_id uuid,
+    request_handling character varying(20) DEFAULT 'it_fulfils'::character varying NOT NULL,
+    login_url text,
     notes text,
-    tags character varying(100)[],
-    custom_fields jsonb DEFAULT '{}'::jsonb,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    approval_chain character varying(30),
+    CONSTRAINT services_approval_chain_check CHECK (((approval_chain IS NULL) OR ((approval_chain)::text = ANY ((ARRAY['none'::character varying, 'manager'::character varying, 'service_owner'::character varying, 'manager_then_owner'::character varying, 'it'::character varying])::text[])))),
+    CONSTRAINT services_kind_check CHECK (((kind IS NULL) OR ((kind)::text = ANY ((ARRAY['cloud'::character varying, 'internal'::character varying])::text[])))),
+    CONSTRAINT services_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT services_request_handling_check CHECK (((request_handling)::text = ANY ((ARRAY['it_fulfils'::character varying, 'owner_fulfils'::character varying])::text[])))
 );
+
+
+--
+-- Name: TABLE services; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.services IS 'What the organization uses: a cloud or internal service, with its applications and licenses (migration 111).';
+
+
+--
+-- Name: COLUMN services.vendor_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.services.vendor_id IS 'The company that provides the service; empty for an in-house service.';
+
+
+--
+-- Name: COLUMN services.request_handling; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.services.request_handling IS 'Who fulfils approved requests: it_fulfils (the IT queue; default) or owner_fulfils (assigned to the owner). Who approves is approval_chain. Migration 115.';
+
+
+--
+-- Name: COLUMN services.approval_chain; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.services.approval_chain IS 'Who approves requests: none, manager, service_owner, manager_then_owner or it. NULL uses the organization default (organizations.settings request_approval_chain; missing means service_owner). Migration 115.';
 
 
 --
@@ -10574,65 +6278,6 @@ CREATE TABLE public.site_settings (
 
 
 --
--- Name: smtp_settings; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.smtp_settings (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider character varying(50) DEFAULT 'smtp'::character varying,
-    smtp_host character varying(255),
-    smtp_port integer DEFAULT 587,
-    smtp_username character varying(255),
-    smtp_password_encrypted text,
-    smtp_encryption character varying(20) DEFAULT 'tls'::character varying,
-    api_key_encrypted text,
-    api_endpoint character varying(500),
-    from_email character varying(255) NOT NULL,
-    from_name character varying(255),
-    is_active boolean DEFAULT true,
-    is_default boolean DEFAULT true,
-    last_test_at timestamp with time zone,
-    last_test_result character varying(20),
-    last_test_error text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: software; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.software (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    version character varying(100),
-    vendor character varying(255),
-    type character varying(50),
-    license_type character varying(50),
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: software_contacts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.software_contacts (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    software_id uuid NOT NULL,
-    contact_id uuid NOT NULL,
-    assigned_at timestamp with time zone DEFAULT now(),
-    assigned_by uuid,
-    notes text
-);
-
-
---
 -- Name: support_conversations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10675,53 +6320,6 @@ CREATE TABLE public.system_install (
 
 
 --
--- Name: tags; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.tags (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    color character varying(7) DEFAULT '#6366f1'::character varying,
-    icon character varying(50),
-    description text,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: task_checklist_items; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.task_checklist_items (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    task_id uuid NOT NULL,
-    title character varying(500) NOT NULL,
-    is_completed boolean DEFAULT false,
-    completed_at timestamp with time zone,
-    completed_by uuid,
-    sort_order integer DEFAULT 0,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: task_comments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.task_comments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    task_id uuid NOT NULL,
-    content text NOT NULL,
-    is_internal boolean DEFAULT false,
-    mentioned_users uuid[],
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: task_number_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -10731,24 +6329,6 @@ CREATE SEQUENCE public.task_number_seq
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
-
-
---
--- Name: task_time_entries; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.task_time_entries (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    task_id uuid NOT NULL,
-    project_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    hours numeric(6,2) NOT NULL,
-    description text,
-    is_billable boolean DEFAULT true,
-    hourly_rate numeric(10,2),
-    work_date date DEFAULT CURRENT_DATE NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
 
 
 --
@@ -10806,7 +6386,6 @@ CREATE TABLE public.team_members (
 CREATE VIEW public.team_workload AS
 SELECT
     NULL::uuid AS team_id,
-    NULL::uuid AS workspace_id,
     NULL::character varying(100) AS team_name,
     NULL::integer AS tier_level,
     NULL::bigint AS member_count,
@@ -10822,7 +6401,6 @@ SELECT
 
 CREATE TABLE public.teams (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    workspace_id uuid NOT NULL,
     organization_id uuid NOT NULL,
     name character varying(100) NOT NULL,
     code character varying(20),
@@ -10857,10 +6435,10 @@ CREATE TABLE public.telemetry_consent_log (
     new_state character varying(20) NOT NULL,
     reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT telemetry_consent_log_action_chk CHECK (((action)::text = ANY ((ARRAY['acknowledged'::character varying, 'enabled'::character varying, 'disabled'::character varying])::text[]))),
-    CONSTRAINT telemetry_consent_log_new_state_chk CHECK (((new_state)::text = ANY ((ARRAY['on'::character varying, 'off'::character varying])::text[]))),
-    CONSTRAINT telemetry_consent_log_prev_state_chk CHECK (((prev_state)::text = ANY ((ARRAY['on'::character varying, 'off'::character varying, 'default-on'::character varying])::text[]))),
-    CONSTRAINT telemetry_consent_log_source_chk CHECK (((source)::text = ANY ((ARRAY['setup_wizard'::character varying, 'settings_ui'::character varying, 'env_var'::character varying, 'retroactive_pre_consent_release'::character varying])::text[])))
+    CONSTRAINT telemetry_consent_log_action_chk CHECK (((action)::text = ANY (ARRAY[('acknowledged'::character varying)::text, ('enabled'::character varying)::text, ('disabled'::character varying)::text]))),
+    CONSTRAINT telemetry_consent_log_new_state_chk CHECK (((new_state)::text = ANY (ARRAY[('on'::character varying)::text, ('off'::character varying)::text]))),
+    CONSTRAINT telemetry_consent_log_prev_state_chk CHECK (((prev_state)::text = ANY (ARRAY[('on'::character varying)::text, ('off'::character varying)::text, ('default-on'::character varying)::text]))),
+    CONSTRAINT telemetry_consent_log_source_chk CHECK (((source)::text = ANY (ARRAY[('setup_wizard'::character varying)::text, ('settings_ui'::character varying)::text, ('env_var'::character varying)::text, ('retroactive_pre_consent_release'::character varying)::text])))
 );
 
 
@@ -10896,38 +6474,6 @@ CREATE TABLE public.telemetry_settings (
 
 
 --
--- Name: ticket_approvals; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_approvals (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    ticket_id uuid NOT NULL,
-    workflow_step_id uuid,
-    step_order integer,
-    approver_id uuid NOT NULL,
-    decision character varying(20),
-    decision_notes text,
-    decided_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: ticket_assets; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_assets (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    ticket_id uuid NOT NULL,
-    asset_id uuid NOT NULL,
-    is_primary boolean DEFAULT false,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    created_by uuid
-);
-
-
---
 -- Name: ticket_attachments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10946,39 +6492,25 @@ CREATE TABLE public.ticket_attachments (
 
 
 --
--- Name: ticket_closure_rules; Type: TABLE; Schema: public; Owner: -
+-- Name: ticket_categories; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.ticket_closure_rules (
+CREATE TABLE public.ticket_categories (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
+    name character varying(100) NOT NULL,
     description text,
-    applies_to_type_id uuid,
-    applies_to_priority character varying(20)[],
-    require_time_entry boolean DEFAULT false,
-    minimum_time_minutes integer,
-    require_resolution_notes boolean DEFAULT true,
-    require_customer_confirmation boolean DEFAULT false,
-    require_approval boolean DEFAULT false,
-    validation_query text,
+    icon character varying(50),
+    color character varying(20),
+    display_order integer DEFAULT 0,
     is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: ticket_document_links; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_document_links (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    ticket_id uuid NOT NULL,
-    document_id uuid NOT NULL,
-    link_type character varying(50) DEFAULT 'reference'::character varying NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by uuid
+    description_template text,
+    subject_prefix character varying(50),
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    parent_id uuid,
+    depth smallint DEFAULT 0 NOT NULL,
+    CONSTRAINT ticket_categories_max_depth CHECK (((depth >= 0) AND (depth <= 2)))
 );
 
 
@@ -11033,21 +6565,6 @@ CREATE TABLE public.ticket_history (
     new_value text,
     notes text,
     created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: ticket_kb_links; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_kb_links (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    ticket_id uuid NOT NULL,
-    kb_article_id uuid NOT NULL,
-    link_type character varying(50) DEFAULT 'reference'::character varying NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by uuid
 );
 
 
@@ -11171,18 +6688,111 @@ CREATE TABLE public.ticket_statuses (
 
 
 --
+-- Name: tickets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tickets (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    ticket_number integer NOT NULL,
+    prefix character varying(10) DEFAULT 'TKT'::character varying,
+    subject character varying(500) NOT NULL,
+    description text,
+    source character varying(50) DEFAULT 'portal'::character varying,
+    type character varying(50) DEFAULT 'incident'::character varying,
+    priority character varying(20) DEFAULT 'medium'::character varying,
+    status_id uuid,
+    category_id uuid,
+    assigned_to uuid,
+    assigned_team character varying(100),
+    contact_id uuid,
+    asset_id uuid,
+    location_id uuid,
+    due_at timestamp with time zone,
+    first_response_at timestamp with time zone,
+    resolved_at timestamp with time zone,
+    closed_at timestamp with time zone,
+    is_billable boolean DEFAULT false,
+    time_spent_minutes integer DEFAULT 0,
+    is_scheduled boolean DEFAULT false,
+    scheduled_for timestamp with time zone,
+    is_onsite boolean DEFAULT false,
+    external_ticket_number character varying(100),
+    external_url character varying(500),
+    satisfaction_rating integer,
+    satisfaction_feedback text,
+    url_key character varying(100),
+    tags character varying(100)[],
+    custom_fields jsonb DEFAULT '{}'::jsonb,
+    created_by uuid,
+    closed_by uuid,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    type_id uuid,
+    resolution_notes text,
+    approved_at timestamp with time zone,
+    approved_by uuid,
+    sla_paused_at timestamp with time zone,
+    sla_total_paused_seconds integer DEFAULT 0,
+    sla_due_at timestamp with time zone,
+    sla_first_response_due_at timestamp with time zone,
+    sla_first_response_at timestamp with time zone,
+    sla_resolution_due_at timestamp with time zone,
+    sla_resolved_at timestamp with time zone,
+    sla_breached boolean DEFAULT false,
+    request_category public.request_category DEFAULT 'incident'::public.request_category,
+    team_id uuid,
+    ai_triaged boolean DEFAULT false,
+    ai_triage_id uuid,
+    is_deleted boolean DEFAULT false,
+    deleted_at timestamp with time zone,
+    deleted_by_user_id uuid,
+    deleted_by_provider_id uuid,
+    deleted_by_name character varying(200),
+    delete_reason text,
+    created_by_provider_id uuid,
+    created_by_provider_name character varying(200),
+    last_modified_by_provider_id uuid,
+    last_modified_by_provider_name character varying(200),
+    restored_at timestamp with time zone,
+    restored_by_user_id uuid,
+    root_cause text,
+    resolution_steps text,
+    resolution_category character varying(50),
+    first_viewed_at timestamp with time zone,
+    first_viewed_by uuid,
+    embedding public.vector,
+    embedding_status character varying(20) DEFAULT 'pending'::character varying,
+    embedding_model character varying(100),
+    embedded_at timestamp with time zone,
+    legal_hold boolean DEFAULT false,
+    action_date_type public.action_date_type DEFAULT 'complete_by'::public.action_date_type,
+    lead_time_days integer DEFAULT 3,
+    scheduling_active_from timestamp with time zone,
+    kind character varying(16) DEFAULT 'incident'::character varying NOT NULL,
+    requester_email text,
+    cc_list text[] DEFAULT '{}'::text[] NOT NULL,
+    collaborators text[] DEFAULT '{}'::text[] NOT NULL,
+    source_mailbox_id uuid,
+    CONSTRAINT chk_lead_time_days CHECK (((lead_time_days >= 1) AND (lead_time_days <= 30))),
+    CONSTRAINT tickets_kind_check CHECK (((kind)::text = ANY (ARRAY[('incident'::character varying)::text, ('request'::character varying)::text, ('conversation'::character varying)::text, ('task'::character varying)::text]))),
+    CONSTRAINT tickets_satisfaction_rating_check CHECK (((satisfaction_rating >= 1) AND (satisfaction_rating <= 5)))
+);
+
+
+--
 -- Name: ticket_status_summary; Type: VIEW; Schema: public; Owner: -
 --
 
 CREATE VIEW public.ticket_status_summary AS
  SELECT t.organization_id,
-    ts.mapped_state,
+    ((ts.base_status)::text)::character varying(20) AS mapped_state,
     ts.name AS status_name,
     count(*) AS ticket_count,
     (avg((EXTRACT(epoch FROM (COALESCE(t.closed_at, now()) - t.created_at)) / (3600)::numeric)))::integer AS avg_age_hours
    FROM (public.tickets t
      JOIN public.ticket_statuses ts ON ((t.status_id = ts.id)))
-  GROUP BY t.organization_id, ts.mapped_state, ts.name;
+  GROUP BY t.organization_id, ts.base_status, ts.name;
 
 
 --
@@ -11222,16 +6832,6 @@ CREATE TABLE public.ticket_status_transitions (
 
 
 --
--- Name: ticket_tags; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_tags (
-    ticket_id uuid NOT NULL,
-    tag_id uuid NOT NULL
-);
-
-
---
 -- Name: ticket_tasks; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -11252,50 +6852,6 @@ CREATE TABLE public.ticket_tasks (
     service_category character varying(100),
     template_id uuid,
     template_item_id uuid
-);
-
-
---
--- Name: ticket_templates; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_templates (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    subject character varying(500),
-    description text,
-    category_id uuid,
-    priority character varying(20),
-    assign_to uuid,
-    tags character varying(100)[],
-    is_active boolean DEFAULT true,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: ticket_time_entries; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_time_entries (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    ticket_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    start_time timestamp with time zone,
-    end_time timestamp with time zone,
-    duration_minutes integer NOT NULL,
-    description text,
-    work_type character varying(50),
-    is_billable boolean DEFAULT true,
-    billing_rate numeric(10,2),
-    billed boolean DEFAULT false,
-    billed_at timestamp with time zone,
-    is_internal boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -11325,20 +6881,6 @@ CREATE TABLE public.ticket_types (
     is_active boolean DEFAULT true,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: ticket_watchers; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ticket_watchers (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    ticket_id uuid NOT NULL,
-    user_id uuid,
-    contact_id uuid,
-    email character varying(255),
-    created_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -11385,6 +6927,21 @@ CREATE TABLE public.training_completions (
 
 
 --
+-- Name: twoFactor; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."twoFactor" (
+    id text NOT NULL,
+    secret text NOT NULL,
+    "backupCodes" text NOT NULL,
+    "userId" text NOT NULL,
+    verified boolean DEFAULT true,
+    "failedVerificationCount" integer DEFAULT 0,
+    "lockedUntil" timestamp without time zone
+);
+
+
+--
 -- Name: user; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -11407,42 +6964,34 @@ CREATE TABLE public."user" (
 
 
 --
--- Name: user_accessory_return_rates; Type: VIEW; Schema: public; Owner: -
+-- Name: user_assignments; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE VIEW public.user_accessory_return_rates AS
- SELECT ua.organization_id,
-    u.id AS user_id,
-    (((u.first_name)::text || ' '::text) || (u.last_name)::text) AS user_name,
-    u.email,
-    count(*) FILTER (WHERE ((ua.status)::text <> 'active'::text)) AS total_completed_assignments,
-    count(*) FILTER (WHERE ((ua.status)::text = 'returned'::text)) AS total_returned,
-    count(*) FILTER (WHERE ((ua.status)::text <> ALL (ARRAY[('active'::character varying)::text, ('returned'::character varying)::text, ('transferred'::character varying)::text]))) AS total_not_returned,
-        CASE
-            WHEN (count(*) FILTER (WHERE ((ua.status)::text <> 'active'::text)) > 0) THEN round((((count(*) FILTER (WHERE ((ua.status)::text = 'returned'::text)))::numeric * 100.0) / (count(*) FILTER (WHERE ((ua.status)::text <> 'active'::text)))::numeric), 1)
-            ELSE (100)::numeric
-        END AS return_rate_percent,
-    COALESCE(sum((a.unit_cost * ((ua.quantity - COALESCE(ua.returned_quantity, 0)))::numeric)) FILTER (WHERE ((ua.status)::text <> ALL (ARRAY[('active'::character varying)::text, ('returned'::character varying)::text, ('transferred'::character varying)::text]))), (0)::numeric) AS unreturned_value
-   FROM ((public.user_assignments ua
-     JOIN public.users u ON ((ua.user_id = u.id)))
-     LEFT JOIN public.accessories a ON (((ua.resource_id = a.id) AND ((ua.resource_type)::text = 'accessory'::text))))
-  WHERE ((ua.resource_type)::text = 'accessory'::text)
-  GROUP BY ua.organization_id, u.id, u.first_name, u.last_name, u.email;
-
-
---
--- Name: user_assignment_history; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.user_assignment_history (
+CREATE TABLE public.user_assignments (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    assignment_id uuid NOT NULL,
-    action character varying(50) NOT NULL,
-    old_value jsonb,
-    new_value jsonb,
-    performed_by uuid,
+    organization_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    resource_type character varying(50) NOT NULL,
+    resource_id uuid NOT NULL,
+    resource_name character varying(255),
+    quantity integer DEFAULT 1,
+    returned_quantity integer DEFAULT 0,
+    serial_number character varying(255),
+    asset_tag character varying(100),
+    assigned_at timestamp with time zone DEFAULT now(),
+    assigned_by uuid,
+    reason character varying(255),
+    status character varying(20) DEFAULT 'active'::character varying,
+    expected_return_date date,
+    returned_at timestamp with time zone,
+    returned_to uuid,
+    return_condition character varying(50),
+    return_notes text,
+    transferred_to_user uuid,
+    transferred_at timestamp with time zone,
     notes text,
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -11465,60 +7014,6 @@ CREATE TABLE public.user_delegations (
     cancelled_by uuid,
     CONSTRAINT no_self_delegation CHECK ((delegator_id <> delegate_id)),
     CONSTRAINT valid_date_range CHECK ((ends_at > starts_at))
-);
-
-
---
--- Name: user_group_memberships; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.user_group_memberships (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_id uuid NOT NULL,
-    group_id uuid NOT NULL,
-    role character varying(50) DEFAULT 'member'::character varying,
-    joined_at timestamp with time zone DEFAULT now(),
-    expires_at timestamp with time zone,
-    added_by uuid,
-    is_primary boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: user_groups; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.user_groups (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(100) NOT NULL,
-    description text,
-    group_type character varying(50) NOT NULL,
-    parent_id uuid,
-    path character varying(1000),
-    depth integer DEFAULT 0,
-    owner_id uuid,
-    can_request_for_members boolean DEFAULT true,
-    can_approve_for_members boolean DEFAULT true,
-    inherit_parent_permissions boolean DEFAULT true,
-    external_id character varying(255),
-    external_source character varying(50),
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: user_help_dismissals; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.user_help_dismissals (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_id uuid NOT NULL,
-    help_id uuid NOT NULL,
-    dismissed_at timestamp with time zone DEFAULT now()
 );
 
 
@@ -11554,45 +7049,6 @@ CREATE TABLE public.user_roles (
 
 
 --
--- Name: user_service_access; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.user_service_access (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    contact_id uuid NOT NULL,
-    service_id uuid NOT NULL,
-    access_level character varying(50) DEFAULT 'user'::character varying,
-    license_type character varying(50),
-    username character varying(255),
-    granted_at timestamp with time zone DEFAULT now(),
-    expires_at timestamp with time zone,
-    revoked_at timestamp with time zone,
-    granted_by uuid,
-    revoked_by uuid,
-    revocation_reason text,
-    access_request_id uuid,
-    notes text,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
-
---
--- Name: user_sessions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.user_sessions (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_id uuid NOT NULL,
-    token character varying(500) NOT NULL,
-    ip_address character varying(45),
-    user_agent text,
-    expires_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
-);
-
-
---
 -- Name: user_tasks; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -11606,6 +7062,45 @@ CREATE TABLE public.user_tasks (
     completed_at timestamp with time zone,
     sort_order integer DEFAULT 0,
     created_at timestamp with time zone DEFAULT now()
+);
+
+
+--
+-- Name: users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.users (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    email character varying(255) NOT NULL,
+    password_hash character varying(255),
+    first_name character varying(100),
+    last_name character varying(100),
+    phone character varying(50),
+    avatar_url character varying(500),
+    role_id uuid,
+    auth_method character varying(50) DEFAULT 'local'::character varying,
+    status character varying(20) DEFAULT 'active'::character varying,
+    email_verified boolean DEFAULT false,
+    last_login_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    ui_mode character varying(20),
+    show_tooltips boolean DEFAULT true,
+    compact_view boolean DEFAULT false,
+    keyboard_shortcuts_enabled boolean DEFAULT true,
+    external_source character varying(50),
+    external_id character varying(255),
+    last_synced_at timestamp with time zone,
+    contact_id uuid,
+    dismissed_banners text[] DEFAULT '{}'::text[],
+    dashboard_view_preference character varying(20),
+    user_origin character varying(32) DEFAULT 'customer_native'::character varying NOT NULL,
+    msp_pairing_key_id uuid,
+    disabled_at timestamp with time zone,
+    disabled_reason text,
+    key_version bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT users_user_origin_chk CHECK (((user_origin)::text = ANY (ARRAY[('msp_provisioned'::character varying)::text, ('customer_native'::character varying)::text, ('customer_linked_to_msp'::character varying)::text])))
 );
 
 
@@ -11666,29 +7161,6 @@ CREATE TABLE public.verification (
     "expiresAt" timestamp without time zone NOT NULL,
     "createdAt" timestamp without time zone DEFAULT now(),
     "updatedAt" timestamp without time zone DEFAULT now()
-);
-
-
---
--- Name: workspace_members; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.workspace_members (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    workspace_id uuid NOT NULL,
-    user_id uuid,
-    contact_id uuid,
-    role character varying(50) DEFAULT 'agent'::character varying NOT NULL,
-    can_view_all_tickets boolean DEFAULT false,
-    can_assign_tickets boolean DEFAULT false,
-    can_close_tickets boolean DEFAULT true,
-    can_manage_kb boolean DEFAULT false,
-    can_view_reports boolean DEFAULT false,
-    notify_new_tickets boolean DEFAULT true,
-    notify_assignments boolean DEFAULT true,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT workspace_member_person CHECK (((user_id IS NOT NULL) OR (contact_id IS NOT NULL)))
 );
 
 
@@ -11756,38 +7228,10 @@ ALTER TABLE ONLY public.api_key_usage_logs ATTACH PARTITION public.api_key_usage
 
 
 --
--- Name: access_requests request_number; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_requests ALTER COLUMN request_number SET DEFAULT nextval('public.access_requests_request_number_seq'::regclass);
-
-
---
--- Name: asset_requests request_number; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests ALTER COLUMN request_number SET DEFAULT nextval('public.asset_requests_request_number_seq'::regclass);
-
-
---
 -- Name: inbound_email_log id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.inbound_email_log ALTER COLUMN id SET DEFAULT nextval('public.inbound_email_log_id_seq'::regclass);
-
-
---
--- Name: incidents incident_number; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incidents ALTER COLUMN incident_number SET DEFAULT nextval('public.incidents_incident_number_seq'::regclass);
-
-
---
--- Name: offboarding_requests request_number; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_requests ALTER COLUMN request_number SET DEFAULT nextval('public.offboarding_requests_request_number_seq'::regclass);
 
 
 --
@@ -11812,139 +7256,11 @@ ALTER TABLE ONLY public.tickets ALTER COLUMN ticket_number SET DEFAULT nextval('
 
 
 --
--- Name: access_profile_items access_profile_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_profile_items
-    ADD CONSTRAINT access_profile_items_pkey PRIMARY KEY (id);
-
-
---
--- Name: access_profiles access_profiles_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_profiles
-    ADD CONSTRAINT access_profiles_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: access_profiles access_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_profiles
-    ADD CONSTRAINT access_profiles_pkey PRIMARY KEY (id);
-
-
---
--- Name: access_request_comments access_request_comments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_request_comments
-    ADD CONSTRAINT access_request_comments_pkey PRIMARY KEY (id);
-
-
---
--- Name: access_requests access_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_requests
-    ADD CONSTRAINT access_requests_pkey PRIMARY KEY (id);
-
-
---
--- Name: accessories accessories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessories
-    ADD CONSTRAINT accessories_pkey PRIMARY KEY (id);
-
-
---
--- Name: accessory_disposals accessory_disposals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_pkey PRIMARY KEY (id);
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_pkey PRIMARY KEY (id);
-
-
---
--- Name: accessory_models accessory_models_organization_id_model_number_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_models
-    ADD CONSTRAINT accessory_models_organization_id_model_number_key UNIQUE (organization_id, model_number);
-
-
---
--- Name: accessory_models accessory_models_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_models
-    ADD CONSTRAINT accessory_models_pkey PRIMARY KEY (id);
-
-
---
--- Name: accessory_purchase_order_items accessory_purchase_order_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_order_items
-    ADD CONSTRAINT accessory_purchase_order_items_pkey PRIMARY KEY (id);
-
-
---
--- Name: accessory_purchase_orders accessory_purchase_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_orders
-    ADD CONSTRAINT accessory_purchase_orders_pkey PRIMARY KEY (id);
-
-
---
 -- Name: account account_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.account
     ADD CONSTRAINT account_pkey PRIMARY KEY (id);
-
-
---
--- Name: ai_action_executions ai_action_executions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_action_executions
-    ADD CONSTRAINT ai_action_executions_pkey PRIMARY KEY (id);
-
-
---
--- Name: ai_actions ai_actions_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_actions
-    ADD CONSTRAINT ai_actions_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: ai_actions ai_actions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_actions
-    ADD CONSTRAINT ai_actions_pkey PRIMARY KEY (id);
-
-
---
--- Name: ai_category_matches ai_category_matches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_category_matches
-    ADD CONSTRAINT ai_category_matches_pkey PRIMARY KEY (id);
 
 
 --
@@ -11996,11 +7312,11 @@ ALTER TABLE ONLY public.ai_models
 
 
 --
--- Name: ai_presets ai_presets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_prompt_versions ai_prompt_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.ai_presets
-    ADD CONSTRAINT ai_presets_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.ai_prompt_versions
+    ADD CONSTRAINT ai_prompt_versions_pkey PRIMARY KEY (id);
 
 
 --
@@ -12028,67 +7344,11 @@ ALTER TABLE ONLY public.ai_settings
 
 
 --
--- Name: ai_triage_config ai_triage_config_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_triage_config
-    ADD CONSTRAINT ai_triage_config_pkey PRIMARY KEY (id);
-
-
---
--- Name: ai_triage_config ai_triage_config_workspace_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_triage_config
-    ADD CONSTRAINT ai_triage_config_workspace_id_key UNIQUE (workspace_id);
-
-
---
 -- Name: ai_triage_results ai_triage_results_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ai_triage_results
     ADD CONSTRAINT ai_triage_results_pkey PRIMARY KEY (id);
-
-
---
--- Name: alert_correlation_rules alert_correlation_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_correlation_rules
-    ADD CONSTRAINT alert_correlation_rules_pkey PRIMARY KEY (id);
-
-
---
--- Name: alert_integrations alert_integrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_integrations
-    ADD CONSTRAINT alert_integrations_pkey PRIMARY KEY (id);
-
-
---
--- Name: alert_notification_rules alert_notification_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_notification_rules
-    ADD CONSTRAINT alert_notification_rules_pkey PRIMARY KEY (id);
-
-
---
--- Name: alert_suppression_rules alert_suppression_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_suppression_rules
-    ADD CONSTRAINT alert_suppression_rules_pkey PRIMARY KEY (id);
-
-
---
--- Name: alerts alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alerts
-    ADD CONSTRAINT alerts_pkey PRIMARY KEY (id);
 
 
 --
@@ -12172,35 +7432,11 @@ ALTER TABLE ONLY public.api_key_usage_logs_2026_11
 
 
 --
--- Name: api_keys_legacy_permissions_backup api_keys_legacy_permissions_backup_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.api_keys_legacy_permissions_backup
-    ADD CONSTRAINT api_keys_legacy_permissions_backup_pkey PRIMARY KEY (id);
-
-
---
 -- Name: api_keys api_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
-
-
---
--- Name: api_scopes api_scopes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.api_scopes
-    ADD CONSTRAINT api_scopes_pkey PRIMARY KEY (id);
-
-
---
--- Name: api_scopes api_scopes_scope_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.api_scopes
-    ADD CONSTRAINT api_scopes_scope_key UNIQUE (scope);
 
 
 --
@@ -12220,22 +7456,6 @@ ALTER TABLE ONLY public.applications
 
 
 --
--- Name: approval_steps approval_steps_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.approval_steps
-    ADD CONSTRAINT approval_steps_pkey PRIMARY KEY (id);
-
-
---
--- Name: approval_steps approval_steps_workflow_id_step_number_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.approval_steps
-    ADD CONSTRAINT approval_steps_workflow_id_step_number_key UNIQUE (workflow_id, step_number);
-
-
---
 -- Name: approval_workflow_steps approval_workflow_steps_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12249,94 +7469,6 @@ ALTER TABLE ONLY public.approval_workflow_steps
 
 ALTER TABLE ONLY public.approval_workflows
     ADD CONSTRAINT approval_workflows_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_contacts asset_contacts_asset_id_contact_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_contacts
-    ADD CONSTRAINT asset_contacts_asset_id_contact_id_key UNIQUE (asset_id, contact_id);
-
-
---
--- Name: asset_contacts asset_contacts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_contacts
-    ADD CONSTRAINT asset_contacts_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_credentials asset_credentials_asset_id_credential_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_credentials
-    ADD CONSTRAINT asset_credentials_asset_id_credential_id_key UNIQUE (asset_id, credential_id);
-
-
---
--- Name: asset_credentials asset_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_credentials
-    ADD CONSTRAINT asset_credentials_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_documents asset_documents_asset_id_document_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_documents
-    ADD CONSTRAINT asset_documents_asset_id_document_id_key UNIQUE (asset_id, document_id);
-
-
---
--- Name: asset_documents asset_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_documents
-    ADD CONSTRAINT asset_documents_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_files asset_files_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_files
-    ADD CONSTRAINT asset_files_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_history asset_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_history
-    ADD CONSTRAINT asset_history_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_import_items asset_import_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_import_items
-    ADD CONSTRAINT asset_import_items_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_import_jobs asset_import_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_import_jobs
-    ADD CONSTRAINT asset_import_jobs_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_interfaces asset_interfaces_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_interfaces
-    ADD CONSTRAINT asset_interfaces_pkey PRIMARY KEY (id);
 
 
 --
@@ -12356,94 +7488,6 @@ ALTER TABLE ONLY public.asset_models
 
 
 --
--- Name: asset_naming_templates asset_naming_templates_organization_id_asset_type_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_naming_templates
-    ADD CONSTRAINT asset_naming_templates_organization_id_asset_type_id_key UNIQUE (organization_id, asset_type_id);
-
-
---
--- Name: asset_naming_templates asset_naming_templates_organization_id_prefix_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_naming_templates
-    ADD CONSTRAINT asset_naming_templates_organization_id_prefix_key UNIQUE (organization_id, prefix);
-
-
---
--- Name: asset_naming_templates asset_naming_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_naming_templates
-    ADD CONSTRAINT asset_naming_templates_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_request_tiers asset_request_tiers_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_request_tiers
-    ADD CONSTRAINT asset_request_tiers_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: asset_request_tiers asset_request_tiers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_request_tiers
-    ADD CONSTRAINT asset_request_tiers_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_requests asset_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_retrieval_assignments asset_retrieval_assignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_retrieval_assignments
-    ADD CONSTRAINT asset_retrieval_assignments_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_software asset_software_asset_id_software_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_software
-    ADD CONSTRAINT asset_software_asset_id_software_id_key UNIQUE (asset_id, software_id);
-
-
---
--- Name: asset_software asset_software_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_software
-    ADD CONSTRAINT asset_software_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_status_requestability asset_status_requestability_organization_id_status_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_status_requestability
-    ADD CONSTRAINT asset_status_requestability_organization_id_status_name_key UNIQUE (organization_id, status_name);
-
-
---
--- Name: asset_status_requestability asset_status_requestability_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_status_requestability
-    ADD CONSTRAINT asset_status_requestability_pkey PRIMARY KEY (id);
-
-
---
 -- Name: asset_subtypes asset_subtypes_organization_id_asset_type_id_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12457,30 +7501,6 @@ ALTER TABLE ONLY public.asset_subtypes
 
 ALTER TABLE ONLY public.asset_subtypes
     ADD CONSTRAINT asset_subtypes_pkey PRIMARY KEY (id);
-
-
---
--- Name: asset_tags asset_tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_tags
-    ADD CONSTRAINT asset_tags_pkey PRIMARY KEY (asset_id, tag_id);
-
-
---
--- Name: asset_tickets asset_tickets_asset_id_ticket_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_tickets
-    ADD CONSTRAINT asset_tickets_asset_id_ticket_id_key UNIQUE (asset_id, ticket_id);
-
-
---
--- Name: asset_tickets asset_tickets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_tickets
-    ADD CONSTRAINT asset_tickets_pkey PRIMARY KEY (id);
 
 
 --
@@ -12524,51 +7544,11 @@ ALTER TABLE ONLY public.backlog_comments
 
 
 --
--- Name: badge_retrieval_assignments badge_retrieval_assignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.badge_retrieval_assignments
-    ADD CONSTRAINT badge_retrieval_assignments_pkey PRIMARY KEY (id);
-
-
---
--- Name: break_glass_incidents break_glass_incidents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.break_glass_incidents
-    ADD CONSTRAINT break_glass_incidents_pkey PRIMARY KEY (id);
-
-
---
--- Name: bulk_access_operations bulk_access_operations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_access_operations
-    ADD CONSTRAINT bulk_access_operations_pkey PRIMARY KEY (id);
-
-
---
 -- Name: cascade_revocation_queue cascade_revocation_queue_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.cascade_revocation_queue
     ADD CONSTRAINT cascade_revocation_queue_pkey PRIMARY KEY (id);
-
-
---
--- Name: catalog_bundles catalog_bundles_bundle_item_id_included_item_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.catalog_bundles
-    ADD CONSTRAINT catalog_bundles_bundle_item_id_included_item_id_key UNIQUE (bundle_item_id, included_item_id);
-
-
---
--- Name: catalog_bundles catalog_bundles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.catalog_bundles
-    ADD CONSTRAINT catalog_bundles_pkey PRIMARY KEY (id);
 
 
 --
@@ -12596,67 +7576,11 @@ ALTER TABLE ONLY public.catalog_items
 
 
 --
--- Name: category_requests category_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_pkey PRIMARY KEY (id);
-
-
---
--- Name: certificate_alerts certificate_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_alerts
-    ADD CONSTRAINT certificate_alerts_pkey PRIMARY KEY (id);
-
-
---
--- Name: certificate_assets certificate_assets_certificate_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_assets
-    ADD CONSTRAINT certificate_assets_certificate_id_asset_id_key UNIQUE (certificate_id, asset_id);
-
-
---
--- Name: certificate_assets certificate_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_assets
-    ADD CONSTRAINT certificate_assets_pkey PRIMARY KEY (id);
-
-
---
--- Name: certificate_history certificate_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_history
-    ADD CONSTRAINT certificate_history_pkey PRIMARY KEY (id);
-
-
---
 -- Name: certificates certificates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.certificates
     ADD CONSTRAINT certificates_pkey PRIMARY KEY (id);
-
-
---
--- Name: chat_handoffs chat_handoffs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.chat_handoffs
-    ADD CONSTRAINT chat_handoffs_pkey PRIMARY KEY (id);
-
-
---
--- Name: chat_quick_replies chat_quick_replies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.chat_quick_replies
-    ADD CONSTRAINT chat_quick_replies_pkey PRIMARY KEY (id);
 
 
 --
@@ -12692,107 +7616,11 @@ ALTER TABLE ONLY public.checklist_templates
 
 
 --
--- Name: company_tag_assignments client_tag_assignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.company_tag_assignments
-    ADD CONSTRAINT client_tag_assignments_pkey PRIMARY KEY (id);
-
-
---
--- Name: company_tags client_tags_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.company_tags
-    ADD CONSTRAINT client_tags_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: company_tags client_tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.company_tags
-    ADD CONSTRAINT client_tags_pkey PRIMARY KEY (id);
-
-
---
 -- Name: companies clients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT clients_pkey PRIMARY KEY (id);
-
-
---
--- Name: company_tag_assignments company_tag_assignments_company_id_tag_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.company_tag_assignments
-    ADD CONSTRAINT company_tag_assignments_company_id_tag_id_key UNIQUE (company_id, tag_id);
-
-
---
--- Name: contact_credentials contact_credentials_contact_id_credential_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_credentials
-    ADD CONSTRAINT contact_credentials_contact_id_credential_id_key UNIQUE (contact_id, credential_id);
-
-
---
--- Name: contact_credentials contact_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_credentials
-    ADD CONSTRAINT contact_credentials_pkey PRIMARY KEY (id);
-
-
---
--- Name: contact_files contact_files_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_files
-    ADD CONSTRAINT contact_files_pkey PRIMARY KEY (id);
-
-
---
--- Name: contact_group_members contact_group_members_group_id_contact_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_group_members
-    ADD CONSTRAINT contact_group_members_group_id_contact_id_key UNIQUE (group_id, contact_id);
-
-
---
--- Name: contact_group_members contact_group_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_group_members
-    ADD CONSTRAINT contact_group_members_pkey PRIMARY KEY (id);
-
-
---
--- Name: contact_groups contact_groups_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_groups
-    ADD CONSTRAINT contact_groups_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: contact_groups contact_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_groups
-    ADD CONSTRAINT contact_groups_pkey PRIMARY KEY (id);
-
-
---
--- Name: contact_tags contact_tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_tags
-    ADD CONSTRAINT contact_tags_pkey PRIMARY KEY (contact_id, tag_id);
 
 
 --
@@ -12804,51 +7632,11 @@ ALTER TABLE ONLY public.contacts
 
 
 --
--- Name: contextual_help contextual_help_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contextual_help
-    ADD CONSTRAINT contextual_help_pkey PRIMARY KEY (id);
-
-
---
--- Name: contracts contracts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contracts
-    ADD CONSTRAINT contracts_pkey PRIMARY KEY (id);
-
-
---
--- Name: credential_access_checkins credential_access_checkins_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_checkins
-    ADD CONSTRAINT credential_access_checkins_pkey PRIMARY KEY (id);
-
-
---
 -- Name: credential_access_log credential_access_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.credential_access_log
     ADD CONSTRAINT credential_access_log_pkey PRIMARY KEY (id);
-
-
---
--- Name: credential_access credential_access_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access
-    ADD CONSTRAINT credential_access_pkey PRIMARY KEY (id);
-
-
---
--- Name: credential_access_requests credential_access_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_requests
-    ADD CONSTRAINT credential_access_requests_pkey PRIMARY KEY (id);
 
 
 --
@@ -12868,30 +7656,6 @@ ALTER TABLE ONLY public.credential_categories
 
 
 --
--- Name: credential_contributions credential_contributions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_contributions
-    ADD CONSTRAINT credential_contributions_pkey PRIMARY KEY (id);
-
-
---
--- Name: credential_links credential_links_credential_id_link_type_link_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_links
-    ADD CONSTRAINT credential_links_credential_id_link_type_link_id_key UNIQUE (credential_id, link_type, link_id);
-
-
---
--- Name: credential_links credential_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_links
-    ADD CONSTRAINT credential_links_pkey PRIMARY KEY (id);
-
-
---
 -- Name: credential_reveal_log credential_reveal_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12900,59 +7664,11 @@ ALTER TABLE ONLY public.credential_reveal_log
 
 
 --
--- Name: credential_sharing_policies credential_sharing_policies_credential_id_provider_api_key__key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_sharing_policies
-    ADD CONSTRAINT credential_sharing_policies_credential_id_provider_api_key__key UNIQUE (credential_id, provider_api_key_id);
-
-
---
--- Name: credential_sharing_policies credential_sharing_policies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_sharing_policies
-    ADD CONSTRAINT credential_sharing_policies_pkey PRIMARY KEY (id);
-
-
---
--- Name: credential_tags credential_tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_tags
-    ADD CONSTRAINT credential_tags_pkey PRIMARY KEY (credential_id, tag_id);
-
-
---
 -- Name: credentials credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.credentials
     ADD CONSTRAINT credentials_pkey PRIMARY KEY (id);
-
-
---
--- Name: dashboard_configs dashboard_configs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dashboard_configs
-    ADD CONSTRAINT dashboard_configs_pkey PRIMARY KEY (id);
-
-
---
--- Name: dashboard_widgets dashboard_widgets_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dashboard_widgets
-    ADD CONSTRAINT dashboard_widgets_name_key UNIQUE (name);
-
-
---
--- Name: dashboard_widgets dashboard_widgets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dashboard_widgets
-    ADD CONSTRAINT dashboard_widgets_pkey PRIMARY KEY (id);
 
 
 --
@@ -13004,38 +7720,6 @@ ALTER TABLE ONLY public.departments
 
 
 --
--- Name: dns_change_alerts dns_change_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_alerts
-    ADD CONSTRAINT dns_change_alerts_pkey PRIMARY KEY (id);
-
-
---
--- Name: dns_change_windows dns_change_windows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_windows
-    ADD CONSTRAINT dns_change_windows_pkey PRIMARY KEY (id);
-
-
---
--- Name: dns_monitoring_schedules dns_monitoring_schedules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_monitoring_schedules
-    ADD CONSTRAINT dns_monitoring_schedules_pkey PRIMARY KEY (id);
-
-
---
--- Name: dns_monitoring_snapshots dns_monitoring_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_monitoring_snapshots
-    ADD CONSTRAINT dns_monitoring_snapshots_pkey PRIMARY KEY (id);
-
-
---
 -- Name: dns_records dns_records_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13049,22 +7733,6 @@ ALTER TABLE ONLY public.dns_records
 
 ALTER TABLE ONLY public.document_attachments
     ADD CONSTRAINT document_attachments_pkey PRIMARY KEY (id);
-
-
---
--- Name: document_shares document_shares_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.document_shares
-    ADD CONSTRAINT document_shares_pkey PRIMARY KEY (id);
-
-
---
--- Name: document_shares document_shares_share_token_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.document_shares
-    ADD CONSTRAINT document_shares_share_token_key UNIQUE (share_token);
 
 
 --
@@ -13089,14 +7757,6 @@ ALTER TABLE ONLY public.document_versions
 
 ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_pkey PRIMARY KEY (id);
-
-
---
--- Name: domain_history domain_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.domain_history
-    ADD CONSTRAINT domain_history_pkey PRIMARY KEY (id);
 
 
 --
@@ -13172,30 +7832,6 @@ ALTER TABLE ONLY public.email_attempts
 
 
 --
--- Name: email_delivery_logs email_delivery_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_delivery_logs
-    ADD CONSTRAINT email_delivery_logs_pkey PRIMARY KEY (id);
-
-
---
--- Name: email_events email_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_events
-    ADD CONSTRAINT email_events_pkey PRIMARY KEY (id);
-
-
---
--- Name: email_preferences email_preferences_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_preferences
-    ADD CONSTRAINT email_preferences_pkey PRIMARY KEY (id);
-
-
---
 -- Name: email_queue email_queue_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13209,22 +7845,6 @@ ALTER TABLE ONLY public.email_queue
 
 ALTER TABLE ONLY public.email_settings
     ADD CONSTRAINT email_settings_pkey PRIMARY KEY (organization_id);
-
-
---
--- Name: email_templates email_templates_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_templates
-    ADD CONSTRAINT email_templates_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: email_templates email_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_templates
-    ADD CONSTRAINT email_templates_pkey PRIMARY KEY (id);
 
 
 --
@@ -13260,22 +7880,6 @@ ALTER TABLE ONLY public.feature_registry
 
 
 --
--- Name: feature_usage_log feature_usage_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.feature_usage_log
-    ADD CONSTRAINT feature_usage_log_pkey PRIMARY KEY (id);
-
-
---
--- Name: files files_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.files
-    ADD CONSTRAINT files_pkey PRIMARY KEY (id);
-
-
---
 -- Name: folder_permissions folder_permissions_folder_id_role_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13297,22 +7901,6 @@ ALTER TABLE ONLY public.folder_permissions
 
 ALTER TABLE ONLY public.folders
     ADD CONSTRAINT folders_pkey PRIMARY KEY (id);
-
-
---
--- Name: group_permissions group_permissions_group_id_permission_set_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.group_permissions
-    ADD CONSTRAINT group_permissions_group_id_permission_set_id_key UNIQUE (group_id, permission_set_id);
-
-
---
--- Name: group_permissions group_permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.group_permissions
-    ADD CONSTRAINT group_permissions_pkey PRIMARY KEY (id);
 
 
 --
@@ -13340,27 +7928,11 @@ ALTER TABLE ONLY public.inbound_mailboxes
 
 
 --
--- Name: incident_timeline incident_timeline_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: item_links item_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.incident_timeline
-    ADD CONSTRAINT incident_timeline_pkey PRIMARY KEY (id);
-
-
---
--- Name: incidents incidents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_pkey PRIMARY KEY (id);
-
-
---
--- Name: interface_links interface_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.interface_links
-    ADD CONSTRAINT interface_links_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.item_links
+    ADD CONSTRAINT item_links_pkey PRIMARY KEY (id);
 
 
 --
@@ -13409,6 +7981,14 @@ ALTER TABLE ONLY public.kb_article_chunks
 
 ALTER TABLE ONLY public.kb_article_chunks
     ADD CONSTRAINT kb_article_chunks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: kb_article_feedback kb_article_feedback_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_article_feedback
+    ADD CONSTRAINT kb_article_feedback_pkey PRIMARY KEY (id);
 
 
 --
@@ -13484,6 +8064,38 @@ ALTER TABLE ONLY public.kb_gaps
 
 
 --
+-- Name: kb_images kb_images_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_images
+    ADD CONSTRAINT kb_images_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: kb_images kb_images_storage_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_images
+    ADD CONSTRAINT kb_images_storage_key_key UNIQUE (storage_key);
+
+
+--
+-- Name: kb_import_items kb_import_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_import_items
+    ADD CONSTRAINT kb_import_items_pkey PRIMARY KEY (organization_id, source, source_url, source_type, source_id);
+
+
+--
+-- Name: kb_import_runs kb_import_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_import_runs
+    ADD CONSTRAINT kb_import_runs_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: kb_permissions kb_permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13500,75 +8112,11 @@ ALTER TABLE ONLY public.locations
 
 
 --
--- Name: maintenance_history maintenance_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_history
-    ADD CONSTRAINT maintenance_history_pkey PRIMARY KEY (id);
-
-
---
--- Name: maintenance_schedules maintenance_schedules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_schedules
-    ADD CONSTRAINT maintenance_schedules_pkey PRIMARY KEY (id);
-
-
---
--- Name: manager_relationships manager_relationships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.manager_relationships
-    ADD CONSTRAINT manager_relationships_pkey PRIMARY KEY (id);
-
-
---
--- Name: manager_relationships manager_relationships_user_id_manager_id_relationship_type_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.manager_relationships
-    ADD CONSTRAINT manager_relationships_user_id_manager_id_relationship_type_key UNIQUE (user_id, manager_id, relationship_type);
-
-
---
--- Name: master_data_requests master_data_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.master_data_requests
-    ADD CONSTRAINT master_data_requests_pkey PRIMARY KEY (id);
-
-
---
 -- Name: master_data_settings master_data_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.master_data_settings
     ADD CONSTRAINT master_data_settings_pkey PRIMARY KEY (organization_id);
-
-
---
--- Name: mcp_tools mcp_tools_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mcp_tools
-    ADD CONSTRAINT mcp_tools_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: mcp_tools mcp_tools_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mcp_tools
-    ADD CONSTRAINT mcp_tools_pkey PRIMARY KEY (id);
-
-
---
--- Name: mtp_pairings_legacy_backup mtp_pairings_legacy_backup_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mtp_pairings_legacy_backup
-    ADD CONSTRAINT mtp_pairings_legacy_backup_pkey PRIMARY KEY (id);
 
 
 --
@@ -13580,30 +8128,6 @@ ALTER TABLE ONLY public.networks
 
 
 --
--- Name: notification_preferences notification_preferences_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_preferences
-    ADD CONSTRAINT notification_preferences_pkey PRIMARY KEY (id);
-
-
---
--- Name: notification_preferences notification_preferences_user_id_event_type_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_preferences
-    ADD CONSTRAINT notification_preferences_user_id_event_type_key UNIQUE (user_id, event_type);
-
-
---
--- Name: notification_templates notification_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_templates
-    ADD CONSTRAINT notification_templates_pkey PRIMARY KEY (id);
-
-
---
 -- Name: notifications notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13612,83 +8136,11 @@ ALTER TABLE ONLY public.notifications
 
 
 --
--- Name: offboarding_requests offboarding_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_requests
-    ADD CONSTRAINT offboarding_requests_pkey PRIMARY KEY (id);
-
-
---
--- Name: offboarding_task_items offboarding_task_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_task_items
-    ADD CONSTRAINT offboarding_task_items_pkey PRIMARY KEY (id);
-
-
---
--- Name: offboarding_tasks offboarding_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_tasks
-    ADD CONSTRAINT offboarding_tasks_pkey PRIMARY KEY (id);
-
-
---
--- Name: offboarding_templates offboarding_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_templates
-    ADD CONSTRAINT offboarding_templates_pkey PRIMARY KEY (id);
-
-
---
--- Name: office_locations office_locations_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.office_locations
-    ADD CONSTRAINT office_locations_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: office_locations office_locations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.office_locations
-    ADD CONSTRAINT office_locations_pkey PRIMARY KEY (id);
-
-
---
 -- Name: onboarding_requests onboarding_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.onboarding_requests
     ADD CONSTRAINT onboarding_requests_pkey PRIMARY KEY (id);
-
-
---
--- Name: onboarding_tasks onboarding_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_tasks
-    ADD CONSTRAINT onboarding_tasks_pkey PRIMARY KEY (id);
-
-
---
--- Name: onboarding_wizard onboarding_wizard_organization_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_wizard
-    ADD CONSTRAINT onboarding_wizard_organization_id_key UNIQUE (organization_id);
-
-
---
--- Name: onboarding_wizard onboarding_wizard_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_wizard
-    ADD CONSTRAINT onboarding_wizard_pkey PRIMARY KEY (id);
 
 
 --
@@ -13740,22 +8192,6 @@ ALTER TABLE ONLY public.organization_feature_flags
 
 
 --
--- Name: organization_features organization_features_organization_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_features
-    ADD CONSTRAINT organization_features_organization_id_key UNIQUE (organization_id);
-
-
---
--- Name: organization_features organization_features_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_features
-    ADD CONSTRAINT organization_features_pkey PRIMARY KEY (id);
-
-
---
 -- Name: organizations organizations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13764,123 +8200,19 @@ ALTER TABLE ONLY public.organizations
 
 
 --
+-- Name: passkey passkey_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.passkey
+    ADD CONSTRAINT passkey_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: password_setup_tokens password_setup_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.password_setup_tokens
     ADD CONSTRAINT password_setup_tokens_pkey PRIMARY KEY (id);
-
-
---
--- Name: permission_definitions permission_definitions_code_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.permission_definitions
-    ADD CONSTRAINT permission_definitions_code_key UNIQUE (code);
-
-
---
--- Name: permission_definitions permission_definitions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.permission_definitions
-    ADD CONSTRAINT permission_definitions_pkey PRIMARY KEY (id);
-
-
---
--- Name: permission_sets permission_sets_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.permission_sets
-    ADD CONSTRAINT permission_sets_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: permission_sets permission_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.permission_sets
-    ADD CONSTRAINT permission_sets_pkey PRIMARY KEY (id);
-
-
---
--- Name: permissions permissions_code_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.permissions
-    ADD CONSTRAINT permissions_code_key UNIQUE (code);
-
-
---
--- Name: permissions permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.permissions
-    ADD CONSTRAINT permissions_pkey PRIMARY KEY (id);
-
-
---
--- Name: project_activity project_activity_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_activity
-    ADD CONSTRAINT project_activity_pkey PRIMARY KEY (id);
-
-
---
--- Name: project_documents project_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_documents
-    ADD CONSTRAINT project_documents_pkey PRIMARY KEY (id);
-
-
---
--- Name: project_documents project_documents_project_id_document_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_documents
-    ADD CONSTRAINT project_documents_project_id_document_id_key UNIQUE (project_id, document_id);
-
-
---
--- Name: project_milestones project_milestones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_milestones
-    ADD CONSTRAINT project_milestones_pkey PRIMARY KEY (id);
-
-
---
--- Name: project_tasks project_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_pkey PRIMARY KEY (id);
-
-
---
--- Name: project_templates project_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_templates
-    ADD CONSTRAINT project_templates_pkey PRIMARY KEY (id);
-
-
---
--- Name: project_tickets project_tickets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tickets
-    ADD CONSTRAINT project_tickets_pkey PRIMARY KEY (id);
-
-
---
--- Name: project_tickets project_tickets_project_id_ticket_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tickets
-    ADD CONSTRAINT project_tickets_project_id_ticket_id_key UNIQUE (project_id, ticket_id);
 
 
 --
@@ -13908,54 +8240,6 @@ ALTER TABLE ONLY public.provider_action_log
 
 
 --
--- Name: provider_api_keys provider_api_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_api_keys
-    ADD CONSTRAINT provider_api_keys_pkey PRIMARY KEY (id);
-
-
---
--- Name: provider_contract_acknowledgments provider_contract_acknowledgments_contract_id_api_key_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contract_acknowledgments
-    ADD CONSTRAINT provider_contract_acknowledgments_contract_id_api_key_id_key UNIQUE (contract_id, api_key_id);
-
-
---
--- Name: provider_contract_acknowledgments provider_contract_acknowledgments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contract_acknowledgments
-    ADD CONSTRAINT provider_contract_acknowledgments_pkey PRIMARY KEY (id);
-
-
---
--- Name: provider_contracts provider_contracts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contracts
-    ADD CONSTRAINT provider_contracts_pkey PRIMARY KEY (id);
-
-
---
--- Name: provider_contributions provider_contributions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contributions
-    ADD CONSTRAINT provider_contributions_pkey PRIMARY KEY (id);
-
-
---
--- Name: provider_sessions provider_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_sessions
-    ADD CONSTRAINT provider_sessions_pkey PRIMARY KEY (id);
-
-
---
 -- Name: provider_users provider_users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13980,51 +8264,11 @@ ALTER TABLE ONLY public.public_assets
 
 
 --
--- Name: recurring_ticket_assets recurring_ticket_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_assets
-    ADD CONSTRAINT recurring_ticket_assets_pkey PRIMARY KEY (id);
-
-
---
--- Name: recurring_ticket_assets recurring_ticket_assets_recurring_ticket_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_assets
-    ADD CONSTRAINT recurring_ticket_assets_recurring_ticket_id_asset_id_key UNIQUE (recurring_ticket_id, asset_id);
-
-
---
--- Name: recurring_ticket_instances recurring_ticket_instances_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_instances
-    ADD CONSTRAINT recurring_ticket_instances_pkey PRIMARY KEY (id);
-
-
---
--- Name: recurring_ticket_instances recurring_ticket_instances_recurring_ticket_id_scheduled_fo_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_instances
-    ADD CONSTRAINT recurring_ticket_instances_recurring_ticket_id_scheduled_fo_key UNIQUE (recurring_ticket_id, scheduled_for);
-
-
---
 -- Name: recurring_tickets recurring_tickets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.recurring_tickets
     ADD CONSTRAINT recurring_tickets_pkey PRIMARY KEY (id);
-
-
---
--- Name: request_activity request_activity_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.request_activity
-    ADD CONSTRAINT request_activity_pkey PRIMARY KEY (id);
 
 
 --
@@ -14036,99 +8280,11 @@ ALTER TABLE ONLY public.request_approvals
 
 
 --
--- Name: request_subcategories request_subcategories_organization_id_category_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.request_subcategories
-    ADD CONSTRAINT request_subcategories_organization_id_category_name_key UNIQUE (organization_id, category, name);
-
-
---
--- Name: request_subcategories request_subcategories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.request_subcategories
-    ADD CONSTRAINT request_subcategories_pkey PRIMARY KEY (id);
-
-
---
--- Name: role_permissions role_permissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.role_permissions
-    ADD CONSTRAINT role_permissions_pkey PRIMARY KEY (id);
-
-
---
--- Name: role_permissions role_permissions_role_id_permission_set_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.role_permissions
-    ADD CONSTRAINT role_permissions_role_id_permission_set_id_key UNIQUE (role_id, permission_set_id);
-
-
---
--- Name: role_templates role_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.role_templates
-    ADD CONSTRAINT role_templates_pkey PRIMARY KEY (id);
-
-
---
--- Name: roles roles_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.roles
-    ADD CONSTRAINT roles_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: roles roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.roles
-    ADD CONSTRAINT roles_pkey PRIMARY KEY (id);
-
-
---
--- Name: routing_rules routing_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.routing_rules
-    ADD CONSTRAINT routing_rules_pkey PRIMARY KEY (id);
-
-
---
--- Name: saas_services saas_services_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.saas_services
-    ADD CONSTRAINT saas_services_pkey PRIMARY KEY (id);
-
-
---
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
-
-
---
--- Name: service_assets service_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_assets
-    ADD CONSTRAINT service_assets_pkey PRIMARY KEY (id);
-
-
---
--- Name: service_assets service_assets_service_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_assets
-    ADD CONSTRAINT service_assets_service_id_asset_id_key UNIQUE (service_id, asset_id);
 
 
 --
@@ -14148,43 +8304,11 @@ ALTER TABLE ONLY public.service_categories
 
 
 --
--- Name: service_credentials service_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: service_licenses service_licenses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.service_credentials
-    ADD CONSTRAINT service_credentials_pkey PRIMARY KEY (id);
-
-
---
--- Name: service_credentials service_credentials_service_id_credential_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_credentials
-    ADD CONSTRAINT service_credentials_service_id_credential_id_key UNIQUE (service_id, credential_id);
-
-
---
--- Name: service_owners service_owners_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_owners
-    ADD CONSTRAINT service_owners_pkey PRIMARY KEY (id);
-
-
---
--- Name: service_owners service_owners_service_id_contact_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_owners
-    ADD CONSTRAINT service_owners_service_id_contact_id_key UNIQUE (service_id, contact_id);
-
-
---
--- Name: service_owners service_owners_service_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_owners
-    ADD CONSTRAINT service_owners_service_id_user_id_key UNIQUE (service_id, user_id);
+ALTER TABLE ONLY public.service_licenses
+    ADD CONSTRAINT service_licenses_pkey PRIMARY KEY (id);
 
 
 --
@@ -14209,6 +8333,14 @@ ALTER TABLE ONLY public.service_providers
 
 ALTER TABLE ONLY public.service_requests
     ADD CONSTRAINT service_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: services services_id_organization_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.services
+    ADD CONSTRAINT services_id_organization_key UNIQUE (id, organization_id);
 
 
 --
@@ -14260,46 +8392,6 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
--- Name: smtp_settings smtp_settings_organization_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.smtp_settings
-    ADD CONSTRAINT smtp_settings_organization_id_key UNIQUE (organization_id);
-
-
---
--- Name: smtp_settings smtp_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.smtp_settings
-    ADD CONSTRAINT smtp_settings_pkey PRIMARY KEY (id);
-
-
---
--- Name: software_contacts software_contacts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.software_contacts
-    ADD CONSTRAINT software_contacts_pkey PRIMARY KEY (id);
-
-
---
--- Name: software_contacts software_contacts_software_id_contact_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.software_contacts
-    ADD CONSTRAINT software_contacts_software_id_contact_id_key UNIQUE (software_id, contact_id);
-
-
---
--- Name: software software_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.software
-    ADD CONSTRAINT software_pkey PRIMARY KEY (id);
-
-
---
 -- Name: support_conversations support_conversations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14321,46 +8413,6 @@ ALTER TABLE ONLY public.support_messages
 
 ALTER TABLE ONLY public.system_install
     ADD CONSTRAINT system_install_pkey PRIMARY KEY (id);
-
-
---
--- Name: tags tags_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tags
-    ADD CONSTRAINT tags_organization_id_name_key UNIQUE (organization_id, name);
-
-
---
--- Name: tags tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tags
-    ADD CONSTRAINT tags_pkey PRIMARY KEY (id);
-
-
---
--- Name: task_checklist_items task_checklist_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_checklist_items
-    ADD CONSTRAINT task_checklist_items_pkey PRIMARY KEY (id);
-
-
---
--- Name: task_comments task_comments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_comments
-    ADD CONSTRAINT task_comments_pkey PRIMARY KEY (id);
-
-
---
--- Name: task_time_entries task_time_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_time_entries
-    ADD CONSTRAINT task_time_entries_pkey PRIMARY KEY (id);
 
 
 --
@@ -14404,14 +8456,6 @@ ALTER TABLE ONLY public.teams
 
 
 --
--- Name: teams teams_workspace_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.teams
-    ADD CONSTRAINT teams_workspace_id_name_key UNIQUE (workspace_id, name);
-
-
---
 -- Name: telemetry_consent_log telemetry_consent_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14444,30 +8488,6 @@ ALTER TABLE ONLY public.telemetry_settings
 
 
 --
--- Name: ticket_approvals ticket_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_approvals
-    ADD CONSTRAINT ticket_approvals_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_assets ticket_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_assets
-    ADD CONSTRAINT ticket_assets_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_assets ticket_assets_ticket_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_assets
-    ADD CONSTRAINT ticket_assets_ticket_id_asset_id_key UNIQUE (ticket_id, asset_id);
-
-
---
 -- Name: ticket_attachments ticket_attachments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14492,30 +8512,6 @@ ALTER TABLE ONLY public.ticket_categories
 
 
 --
--- Name: ticket_closure_rules ticket_closure_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_closure_rules
-    ADD CONSTRAINT ticket_closure_rules_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_document_links ticket_document_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_document_links
-    ADD CONSTRAINT ticket_document_links_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_document_links ticket_document_links_unique; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_document_links
-    ADD CONSTRAINT ticket_document_links_unique UNIQUE (ticket_id, document_id);
-
-
---
 -- Name: ticket_field_changes ticket_field_changes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14529,22 +8525,6 @@ ALTER TABLE ONLY public.ticket_field_changes
 
 ALTER TABLE ONLY public.ticket_history
     ADD CONSTRAINT ticket_history_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_kb_links ticket_kb_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_kb_links
-    ADD CONSTRAINT ticket_kb_links_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_kb_links ticket_kb_links_unique; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_kb_links
-    ADD CONSTRAINT ticket_kb_links_unique UNIQUE (ticket_id, kb_article_id);
 
 
 --
@@ -14636,35 +8616,11 @@ ALTER TABLE ONLY public.ticket_statuses
 
 
 --
--- Name: ticket_tags ticket_tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_tags
-    ADD CONSTRAINT ticket_tags_pkey PRIMARY KEY (ticket_id, tag_id);
-
-
---
 -- Name: ticket_tasks ticket_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ticket_tasks
     ADD CONSTRAINT ticket_tasks_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_templates ticket_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_templates
-    ADD CONSTRAINT ticket_templates_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_time_entries ticket_time_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_time_entries
-    ADD CONSTRAINT ticket_time_entries_pkey PRIMARY KEY (id);
 
 
 --
@@ -14681,38 +8637,6 @@ ALTER TABLE ONLY public.ticket_types
 
 ALTER TABLE ONLY public.ticket_types
     ADD CONSTRAINT ticket_types_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_watchers ticket_watchers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_watchers
-    ADD CONSTRAINT ticket_watchers_pkey PRIMARY KEY (id);
-
-
---
--- Name: ticket_watchers ticket_watchers_ticket_id_contact_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_watchers
-    ADD CONSTRAINT ticket_watchers_ticket_id_contact_id_key UNIQUE (ticket_id, contact_id);
-
-
---
--- Name: ticket_watchers ticket_watchers_ticket_id_email_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_watchers
-    ADD CONSTRAINT ticket_watchers_ticket_id_email_key UNIQUE (ticket_id, email);
-
-
---
--- Name: ticket_watchers ticket_watchers_ticket_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_watchers
-    ADD CONSTRAINT ticket_watchers_ticket_id_user_id_key UNIQUE (ticket_id, user_id);
 
 
 --
@@ -14748,11 +8672,11 @@ ALTER TABLE ONLY public.training_completions
 
 
 --
--- Name: user_assignment_history user_assignment_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: twoFactor twoFactor_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.user_assignment_history
-    ADD CONSTRAINT user_assignment_history_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public."twoFactor"
+    ADD CONSTRAINT "twoFactor_pkey" PRIMARY KEY (id);
 
 
 --
@@ -14769,54 +8693,6 @@ ALTER TABLE ONLY public.user_assignments
 
 ALTER TABLE ONLY public."user"
     ADD CONSTRAINT user_email_key UNIQUE (email);
-
-
---
--- Name: user_group_memberships user_group_memberships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_pkey PRIMARY KEY (id);
-
-
---
--- Name: user_group_memberships user_group_memberships_user_id_group_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_user_id_group_id_key UNIQUE (user_id, group_id);
-
-
---
--- Name: user_groups user_groups_organization_id_name_group_type_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_organization_id_name_group_type_key UNIQUE (organization_id, name, group_type);
-
-
---
--- Name: user_groups user_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_pkey PRIMARY KEY (id);
-
-
---
--- Name: user_help_dismissals user_help_dismissals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_help_dismissals
-    ADD CONSTRAINT user_help_dismissals_pkey PRIMARY KEY (id);
-
-
---
--- Name: user_help_dismissals user_help_dismissals_user_id_help_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_help_dismissals
-    ADD CONSTRAINT user_help_dismissals_user_id_help_id_key UNIQUE (user_id, help_id);
 
 
 --
@@ -14852,30 +8728,6 @@ ALTER TABLE ONLY public.user_roles
 
 
 --
--- Name: user_service_access user_service_access_contact_id_service_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_service_access
-    ADD CONSTRAINT user_service_access_contact_id_service_id_key UNIQUE (contact_id, service_id);
-
-
---
--- Name: user_service_access user_service_access_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_service_access
-    ADD CONSTRAINT user_service_access_pkey PRIMARY KEY (id);
-
-
---
--- Name: user_sessions user_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_sessions
-    ADD CONSTRAINT user_sessions_pkey PRIMARY KEY (id);
-
-
---
 -- Name: user_tasks user_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14908,43 +8760,10 @@ ALTER TABLE ONLY public.verification
 
 
 --
--- Name: workspace_members workspace_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_prompt_versions_key_created_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.workspace_members
-    ADD CONSTRAINT workspace_members_pkey PRIMARY KEY (id);
-
-
---
--- Name: workspace_members workspace_members_workspace_id_contact_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspace_members
-    ADD CONSTRAINT workspace_members_workspace_id_contact_id_key UNIQUE (workspace_id, contact_id);
-
-
---
--- Name: workspace_members workspace_members_workspace_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspace_members
-    ADD CONSTRAINT workspace_members_workspace_id_user_id_key UNIQUE (workspace_id, user_id);
-
-
---
--- Name: workspaces workspaces_organization_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspaces
-    ADD CONSTRAINT workspaces_organization_id_code_key UNIQUE (organization_id, code);
-
-
---
--- Name: workspaces workspaces_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspaces
-    ADD CONSTRAINT workspaces_pkey PRIMARY KEY (id);
+CREATE INDEX ai_prompt_versions_key_created_idx ON public.ai_prompt_versions USING btree (prompt_key, created_at DESC, id DESC);
 
 
 --
@@ -15088,150 +8907,10 @@ CREATE INDEX api_key_usage_logs_2026_11_organization_id_created_at_idx ON public
 
 
 --
--- Name: idx_access_profile_items_profile; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_profile_items_profile ON public.access_profile_items USING btree (profile_id);
-
-
---
--- Name: idx_access_profiles_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_profiles_org ON public.access_profiles USING btree (organization_id);
-
-
---
--- Name: idx_access_requests_approver; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_requests_approver ON public.access_requests USING btree (approver_id);
-
-
---
--- Name: idx_access_requests_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_requests_org ON public.access_requests USING btree (organization_id);
-
-
---
--- Name: idx_access_requests_requester; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_requests_requester ON public.access_requests USING btree (requester_id);
-
-
---
--- Name: idx_access_requests_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_access_requests_status ON public.access_requests USING btree (status);
-
-
---
--- Name: idx_accessories_category; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessories_category ON public.accessories USING btree (category);
-
-
---
--- Name: idx_accessories_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessories_organization ON public.accessories USING btree (organization_id);
-
-
---
--- Name: idx_accessory_disposals_accessory; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_disposals_accessory ON public.accessory_disposals USING btree (accessory_id);
-
-
---
--- Name: idx_accessory_disposals_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_disposals_org ON public.accessory_disposals USING btree (organization_id);
-
-
---
--- Name: idx_accessory_disposals_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_disposals_type ON public.accessory_disposals USING btree (disposal_type);
-
-
---
--- Name: idx_accessory_inventory_transactions_accessory; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_inventory_transactions_accessory ON public.accessory_inventory_transactions USING btree (accessory_id);
-
-
---
--- Name: idx_accessory_models_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_models_org ON public.accessory_models USING btree (organization_id);
-
-
---
--- Name: idx_accessory_purchase_order_items_po; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_purchase_order_items_po ON public.accessory_purchase_order_items USING btree (purchase_order_id);
-
-
---
--- Name: idx_accessory_purchase_orders_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_purchase_orders_org ON public.accessory_purchase_orders USING btree (organization_id);
-
-
---
--- Name: idx_accessory_purchase_orders_vendor; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_accessory_purchase_orders_vendor ON public.accessory_purchase_orders USING btree (vendor_id);
-
-
---
 -- Name: idx_account_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_account_user_id ON public.account USING btree ("userId");
-
-
---
--- Name: idx_ai_action_executions_session; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ai_action_executions_session ON public.ai_action_executions USING btree (session_id);
-
-
---
--- Name: idx_ai_actions_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ai_actions_org ON public.ai_actions USING btree (organization_id);
-
-
---
--- Name: idx_ai_category_matches_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ai_category_matches_ticket ON public.ai_category_matches USING btree (ticket_id);
-
-
---
--- Name: idx_ai_category_matches_workspace; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ai_category_matches_workspace ON public.ai_category_matches USING btree (workspace_id);
 
 
 --
@@ -15361,83 +9040,6 @@ CREATE INDEX idx_ai_triage_results_ticket ON public.ai_triage_results USING btre
 
 
 --
--- Name: idx_ai_triage_results_workspace; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ai_triage_results_workspace ON public.ai_triage_results USING btree (workspace_id);
-
-
---
--- Name: idx_alert_correlation_rules_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alert_correlation_rules_org ON public.alert_correlation_rules USING btree (organization_id, is_active);
-
-
---
--- Name: idx_alert_suppression_rules_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alert_suppression_rules_org ON public.alert_suppression_rules USING btree (organization_id, is_active);
-
-
---
--- Name: idx_alerts_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_asset ON public.alerts USING btree (asset_id);
-
-
---
--- Name: idx_alerts_correlation; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_correlation ON public.alerts USING btree (correlation_key);
-
-
---
--- Name: idx_alerts_fingerprint; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_fingerprint ON public.alerts USING btree (fingerprint);
-
-
---
--- Name: idx_alerts_fired_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_fired_at ON public.alerts USING btree (fired_at);
-
-
---
--- Name: idx_alerts_incident; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_incident ON public.alerts USING btree (incident_id);
-
-
---
--- Name: idx_alerts_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_organization ON public.alerts USING btree (organization_id);
-
-
---
--- Name: idx_alerts_source; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_source ON public.alerts USING btree (source, source_alert_id);
-
-
---
--- Name: idx_alerts_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_alerts_status ON public.alerts USING btree (status);
-
-
---
 -- Name: idx_api_keys_hash; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15456,13 +9058,6 @@ CREATE INDEX idx_api_keys_is_revoked ON public.api_keys USING btree (is_revoked)
 --
 
 CREATE INDEX idx_api_keys_key_type ON public.api_keys USING btree (key_type);
-
-
---
--- Name: idx_api_keys_legacy_backup_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_api_keys_legacy_backup_key ON public.api_keys_legacy_permissions_backup USING btree (api_key_id);
 
 
 --
@@ -15515,10 +9110,10 @@ CREATE INDEX idx_applications_org ON public.applications USING btree (organizati
 
 
 --
--- Name: idx_approval_steps_workflow; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_applications_service; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_approval_steps_workflow ON public.approval_steps USING btree (workflow_id);
+CREATE INDEX idx_applications_service ON public.applications USING btree (service_id);
 
 
 --
@@ -15533,83 +9128,6 @@ CREATE INDEX idx_approval_workflow_steps_workflow ON public.approval_workflow_st
 --
 
 CREATE INDEX idx_approval_workflows_org ON public.approval_workflows USING btree (organization_id);
-
-
---
--- Name: idx_asset_contacts_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_contacts_asset ON public.asset_contacts USING btree (asset_id);
-
-
---
--- Name: idx_asset_contacts_contact; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_contacts_contact ON public.asset_contacts USING btree (contact_id);
-
-
---
--- Name: idx_asset_credentials_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_credentials_asset ON public.asset_credentials USING btree (asset_id);
-
-
---
--- Name: idx_asset_credentials_credential; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_credentials_credential ON public.asset_credentials USING btree (credential_id);
-
-
---
--- Name: idx_asset_documents_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_documents_asset ON public.asset_documents USING btree (asset_id);
-
-
---
--- Name: idx_asset_documents_document; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_documents_document ON public.asset_documents USING btree (document_id);
-
-
---
--- Name: idx_asset_history_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_history_asset ON public.asset_history USING btree (asset_id);
-
-
---
--- Name: idx_asset_import_items_job; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_import_items_job ON public.asset_import_items USING btree (import_job_id);
-
-
---
--- Name: idx_asset_import_jobs_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_import_jobs_org ON public.asset_import_jobs USING btree (organization_id);
-
-
---
--- Name: idx_asset_import_jobs_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_import_jobs_status ON public.asset_import_jobs USING btree (status);
-
-
---
--- Name: idx_asset_interfaces_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_interfaces_asset ON public.asset_interfaces USING btree (asset_id);
 
 
 --
@@ -15634,83 +9152,6 @@ CREATE INDEX idx_asset_models_vendor ON public.asset_models USING btree (vendor_
 
 
 --
--- Name: idx_asset_naming_templates_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_naming_templates_org ON public.asset_naming_templates USING btree (organization_id);
-
-
---
--- Name: idx_asset_request_tiers_category; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_request_tiers_category ON public.asset_request_tiers USING btree (category);
-
-
---
--- Name: idx_asset_request_tiers_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_request_tiers_org ON public.asset_request_tiers USING btree (organization_id);
-
-
---
--- Name: idx_asset_requests_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_requests_org ON public.asset_requests USING btree (organization_id);
-
-
---
--- Name: idx_asset_requests_requester; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_requests_requester ON public.asset_requests USING btree (requester_id);
-
-
---
--- Name: idx_asset_requests_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_requests_status ON public.asset_requests USING btree (status);
-
-
---
--- Name: idx_asset_requests_tier; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_requests_tier ON public.asset_requests USING btree (tier_id);
-
-
---
--- Name: idx_asset_retrieval_request; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_retrieval_request ON public.asset_retrieval_assignments USING btree (offboarding_request_id);
-
-
---
--- Name: idx_asset_retrieval_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_retrieval_status ON public.asset_retrieval_assignments USING btree (status);
-
-
---
--- Name: idx_asset_software_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_software_asset ON public.asset_software USING btree (asset_id);
-
-
---
--- Name: idx_asset_software_software; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_software_software ON public.asset_software USING btree (software_id);
-
-
---
 -- Name: idx_asset_subtypes_active; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15729,20 +9170,6 @@ CREATE INDEX idx_asset_subtypes_org ON public.asset_subtypes USING btree (organi
 --
 
 CREATE INDEX idx_asset_subtypes_type ON public.asset_subtypes USING btree (asset_type_id);
-
-
---
--- Name: idx_asset_tickets_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_tickets_asset ON public.asset_tickets USING btree (asset_id);
-
-
---
--- Name: idx_asset_tickets_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_asset_tickets_ticket ON public.asset_tickets USING btree (ticket_id);
 
 
 --
@@ -15788,6 +9215,13 @@ CREATE INDEX idx_assets_os ON public.assets USING btree (os_id);
 
 
 --
+-- Name: idx_assets_owned_by_company; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_assets_owned_by_company ON public.assets USING btree (owned_by_company_id) WHERE (owned_by_company_id IS NOT NULL);
+
+
+--
 -- Name: idx_assets_requestable; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15816,13 +9250,6 @@ CREATE INDEX idx_assets_subtype ON public.assets USING btree (subtype_id);
 
 
 --
--- Name: idx_assets_tier; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_assets_tier ON public.assets USING btree (request_tier_id);
-
-
---
 -- Name: idx_assets_type; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15841,6 +9268,13 @@ CREATE INDEX idx_audit_log_actor_type ON public.audit_log USING btree (actor_typ
 --
 
 CREATE INDEX idx_audit_log_cascade ON public.audit_log USING btree (revoked_by_cascade_id) WHERE (revoked_by_cascade_id IS NOT NULL);
+
+
+--
+-- Name: idx_audit_log_chain_seq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_audit_log_chain_seq ON public.audit_log USING btree (chain_seq);
 
 
 --
@@ -15907,20 +9341,6 @@ CREATE INDEX idx_backlog_team ON public.team_backlog_items USING btree (team_id,
 
 
 --
--- Name: idx_break_glass_incidents_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_break_glass_incidents_org ON public.break_glass_incidents USING btree (organization_id);
-
-
---
--- Name: idx_break_glass_incidents_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_break_glass_incidents_status ON public.break_glass_incidents USING btree (status);
-
-
---
 -- Name: idx_cascade_queue_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15984,62 +9404,6 @@ CREATE INDEX idx_catalog_items_type ON public.catalog_items USING btree (item_ty
 
 
 --
--- Name: idx_category_requests_pending; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_category_requests_pending ON public.category_requests USING btree (workspace_id) WHERE ((status)::text = 'pending'::text);
-
-
---
--- Name: idx_category_requests_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_category_requests_status ON public.category_requests USING btree (status);
-
-
---
--- Name: idx_category_requests_workspace; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_category_requests_workspace ON public.category_requests USING btree (workspace_id);
-
-
---
--- Name: idx_certificate_alerts_cert; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_certificate_alerts_cert ON public.certificate_alerts USING btree (certificate_id);
-
-
---
--- Name: idx_certificate_alerts_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_certificate_alerts_status ON public.certificate_alerts USING btree (status);
-
-
---
--- Name: idx_certificate_assets_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_certificate_assets_asset ON public.certificate_assets USING btree (asset_id);
-
-
---
--- Name: idx_certificate_assets_cert; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_certificate_assets_cert ON public.certificate_assets USING btree (certificate_id);
-
-
---
--- Name: idx_certificate_history_cert; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_certificate_history_cert ON public.certificate_history USING btree (certificate_id);
-
-
---
 -- Name: idx_certificates_domain; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -16065,41 +9429,6 @@ CREATE INDEX idx_certificates_org ON public.certificates USING btree (organizati
 --
 
 CREATE INDEX idx_certificates_organization ON public.certificates USING btree (organization_id);
-
-
---
--- Name: idx_chat_handoffs_assigned; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_chat_handoffs_assigned ON public.chat_handoffs USING btree (assigned_to);
-
-
---
--- Name: idx_chat_handoffs_session; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_chat_handoffs_session ON public.chat_handoffs USING btree (session_id);
-
-
---
--- Name: idx_chat_handoffs_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_chat_handoffs_status ON public.chat_handoffs USING btree (status);
-
-
---
--- Name: idx_chat_quick_replies_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_chat_quick_replies_org ON public.chat_quick_replies USING btree (organization_id);
-
-
---
--- Name: idx_chat_quick_replies_shortcut; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_chat_quick_replies_shortcut ON public.chat_quick_replies USING btree (shortcut);
 
 
 --
@@ -16149,20 +9478,6 @@ CREATE INDEX idx_clients_name ON public.companies USING btree (name);
 --
 
 CREATE INDEX idx_clients_organization ON public.companies USING btree (organization_id);
-
-
---
--- Name: idx_contact_credentials_contact; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_contact_credentials_contact ON public.contact_credentials USING btree (contact_id);
-
-
---
--- Name: idx_contact_credentials_credential; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_contact_credentials_credential ON public.contact_credentials USING btree (credential_id);
 
 
 --
@@ -16243,48 +9558,6 @@ CREATE INDEX idx_contacts_type ON public.contacts USING btree (contact_type);
 
 
 --
--- Name: idx_contextual_help_feature; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_contextual_help_feature ON public.contextual_help USING btree (feature_key, context);
-
-
---
--- Name: idx_contracts_company; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_contracts_company ON public.contracts USING btree (company_id);
-
-
---
--- Name: idx_contracts_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_contracts_organization ON public.contracts USING btree (organization_id);
-
-
---
--- Name: idx_cred_access_requests_cred; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_cred_access_requests_cred ON public.credential_access_requests USING btree (credential_id);
-
-
---
--- Name: idx_cred_access_requests_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_cred_access_requests_key ON public.credential_access_requests USING btree (provider_api_key_id);
-
-
---
--- Name: idx_cred_access_requests_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_cred_access_requests_status ON public.credential_access_requests USING btree (status, access_expires_at);
-
-
---
 -- Name: idx_cred_reveal_log_break_glass; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -16306,73 +9579,10 @@ CREATE INDEX idx_cred_reveal_log_time ON public.credential_reveal_log USING btre
 
 
 --
--- Name: idx_cred_sharing_policies_cred; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_cred_sharing_policies_cred ON public.credential_sharing_policies USING btree (credential_id);
-
-
---
--- Name: idx_cred_sharing_policies_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_cred_sharing_policies_key ON public.credential_sharing_policies USING btree (provider_api_key_id);
-
-
---
--- Name: idx_credential_access_credential; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_credential_access_credential ON public.credential_access USING btree (credential_id);
-
-
---
 -- Name: idx_credential_access_log_credential; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_credential_access_log_credential ON public.credential_access_log USING btree (credential_id);
-
-
---
--- Name: idx_credential_access_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_credential_access_user ON public.credential_access USING btree (user_id);
-
-
---
--- Name: idx_credential_contributions_ack; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_credential_contributions_ack ON public.credential_contributions USING btree (client_acknowledged) WHERE (client_acknowledged = false);
-
-
---
--- Name: idx_credential_contributions_cred; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_credential_contributions_cred ON public.credential_contributions USING btree (credential_id);
-
-
---
--- Name: idx_credential_contributions_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_credential_contributions_org ON public.credential_contributions USING btree (organization_id);
-
-
---
--- Name: idx_credential_links_credential; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_credential_links_credential ON public.credential_links USING btree (credential_id);
-
-
---
--- Name: idx_credential_links_target; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_credential_links_target ON public.credential_links USING btree (link_type, link_id);
 
 
 --
@@ -16401,20 +9611,6 @@ CREATE INDEX idx_credentials_name ON public.credentials USING btree (name);
 --
 
 CREATE INDEX idx_credentials_organization ON public.credentials USING btree (organization_id);
-
-
---
--- Name: idx_dashboard_configs_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dashboard_configs_org ON public.dashboard_configs USING btree (organization_id);
-
-
---
--- Name: idx_dashboard_configs_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dashboard_configs_type ON public.dashboard_configs USING btree (view_type);
 
 
 --
@@ -16495,69 +9691,6 @@ CREATE INDEX idx_departments_path ON public.departments USING btree (path);
 
 
 --
--- Name: idx_dns_change_alerts_domain; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_change_alerts_domain ON public.dns_change_alerts USING btree (domain_id);
-
-
---
--- Name: idx_dns_change_alerts_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_change_alerts_org ON public.dns_change_alerts USING btree (organization_id, status);
-
-
---
--- Name: idx_dns_change_alerts_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_change_alerts_status ON public.dns_change_alerts USING btree (status);
-
-
---
--- Name: idx_dns_change_windows_dates; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_change_windows_dates ON public.dns_change_windows USING btree (starts_at, ends_at);
-
-
---
--- Name: idx_dns_change_windows_domain; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_change_windows_domain ON public.dns_change_windows USING btree (domain_id);
-
-
---
--- Name: idx_dns_monitoring_schedules_domain; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_monitoring_schedules_domain ON public.dns_monitoring_schedules USING btree (domain_id);
-
-
---
--- Name: idx_dns_monitoring_schedules_next; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_monitoring_schedules_next ON public.dns_monitoring_schedules USING btree (next_check_at, is_active);
-
-
---
--- Name: idx_dns_monitoring_snapshots_checked; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_monitoring_snapshots_checked ON public.dns_monitoring_snapshots USING btree (checked_at);
-
-
---
--- Name: idx_dns_monitoring_snapshots_domain; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dns_monitoring_snapshots_domain ON public.dns_monitoring_snapshots USING btree (domain_id);
-
-
---
 -- Name: idx_dns_records_domain; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -16576,20 +9709,6 @@ CREATE INDEX idx_document_attachments_document ON public.document_attachments US
 --
 
 CREATE INDEX idx_document_attachments_org ON public.document_attachments USING btree (organization_id);
-
-
---
--- Name: idx_document_shares_document; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_document_shares_document ON public.document_shares USING btree (document_id);
-
-
---
--- Name: idx_document_shares_token; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_document_shares_token ON public.document_shares USING btree (share_token);
 
 
 --
@@ -16726,48 +9845,6 @@ CREATE INDEX idx_email_attempts_org_attempted_at ON public.email_attempts USING 
 
 
 --
--- Name: idx_email_delivery_logs_queue; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_email_delivery_logs_queue ON public.email_delivery_logs USING btree (email_queue_id);
-
-
---
--- Name: idx_email_events_email; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_email_events_email ON public.email_events USING btree (email_id);
-
-
---
--- Name: idx_email_events_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_email_events_type ON public.email_events USING btree (event_type);
-
-
---
--- Name: idx_email_preferences_contact; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_email_preferences_contact ON public.email_preferences USING btree (contact_id);
-
-
---
--- Name: idx_email_preferences_email; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_email_preferences_email ON public.email_preferences USING btree (email);
-
-
---
--- Name: idx_email_preferences_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_email_preferences_user ON public.email_preferences USING btree (user_id);
-
-
---
 -- Name: idx_email_queue_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -16796,13 +9873,6 @@ CREATE INDEX idx_email_queue_status ON public.email_queue USING btree (status);
 
 
 --
--- Name: idx_email_templates_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_email_templates_org ON public.email_templates USING btree (organization_id);
-
-
---
 -- Name: idx_employment_types_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -16821,34 +9891,6 @@ CREATE INDEX idx_feature_registry_category ON public.feature_registry USING btre
 --
 
 CREATE INDEX idx_feature_registry_status ON public.feature_registry USING btree (status);
-
-
---
--- Name: idx_feature_usage_log_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_feature_usage_log_created ON public.feature_usage_log USING btree (created_at);
-
-
---
--- Name: idx_feature_usage_log_feature; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_feature_usage_log_feature ON public.feature_usage_log USING btree (feature_key);
-
-
---
--- Name: idx_feature_usage_log_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_feature_usage_log_org ON public.feature_usage_log USING btree (organization_id);
-
-
---
--- Name: idx_files_reference; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_files_reference ON public.files USING btree (reference_type, reference_id);
 
 
 --
@@ -16905,48 +9947,6 @@ CREATE INDEX idx_inbound_email_log_ticket ON public.inbound_email_log USING btre
 --
 
 CREATE INDEX idx_inbound_mailboxes_active ON public.inbound_mailboxes USING btree (is_active, last_poll_at);
-
-
---
--- Name: idx_incident_timeline_incident; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_incident_timeline_incident ON public.incident_timeline USING btree (incident_id);
-
-
---
--- Name: idx_incidents_correlation; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_incidents_correlation ON public.incidents USING btree (correlation_key);
-
-
---
--- Name: idx_incidents_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_incidents_organization ON public.incidents USING btree (organization_id);
-
-
---
--- Name: idx_incidents_severity; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_incidents_severity ON public.incidents USING btree (severity);
-
-
---
--- Name: idx_incidents_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_incidents_status ON public.incidents USING btree (status);
-
-
---
--- Name: idx_incidents_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_incidents_ticket ON public.incidents USING btree (ticket_id);
 
 
 --
@@ -17020,6 +10020,20 @@ CREATE INDEX idx_kb_article_chunks_org ON public.kb_article_chunks USING btree (
 
 
 --
+-- Name: idx_kb_article_feedback_article_session; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_kb_article_feedback_article_session ON public.kb_article_feedback USING btree (article_id, session_id);
+
+
+--
+-- Name: idx_kb_article_feedback_article_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_kb_article_feedback_article_user ON public.kb_article_feedback USING btree (article_id, user_id) WHERE (user_id IS NOT NULL);
+
+
+--
 -- Name: idx_kb_article_sources_article; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17066,13 +10080,6 @@ CREATE INDEX idx_kb_articles_org ON public.kb_articles USING btree (organization
 --
 
 CREATE INDEX idx_kb_articles_required_for_companies ON public.kb_articles USING gin (required_for_companies);
-
-
---
--- Name: idx_kb_articles_required_for_contact_groups; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_kb_articles_required_for_contact_groups ON public.kb_articles USING gin (required_for_contact_groups);
 
 
 --
@@ -17160,6 +10167,13 @@ CREATE INDEX idx_kb_categories_parent ON public.kb_categories USING btree (paren
 
 
 --
+-- Name: idx_kb_categories_parent_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_kb_categories_parent_order ON public.kb_categories USING btree (organization_id, parent_id, sort_order);
+
+
+--
 -- Name: idx_kb_categories_slug; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17195,6 +10209,20 @@ CREATE INDEX idx_kb_gaps_topic ON public.kb_gaps USING btree (organization_id, t
 
 
 --
+-- Name: idx_kb_images_org; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_kb_images_org ON public.kb_images USING btree (organization_id);
+
+
+--
+-- Name: idx_kb_import_runs_org; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_kb_import_runs_org ON public.kb_import_runs USING btree (organization_id, started_at DESC);
+
+
+--
 -- Name: idx_kb_permissions_perm; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17223,62 +10251,6 @@ CREATE INDEX idx_locations_company ON public.locations USING btree (company_id);
 
 
 --
--- Name: idx_maintenance_history_schedule; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_maintenance_history_schedule ON public.maintenance_history USING btree (schedule_id);
-
-
---
--- Name: idx_maintenance_schedules_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_maintenance_schedules_asset ON public.maintenance_schedules USING btree (asset_id);
-
-
---
--- Name: idx_maintenance_schedules_next; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_maintenance_schedules_next ON public.maintenance_schedules USING btree (next_maintenance_at);
-
-
---
--- Name: idx_maintenance_schedules_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_maintenance_schedules_org ON public.maintenance_schedules USING btree (organization_id);
-
-
---
--- Name: idx_manager_relationships_manager; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_manager_relationships_manager ON public.manager_relationships USING btree (manager_id);
-
-
---
--- Name: idx_manager_relationships_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_manager_relationships_user ON public.manager_relationships USING btree (user_id);
-
-
---
--- Name: idx_master_data_requests_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_master_data_requests_org ON public.master_data_requests USING btree (organization_id);
-
-
---
--- Name: idx_master_data_requests_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_master_data_requests_status ON public.master_data_requests USING btree (status);
-
-
---
 -- Name: idx_networks_company; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17290,27 +10262,6 @@ CREATE INDEX idx_networks_company ON public.networks USING btree (company_id);
 --
 
 CREATE INDEX idx_networks_organization ON public.networks USING btree (organization_id);
-
-
---
--- Name: idx_notification_prefs_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_notification_prefs_user ON public.notification_preferences USING btree (user_id);
-
-
---
--- Name: idx_notification_templates_event; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_notification_templates_event ON public.notification_templates USING btree (event_type);
-
-
---
--- Name: idx_notification_templates_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_notification_templates_org ON public.notification_templates USING btree (organization_id);
 
 
 --
@@ -17335,90 +10286,6 @@ CREATE INDEX idx_notifications_user ON public.notifications USING btree (user_id
 
 
 --
--- Name: idx_offboarding_requests_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offboarding_requests_org ON public.offboarding_requests USING btree (organization_id);
-
-
---
--- Name: idx_offboarding_requests_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offboarding_requests_status ON public.offboarding_requests USING btree (status);
-
-
---
--- Name: idx_offboarding_task_items_offboarding; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offboarding_task_items_offboarding ON public.offboarding_task_items USING btree (offboarding_id);
-
-
---
--- Name: idx_offboarding_task_items_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offboarding_task_items_status ON public.offboarding_task_items USING btree (status);
-
-
---
--- Name: idx_offboarding_tasks_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offboarding_tasks_organization ON public.offboarding_tasks USING btree (organization_id);
-
-
---
--- Name: idx_offboarding_tasks_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offboarding_tasks_status ON public.offboarding_tasks USING btree (status);
-
-
---
--- Name: idx_offboarding_tasks_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_offboarding_tasks_user ON public.offboarding_tasks USING btree (user_id);
-
-
---
--- Name: idx_office_locations_coords; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_office_locations_coords ON public.office_locations USING btree (latitude, longitude) WHERE (latitude IS NOT NULL);
-
-
---
--- Name: idx_office_locations_level; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_office_locations_level ON public.office_locations USING btree (location_level);
-
-
---
--- Name: idx_office_locations_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_office_locations_org ON public.office_locations USING btree (organization_id);
-
-
---
--- Name: idx_office_locations_parent; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_office_locations_parent ON public.office_locations USING btree (parent_id);
-
-
---
--- Name: idx_office_locations_path; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_office_locations_path ON public.office_locations USING btree (path);
-
-
---
 -- Name: idx_onboarding_requests_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17437,20 +10304,6 @@ CREATE INDEX idx_onboarding_requests_status ON public.onboarding_requests USING 
 --
 
 CREATE INDEX idx_onboarding_requests_ticket ON public.onboarding_requests USING btree (ticket_id);
-
-
---
--- Name: idx_onboarding_tasks_request; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_onboarding_tasks_request ON public.onboarding_tasks USING btree (onboarding_request_id);
-
-
---
--- Name: idx_onboarding_tasks_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_onboarding_tasks_status ON public.onboarding_tasks USING btree (status);
 
 
 --
@@ -17500,62 +10353,6 @@ CREATE INDEX idx_org_feature_flags_feature ON public.organization_feature_flags 
 --
 
 CREATE INDEX idx_org_feature_flags_org ON public.organization_feature_flags USING btree (organization_id);
-
-
---
--- Name: idx_permission_sets_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_permission_sets_org ON public.permission_sets USING btree (organization_id);
-
-
---
--- Name: idx_project_activity_project; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_project_activity_project ON public.project_activity USING btree (project_id);
-
-
---
--- Name: idx_project_milestones_due; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_project_milestones_due ON public.project_milestones USING btree (due_date);
-
-
---
--- Name: idx_project_milestones_project; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_project_milestones_project ON public.project_milestones USING btree (project_id);
-
-
---
--- Name: idx_project_tasks_assigned; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_project_tasks_assigned ON public.project_tasks USING btree (assigned_to);
-
-
---
--- Name: idx_project_tasks_milestone; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_project_tasks_milestone ON public.project_tasks USING btree (milestone_id);
-
-
---
--- Name: idx_project_tasks_project; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_project_tasks_project ON public.project_tasks USING btree (project_id);
-
-
---
--- Name: idx_project_tasks_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_project_tasks_status ON public.project_tasks USING btree (status);
 
 
 --
@@ -17636,83 +10433,6 @@ CREATE INDEX idx_provider_action_log_time ON public.provider_action_log USING bt
 
 
 --
--- Name: idx_provider_api_keys_active; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_api_keys_active ON public.provider_api_keys USING btree (is_active, is_revoked);
-
-
---
--- Name: idx_provider_api_keys_hash; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_api_keys_hash ON public.provider_api_keys USING btree (key_hash);
-
-
---
--- Name: idx_provider_api_keys_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_api_keys_org ON public.provider_api_keys USING btree (organization_id);
-
-
---
--- Name: idx_provider_contract_acks_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_contract_acks_key ON public.provider_contract_acknowledgments USING btree (api_key_id);
-
-
---
--- Name: idx_provider_contracts_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_contracts_org ON public.provider_contracts USING btree (organization_id);
-
-
---
--- Name: idx_provider_contributions_entity; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_contributions_entity ON public.provider_contributions USING btree (entity_type, entity_id);
-
-
---
--- Name: idx_provider_contributions_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_contributions_org ON public.provider_contributions USING btree (organization_id);
-
-
---
--- Name: idx_provider_contributions_provider; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_contributions_provider ON public.provider_contributions USING btree (provider_api_key_id);
-
-
---
--- Name: idx_provider_contributions_time; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_contributions_time ON public.provider_contributions USING btree (created_at DESC);
-
-
---
--- Name: idx_provider_sessions_active; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_sessions_active ON public.provider_sessions USING btree (is_active, expires_at);
-
-
---
--- Name: idx_provider_sessions_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_sessions_key ON public.provider_sessions USING btree (api_key_id);
-
-
---
 -- Name: idx_provider_users_email; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17748,20 +10468,6 @@ CREATE INDEX idx_queue_scores_org_score ON public.ticket_queue_scores USING btre
 
 
 --
--- Name: idx_recurring_instances_recurring; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_recurring_instances_recurring ON public.recurring_ticket_instances USING btree (recurring_ticket_id);
-
-
---
--- Name: idx_recurring_instances_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_recurring_instances_ticket ON public.recurring_ticket_instances USING btree (ticket_id);
-
-
---
 -- Name: idx_recurring_tickets_active; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17776,13 +10482,6 @@ CREATE INDEX idx_recurring_tickets_org ON public.recurring_tickets USING btree (
 
 
 --
--- Name: idx_request_activity_request; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_request_activity_request ON public.request_activity USING btree (request_id);
-
-
---
 -- Name: idx_request_approvals_approver; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17794,90 +10493,6 @@ CREATE INDEX idx_request_approvals_approver ON public.request_approvals USING bt
 --
 
 CREATE INDEX idx_request_approvals_request ON public.request_approvals USING btree (request_id);
-
-
---
--- Name: idx_request_subcategories_category; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_request_subcategories_category ON public.request_subcategories USING btree (category);
-
-
---
--- Name: idx_request_subcategories_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_request_subcategories_org ON public.request_subcategories USING btree (organization_id);
-
-
---
--- Name: idx_role_permissions_role; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_role_permissions_role ON public.role_permissions USING btree (role_id);
-
-
---
--- Name: idx_roles_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_roles_org ON public.roles USING btree (organization_id);
-
-
---
--- Name: idx_routing_rules_priority; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_routing_rules_priority ON public.routing_rules USING btree (workspace_id, priority) WHERE (is_active = true);
-
-
---
--- Name: idx_routing_rules_workspace; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_routing_rules_workspace ON public.routing_rules USING btree (workspace_id);
-
-
---
--- Name: idx_saas_services_category; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_saas_services_category ON public.saas_services USING btree (category);
-
-
---
--- Name: idx_saas_services_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_saas_services_organization ON public.saas_services USING btree (organization_id);
-
-
---
--- Name: idx_service_owners_available; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_service_owners_available ON public.service_owners USING btree (is_available) WHERE (is_available = true);
-
-
---
--- Name: idx_service_owners_contact; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_service_owners_contact ON public.service_owners USING btree (contact_id);
-
-
---
--- Name: idx_service_owners_service; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_service_owners_service ON public.service_owners USING btree (service_id);
-
-
---
--- Name: idx_service_owners_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_service_owners_user ON public.service_owners USING btree (user_id);
 
 
 --
@@ -17902,6 +10517,13 @@ CREATE INDEX idx_service_requests_item ON public.service_requests USING btree (c
 
 
 --
+-- Name: idx_service_requests_license_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_service_requests_license_id ON public.service_requests USING btree (license_id) WHERE (license_id IS NOT NULL);
+
+
+--
 -- Name: idx_service_requests_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17916,6 +10538,13 @@ CREATE INDEX idx_service_requests_requester ON public.service_requests USING btr
 
 
 --
+-- Name: idx_service_requests_requester_erased; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_service_requests_requester_erased ON public.service_requests USING btree (requester_erased_at) WHERE (requester_erased_at IS NOT NULL);
+
+
+--
 -- Name: idx_service_requests_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -17923,31 +10552,10 @@ CREATE INDEX idx_service_requests_status ON public.service_requests USING btree 
 
 
 --
--- Name: idx_services_company; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_services_vendor; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_services_company ON public.services USING btree (company_id);
-
-
---
--- Name: idx_services_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_services_org ON public.services USING btree (organization_id);
-
-
---
--- Name: idx_services_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_services_organization ON public.services USING btree (organization_id);
-
-
---
--- Name: idx_services_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_services_status ON public.services USING btree (status);
+CREATE INDEX idx_services_vendor ON public.services USING btree (vendor_id) WHERE (vendor_id IS NOT NULL);
 
 
 --
@@ -17969,27 +10577,6 @@ CREATE INDEX idx_session_user_id ON public.session USING btree ("userId");
 --
 
 CREATE INDEX idx_setup_templates_industry ON public.setup_templates USING btree (industry);
-
-
---
--- Name: idx_software_contacts_contact; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_software_contacts_contact ON public.software_contacts USING btree (contact_id);
-
-
---
--- Name: idx_software_contacts_software; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_software_contacts_software ON public.software_contacts USING btree (software_id);
-
-
---
--- Name: idx_software_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_software_org ON public.software USING btree (organization_id);
 
 
 --
@@ -18021,34 +10608,6 @@ CREATE INDEX idx_support_messages_created_at ON public.support_messages USING bt
 
 
 --
--- Name: idx_tags_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_tags_org ON public.tags USING btree (organization_id);
-
-
---
--- Name: idx_task_time_entries_date; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_task_time_entries_date ON public.task_time_entries USING btree (work_date);
-
-
---
--- Name: idx_task_time_entries_task; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_task_time_entries_task ON public.task_time_entries USING btree (task_id);
-
-
---
--- Name: idx_task_time_entries_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_task_time_entries_user ON public.task_time_entries USING btree (user_id);
-
-
---
 -- Name: idx_team_members_available; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -18074,13 +10633,6 @@ CREATE INDEX idx_team_members_user ON public.team_members USING btree (user_id) 
 --
 
 CREATE INDEX idx_teams_active ON public.teams USING btree (is_active) WHERE (is_active = true);
-
-
---
--- Name: idx_teams_workspace; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_teams_workspace ON public.teams USING btree (workspace_id);
 
 
 --
@@ -18112,27 +10664,6 @@ CREATE INDEX idx_telemetry_settings_org ON public.telemetry_settings USING btree
 
 
 --
--- Name: idx_ticket_approvals_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_approvals_ticket ON public.ticket_approvals USING btree (ticket_id);
-
-
---
--- Name: idx_ticket_assets_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_assets_asset ON public.ticket_assets USING btree (asset_id);
-
-
---
--- Name: idx_ticket_assets_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_assets_ticket ON public.ticket_assets USING btree (ticket_id);
-
-
---
 -- Name: idx_ticket_categories_active; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -18151,20 +10682,6 @@ CREATE UNIQUE INDEX idx_ticket_categories_org_name_root ON public.ticket_categor
 --
 
 CREATE INDEX idx_ticket_categories_parent ON public.ticket_categories USING btree (parent_id);
-
-
---
--- Name: idx_ticket_document_links_document; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_document_links_document ON public.ticket_document_links USING btree (document_id);
-
-
---
--- Name: idx_ticket_document_links_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_document_links_ticket ON public.ticket_document_links USING btree (ticket_id);
 
 
 --
@@ -18193,20 +10710,6 @@ CREATE INDEX idx_ticket_field_changes_ticket ON public.ticket_field_changes USIN
 --
 
 CREATE INDEX idx_ticket_history_ticket ON public.ticket_history USING btree (ticket_id);
-
-
---
--- Name: idx_ticket_kb_links_article; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_kb_links_article ON public.ticket_kb_links USING btree (kb_article_id);
-
-
---
--- Name: idx_ticket_kb_links_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_kb_links_ticket ON public.ticket_kb_links USING btree (ticket_id);
 
 
 --
@@ -18326,20 +10829,6 @@ CREATE INDEX idx_ticket_tasks_service_cat ON public.ticket_tasks USING btree (se
 --
 
 CREATE INDEX idx_ticket_tasks_ticket ON public.ticket_tasks USING btree (ticket_id);
-
-
---
--- Name: idx_ticket_time_entries_ticket; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_time_entries_ticket ON public.ticket_time_entries USING btree (ticket_id);
-
-
---
--- Name: idx_ticket_time_entries_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ticket_time_entries_user ON public.ticket_time_entries USING btree (user_id);
 
 
 --
@@ -18469,13 +10958,6 @@ CREATE INDEX idx_tickets_status ON public.tickets USING btree (status_id);
 
 
 --
--- Name: idx_tickets_subcategory; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_tickets_subcategory ON public.tickets USING btree (subcategory_id);
-
-
---
 -- Name: idx_tickets_team; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -18487,13 +10969,6 @@ CREATE INDEX idx_tickets_team ON public.tickets USING btree (team_id);
 --
 
 CREATE INDEX idx_tickets_unassigned_open ON public.tickets USING btree (organization_id, created_at DESC) WHERE (assigned_to IS NULL);
-
-
---
--- Name: idx_tickets_workspace; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_tickets_workspace ON public.tickets USING btree (workspace_id);
 
 
 --
@@ -18522,13 +10997,6 @@ CREATE INDEX idx_training_completions_passed ON public.training_completions USIN
 --
 
 CREATE INDEX idx_training_completions_user ON public.training_completions USING btree (user_id, article_id);
-
-
---
--- Name: idx_user_assignment_history_assignment; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_assignment_history_assignment ON public.user_assignment_history USING btree (assignment_id);
 
 
 --
@@ -18567,94 +11035,10 @@ CREATE INDEX idx_user_email ON public."user" USING btree (email);
 
 
 --
--- Name: idx_user_group_memberships_group; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_group_memberships_group ON public.user_group_memberships USING btree (group_id);
-
-
---
--- Name: idx_user_group_memberships_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_group_memberships_user ON public.user_group_memberships USING btree (user_id);
-
-
---
--- Name: idx_user_groups_external; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_groups_external ON public.user_groups USING btree (external_source, external_id);
-
-
---
--- Name: idx_user_groups_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_groups_org ON public.user_groups USING btree (organization_id);
-
-
---
--- Name: idx_user_groups_owner; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_groups_owner ON public.user_groups USING btree (owner_id);
-
-
---
--- Name: idx_user_groups_parent; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_groups_parent ON public.user_groups USING btree (parent_id);
-
-
---
--- Name: idx_user_groups_path; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_groups_path ON public.user_groups USING btree (path);
-
-
---
--- Name: idx_user_groups_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_groups_type ON public.user_groups USING btree (group_type);
-
-
---
--- Name: idx_user_help_dismissals_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_help_dismissals_user ON public.user_help_dismissals USING btree (user_id);
-
-
---
 -- Name: idx_user_notes_user; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_user_notes_user ON public.user_notes USING btree (user_id, is_archived);
-
-
---
--- Name: idx_user_service_access_active; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_service_access_active ON public.user_service_access USING btree (contact_id, service_id) WHERE (revoked_at IS NULL);
-
-
---
--- Name: idx_user_service_access_contact; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_service_access_contact ON public.user_service_access USING btree (contact_id);
-
-
---
--- Name: idx_user_service_access_service; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_user_service_access_service ON public.user_service_access USING btree (service_id);
 
 
 --
@@ -18700,52 +11084,59 @@ CREATE INDEX idx_users_organization ON public.users USING btree (organization_id
 
 
 --
--- Name: idx_workspace_members_user; Type: INDEX; Schema: public; Owner: -
+-- Name: item_links_a_end_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_workspace_members_user ON public.workspace_members USING btree (user_id) WHERE (user_id IS NOT NULL);
-
-
---
--- Name: idx_workspace_members_workspace; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_workspace_members_workspace ON public.workspace_members USING btree (workspace_id);
+CREATE INDEX item_links_a_end_idx ON public.item_links USING btree (a_type, a_id);
 
 
 --
--- Name: idx_workspaces_active; Type: INDEX; Schema: public; Owner: -
+-- Name: item_links_b_end_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_workspaces_active ON public.workspaces USING btree (is_active) WHERE (is_active = true);
-
-
---
--- Name: idx_workspaces_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_workspaces_org ON public.workspaces USING btree (organization_id);
+CREATE INDEX item_links_b_end_idx ON public.item_links USING btree (b_type, b_id);
 
 
 --
--- Name: mtp_pairings_legacy_backup_api_key_hash_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: item_links_b_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX mtp_pairings_legacy_backup_api_key_hash_idx ON public.mtp_pairings_legacy_backup USING btree (api_key_hash) WHERE ((status)::text = 'active'::text);
-
-
---
--- Name: mtp_pairings_legacy_backup_api_key_prefix_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX mtp_pairings_legacy_backup_api_key_prefix_idx ON public.mtp_pairings_legacy_backup USING btree (api_key_prefix) WHERE ((status)::text = 'active'::text);
+CREATE INDEX item_links_b_idx ON public.item_links USING btree (organization_id, b_type, b_id);
 
 
 --
--- Name: mtp_pairings_legacy_backup_organization_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: item_links_one_catalog_item_owner; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX mtp_pairings_legacy_backup_organization_id_idx ON public.mtp_pairings_legacy_backup USING btree (organization_id);
+CREATE UNIQUE INDEX item_links_one_catalog_item_owner ON public.item_links USING btree (organization_id, a_id) WHERE ((a_type = 'catalog_item'::text) AND (b_type = 'contact'::text) AND (role = 'catalog_item_owner'::text));
+
+
+--
+-- Name: item_links_one_service_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX item_links_one_service_owner ON public.item_links USING btree (organization_id, b_id) WHERE ((a_type = 'contact'::text) AND (b_type = 'service'::text) AND (role = 'service_owner'::text));
+
+
+--
+-- Name: item_links_pair_role_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX item_links_pair_role_key ON public.item_links USING btree (organization_id, a_type, a_id, b_type, b_id, COALESCE(role, ''::text));
+
+
+--
+-- Name: passkey_credentialID_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "passkey_credentialID_idx" ON public.passkey USING btree ("credentialID");
+
+
+--
+-- Name: passkey_userId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "passkey_userId_idx" ON public.passkey USING btree ("userId");
 
 
 --
@@ -18760,6 +11151,48 @@ CREATE INDEX password_setup_tokens_token_hash_idx ON public.password_setup_token
 --
 
 CREATE INDEX password_setup_tokens_user_purpose_idx ON public.password_setup_tokens USING btree (user_id, purpose);
+
+
+--
+-- Name: request_approvals_decided_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX request_approvals_decided_by_idx ON public.request_approvals USING btree (decided_by) WHERE (decided_by IS NOT NULL);
+
+
+--
+-- Name: request_approvals_one_waiting; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX request_approvals_one_waiting ON public.request_approvals USING btree (request_id) WHERE (decision IS NULL);
+
+
+--
+-- Name: service_licenses_service_name_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX service_licenses_service_name_key ON public.service_licenses USING btree (service_id, lower((name)::text));
+
+
+--
+-- Name: services_org_name_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX services_org_name_key ON public.services USING btree (organization_id, lower((name)::text));
+
+
+--
+-- Name: twoFactor_secret_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "twoFactor_secret_idx" ON public."twoFactor" USING btree (secret);
+
+
+--
+-- Name: twoFactor_userId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "twoFactor_userId_idx" ON public."twoFactor" USING btree ("userId");
 
 
 --
@@ -18957,7 +11390,6 @@ ALTER INDEX public.api_key_usage_logs_pkey ATTACH PARTITION public.api_key_usage
 
 CREATE OR REPLACE VIEW public.team_workload AS
  SELECT t.id AS team_id,
-    t.workspace_id,
     t.name AS team_name,
     t.tier_level,
     count(DISTINCT tm.id) AS member_count,
@@ -18969,6 +11401,13 @@ CREATE OR REPLACE VIEW public.team_workload AS
      LEFT JOIN public.team_members tm ON ((t.id = tm.team_id)))
   WHERE (t.is_active = true)
   GROUP BY t.id;
+
+
+--
+-- Name: contacts contacts_reports_to_check; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER contacts_reports_to_check BEFORE INSERT OR UPDATE OF reports_to_id ON public.contacts FOR EACH ROW EXECUTE FUNCTION public.contacts_reports_to_check();
 
 
 --
@@ -18986,17 +11425,24 @@ CREATE TRIGGER kb_articles_assessment_hash_trg BEFORE INSERT OR UPDATE OF assess
 
 
 --
--- Name: office_locations location_path_trigger; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER location_path_trigger BEFORE INSERT OR UPDATE OF parent_id, name ON public.office_locations FOR EACH ROW EXECUTE FUNCTION public.update_location_path();
-
-
---
 -- Name: tickets ticket_status_change_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER ticket_status_change_trigger BEFORE UPDATE OF status_id ON public.tickets FOR EACH ROW WHEN ((old.status_id IS DISTINCT FROM new.status_id)) EXECUTE FUNCTION public.handle_ticket_status_change();
+
+
+--
+-- Name: ai_prompt_versions trg_ai_prompt_versions_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_ai_prompt_versions_immutable BEFORE DELETE OR UPDATE ON public.ai_prompt_versions FOR EACH ROW EXECUTE FUNCTION public.ai_prompt_versions_immutable();
+
+
+--
+-- Name: ai_prompt_versions trg_ai_prompt_versions_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_ai_prompt_versions_no_truncate BEFORE TRUNCATE ON public.ai_prompt_versions FOR EACH STATEMENT EXECUTE FUNCTION public.ai_prompt_versions_immutable();
 
 
 --
@@ -19007,10 +11453,199 @@ CREATE TRIGGER trg_api_keys_flat_cascade BEFORE INSERT OR UPDATE OF parent_key_i
 
 
 --
+-- Name: audit_log trg_audit_log_chain; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_log_chain BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_chain_before_insert();
+
+
+--
+-- Name: audit_log trg_audit_log_no_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_log_no_delete BEFORE DELETE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_reject_mutation();
+
+
+--
+-- Name: audit_log trg_audit_log_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_log_no_truncate BEFORE TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION public.audit_log_reject_truncate();
+
+
+--
+-- Name: audit_log trg_audit_log_no_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_log_no_update BEFORE UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_reject_mutation();
+
+
+--
 -- Name: tickets trg_compute_scheduling_active_from; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER trg_compute_scheduling_active_from BEFORE INSERT OR UPDATE OF action_date_type, scheduled_for, lead_time_days ON public.tickets FOR EACH ROW EXECUTE FUNCTION public.compute_scheduling_active_from();
+
+
+--
+-- Name: item_links trg_item_links_audit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_audit AFTER INSERT OR DELETE ON public.item_links FOR EACH ROW EXECUTE FUNCTION public.item_links_audit();
+
+
+--
+-- Name: applications trg_item_links_forget_applications; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_applications AFTER DELETE ON public.applications FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('application');
+
+
+--
+-- Name: assets trg_item_links_forget_assets; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_assets AFTER DELETE ON public.assets FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('asset');
+
+
+--
+-- Name: catalog_items trg_item_links_forget_catalog_items; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_catalog_items AFTER DELETE ON public.catalog_items FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('catalog_item');
+
+
+--
+-- Name: certificates trg_item_links_forget_certificates; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_certificates AFTER DELETE ON public.certificates FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('certificate');
+
+
+--
+-- Name: companies trg_item_links_forget_companies; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_companies AFTER DELETE ON public.companies FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('company');
+
+
+--
+-- Name: contacts trg_item_links_forget_contacts; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_contacts AFTER DELETE ON public.contacts FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('contact');
+
+
+--
+-- Name: credentials trg_item_links_forget_credentials; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_credentials AFTER DELETE ON public.credentials FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('credential');
+
+
+--
+-- Name: documents trg_item_links_forget_documents; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_documents AFTER DELETE ON public.documents FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('document');
+
+
+--
+-- Name: domains trg_item_links_forget_domains; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_domains AFTER DELETE ON public.domains FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('domain');
+
+
+--
+-- Name: kb_articles trg_item_links_forget_kb_articles; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_kb_articles AFTER DELETE ON public.kb_articles FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('kb_article');
+
+
+--
+-- Name: locations trg_item_links_forget_locations; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_locations AFTER DELETE ON public.locations FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('location');
+
+
+--
+-- Name: networks trg_item_links_forget_networks; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_networks AFTER DELETE ON public.networks FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('network');
+
+
+--
+-- Name: projects trg_item_links_forget_projects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_projects AFTER DELETE ON public.projects FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('project');
+
+
+--
+-- Name: recurring_tickets trg_item_links_forget_recurring_tickets; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_recurring_tickets AFTER DELETE ON public.recurring_tickets FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('recurring_ticket');
+
+
+--
+-- Name: service_licenses trg_item_links_forget_service_licenses; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_service_licenses AFTER DELETE ON public.service_licenses FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('license');
+
+
+--
+-- Name: services trg_item_links_forget_services; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_services AFTER DELETE ON public.services FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('service');
+
+
+--
+-- Name: tickets trg_item_links_forget_tickets; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_tickets AFTER DELETE ON public.tickets FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('ticket');
+
+
+--
+-- Name: item_links trg_item_links_validate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_validate BEFORE INSERT OR UPDATE ON public.item_links FOR EACH ROW EXECUTE FUNCTION public.item_links_validate();
+
+
+--
+-- Name: kb_categories trg_kb_category_tree_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_kb_category_tree_guard BEFORE INSERT OR UPDATE OF parent_id, organization_id ON public.kb_categories FOR EACH ROW EXECUTE FUNCTION public.kb_category_tree_guard();
+
+
+--
+-- Name: service_licenses trg_service_licenses_seat_rules; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_service_licenses_seat_rules BEFORE INSERT OR UPDATE ON public.service_licenses FOR EACH ROW EXECUTE FUNCTION public.service_licenses_seat_rules();
+
+
+--
+-- Name: service_requests trg_service_requests_requester_erasure; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_service_requests_requester_erasure BEFORE UPDATE ON public.service_requests FOR EACH ROW EXECUTE FUNCTION public.stamp_contact_link_erasure('requester_id', 'requester_erased_at');
+
+
+--
+-- Name: ticket_statuses trg_ticket_status_derive_state; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_ticket_status_derive_state BEFORE INSERT OR UPDATE ON public.ticket_statuses FOR EACH ROW EXECUTE FUNCTION public.ticket_status_derive_state();
 
 
 --
@@ -19021,406 +11656,11 @@ CREATE TRIGGER trigger_generate_project_number BEFORE INSERT ON public.projects 
 
 
 --
--- Name: project_tasks trigger_generate_task_number; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trigger_generate_task_number BEFORE INSERT ON public.project_tasks FOR EACH ROW EXECUTE FUNCTION public.generate_task_number();
-
-
---
--- Name: domain_history trigger_set_domain_history_severity; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trigger_set_domain_history_severity BEFORE INSERT ON public.domain_history FOR EACH ROW EXECUTE FUNCTION public.set_domain_history_severity();
-
-
---
--- Name: project_tasks trigger_task_update_project_progress; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trigger_task_update_project_progress AFTER INSERT OR DELETE OR UPDATE OF status, actual_hours ON public.project_tasks FOR EACH ROW EXECUTE FUNCTION public.trigger_update_project_progress();
-
-
---
--- Name: accessory_inventory_transactions trigger_update_accessory_quantities; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trigger_update_accessory_quantities BEFORE INSERT ON public.accessory_inventory_transactions FOR EACH ROW EXECUTE FUNCTION public.update_accessory_quantities();
-
-
---
--- Name: user_groups trigger_update_group_path; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trigger_update_group_path BEFORE INSERT OR UPDATE OF parent_id ON public.user_groups FOR EACH ROW EXECUTE FUNCTION public.update_group_path();
-
-
---
--- Name: access_profile_items access_profile_items_asset_tier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_profile_items
-    ADD CONSTRAINT access_profile_items_asset_tier_id_fkey FOREIGN KEY (asset_tier_id) REFERENCES public.asset_request_tiers(id) ON DELETE CASCADE;
-
-
---
--- Name: access_profile_items access_profile_items_profile_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_profile_items
-    ADD CONSTRAINT access_profile_items_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.access_profiles(id) ON DELETE CASCADE;
-
-
---
--- Name: access_profile_items access_profile_items_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_profile_items
-    ADD CONSTRAINT access_profile_items_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id) ON DELETE CASCADE;
-
-
---
--- Name: access_profiles access_profiles_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_profiles
-    ADD CONSTRAINT access_profiles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: access_request_comments access_request_comments_access_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_request_comments
-    ADD CONSTRAINT access_request_comments_access_request_id_fkey FOREIGN KEY (access_request_id) REFERENCES public.access_requests(id) ON DELETE CASCADE;
-
-
---
--- Name: access_request_comments access_request_comments_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_request_comments
-    ADD CONSTRAINT access_request_comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: access_requests access_requests_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_requests
-    ADD CONSTRAINT access_requests_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: access_requests access_requests_approver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_requests
-    ADD CONSTRAINT access_requests_approver_id_fkey FOREIGN KEY (approver_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: access_requests access_requests_for_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_requests
-    ADD CONSTRAINT access_requests_for_contact_id_fkey FOREIGN KEY (for_contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: access_requests access_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_requests
-    ADD CONSTRAINT access_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: access_requests access_requests_requester_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.access_requests
-    ADD CONSTRAINT access_requests_requester_id_fkey FOREIGN KEY (requester_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: accessories accessories_model_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessories
-    ADD CONSTRAINT accessories_model_id_fkey FOREIGN KEY (model_id) REFERENCES public.accessory_models(id);
-
-
---
--- Name: accessories accessories_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessories
-    ADD CONSTRAINT accessories_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: accessory_disposals accessory_disposals_accessory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_accessory_id_fkey FOREIGN KEY (accessory_id) REFERENCES public.accessories(id);
-
-
---
--- Name: accessory_disposals accessory_disposals_assigned_to_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_assigned_to_user_id_fkey FOREIGN KEY (assigned_to_user_id) REFERENCES public.users(id);
-
-
---
--- Name: accessory_disposals accessory_disposals_assignment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_assignment_id_fkey FOREIGN KEY (assignment_id) REFERENCES public.user_assignments(id);
-
-
---
--- Name: accessory_disposals accessory_disposals_model_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_model_id_fkey FOREIGN KEY (model_id) REFERENCES public.accessory_models(id);
-
-
---
--- Name: accessory_disposals accessory_disposals_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: accessory_disposals accessory_disposals_reported_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_reported_by_fkey FOREIGN KEY (reported_by) REFERENCES public.users(id);
-
-
---
--- Name: accessory_disposals accessory_disposals_verified_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_disposals
-    ADD CONSTRAINT accessory_disposals_verified_by_fkey FOREIGN KEY (verified_by) REFERENCES public.users(id);
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_accessory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_accessory_id_fkey FOREIGN KEY (accessory_id) REFERENCES public.accessories(id) ON DELETE CASCADE;
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_assignment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_assignment_id_fkey FOREIGN KEY (assignment_id) REFERENCES public.user_assignments(id);
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_disposal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_disposal_id_fkey FOREIGN KEY (disposal_id) REFERENCES public.accessory_disposals(id);
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_purchase_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_purchase_order_id_fkey FOREIGN KEY (purchase_order_id) REFERENCES public.accessory_purchase_orders(id);
-
-
---
--- Name: accessory_inventory_transactions accessory_inventory_transactions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_inventory_transactions
-    ADD CONSTRAINT accessory_inventory_transactions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
-
-
---
--- Name: accessory_models accessory_models_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_models
-    ADD CONSTRAINT accessory_models_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: accessory_models accessory_models_preferred_vendor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_models
-    ADD CONSTRAINT accessory_models_preferred_vendor_id_fkey FOREIGN KEY (preferred_vendor_id) REFERENCES public.companies(id);
-
-
---
--- Name: accessory_purchase_order_items accessory_purchase_order_items_accessory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_order_items
-    ADD CONSTRAINT accessory_purchase_order_items_accessory_id_fkey FOREIGN KEY (accessory_id) REFERENCES public.accessories(id);
-
-
---
--- Name: accessory_purchase_order_items accessory_purchase_order_items_model_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_order_items
-    ADD CONSTRAINT accessory_purchase_order_items_model_id_fkey FOREIGN KEY (model_id) REFERENCES public.accessory_models(id);
-
-
---
--- Name: accessory_purchase_order_items accessory_purchase_order_items_purchase_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_order_items
-    ADD CONSTRAINT accessory_purchase_order_items_purchase_order_id_fkey FOREIGN KEY (purchase_order_id) REFERENCES public.accessory_purchase_orders(id) ON DELETE CASCADE;
-
-
---
--- Name: accessory_purchase_orders accessory_purchase_orders_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_orders
-    ADD CONSTRAINT accessory_purchase_orders_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
-
-
---
--- Name: accessory_purchase_orders accessory_purchase_orders_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_orders
-    ADD CONSTRAINT accessory_purchase_orders_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: accessory_purchase_orders accessory_purchase_orders_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_orders
-    ADD CONSTRAINT accessory_purchase_orders_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: accessory_purchase_orders accessory_purchase_orders_vendor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.accessory_purchase_orders
-    ADD CONSTRAINT accessory_purchase_orders_vendor_id_fkey FOREIGN KEY (vendor_id) REFERENCES public.companies(id);
-
-
---
 -- Name: account account_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.account
     ADD CONSTRAINT "account_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."user"(id);
-
-
---
--- Name: ai_action_executions ai_action_executions_action_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_action_executions
-    ADD CONSTRAINT ai_action_executions_action_id_fkey FOREIGN KEY (action_id) REFERENCES public.ai_actions(id);
-
-
---
--- Name: ai_action_executions ai_action_executions_message_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_action_executions
-    ADD CONSTRAINT ai_action_executions_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.ai_chat_messages(id);
-
-
---
--- Name: ai_action_executions ai_action_executions_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_action_executions
-    ADD CONSTRAINT ai_action_executions_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.ai_chat_sessions(id) ON DELETE CASCADE;
-
-
---
--- Name: ai_actions ai_actions_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_actions
-    ADD CONSTRAINT ai_actions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: ai_category_matches ai_category_matches_best_match_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_category_matches
-    ADD CONSTRAINT ai_category_matches_best_match_id_fkey FOREIGN KEY (best_match_id) REFERENCES public.ticket_categories(id) ON DELETE SET NULL;
-
-
---
--- Name: ai_category_matches ai_category_matches_category_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_category_matches
-    ADD CONSTRAINT ai_category_matches_category_request_id_fkey FOREIGN KEY (category_request_id) REFERENCES public.category_requests(id) ON DELETE SET NULL;
-
-
---
--- Name: ai_category_matches ai_category_matches_final_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_category_matches
-    ADD CONSTRAINT ai_category_matches_final_category_id_fkey FOREIGN KEY (final_category_id) REFERENCES public.ticket_categories(id) ON DELETE SET NULL;
-
-
---
--- Name: ai_category_matches ai_category_matches_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_category_matches
-    ADD CONSTRAINT ai_category_matches_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
--- Name: ai_category_matches ai_category_matches_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_category_matches
-    ADD CONSTRAINT ai_category_matches_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
 
 
 --
@@ -19472,14 +11712,6 @@ ALTER TABLE ONLY public.ai_chat_sessions
 
 
 --
--- Name: ai_chat_sessions ai_chat_sessions_preset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_chat_sessions
-    ADD CONSTRAINT ai_chat_sessions_preset_id_fkey FOREIGN KEY (preset_id) REFERENCES public.ai_presets(id) ON DELETE SET NULL;
-
-
---
 -- Name: ai_chat_sessions ai_chat_sessions_provider_access_grant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -19512,19 +11744,19 @@ ALTER TABLE ONLY public.ai_models
 
 
 --
--- Name: ai_presets ai_presets_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_prompt_versions ai_prompt_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.ai_presets
-    ADD CONSTRAINT ai_presets_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.ai_prompt_versions
+    ADD CONSTRAINT ai_prompt_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE RESTRICT;
 
 
 --
--- Name: ai_presets ai_presets_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: ai_prompt_versions ai_prompt_versions_restored_from_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.ai_presets
-    ADD CONSTRAINT ai_presets_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES public.ai_providers(id) ON DELETE SET NULL;
+ALTER TABLE ONLY public.ai_prompt_versions
+    ADD CONSTRAINT ai_prompt_versions_restored_from_fkey FOREIGN KEY (restored_from) REFERENCES public.ai_prompt_versions(id) ON DELETE RESTRICT;
 
 
 --
@@ -19541,22 +11773,6 @@ ALTER TABLE ONLY public.ai_providers
 
 ALTER TABLE ONLY public.ai_settings
     ADD CONSTRAINT ai_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: ai_triage_config ai_triage_config_fallback_team_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_triage_config
-    ADD CONSTRAINT ai_triage_config_fallback_team_id_fkey FOREIGN KEY (fallback_team_id) REFERENCES public.teams(id) ON DELETE SET NULL;
-
-
---
--- Name: ai_triage_config ai_triage_config_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_triage_config
-    ADD CONSTRAINT ai_triage_config_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
 
 
 --
@@ -19589,102 +11805,6 @@ ALTER TABLE ONLY public.ai_triage_results
 
 ALTER TABLE ONLY public.ai_triage_results
     ADD CONSTRAINT ai_triage_results_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
--- Name: ai_triage_results ai_triage_results_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ai_triage_results
-    ADD CONSTRAINT ai_triage_results_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
-
-
---
--- Name: alert_correlation_rules alert_correlation_rules_escalate_to_team_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_correlation_rules
-    ADD CONSTRAINT alert_correlation_rules_escalate_to_team_fkey FOREIGN KEY (escalate_to_team) REFERENCES public.user_roles(id);
-
-
---
--- Name: alert_correlation_rules alert_correlation_rules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_correlation_rules
-    ADD CONSTRAINT alert_correlation_rules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: alert_integrations alert_integrations_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_integrations
-    ADD CONSTRAINT alert_integrations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: alert_notification_rules alert_notification_rules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_notification_rules
-    ADD CONSTRAINT alert_notification_rules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: alert_suppression_rules alert_suppression_rules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_suppression_rules
-    ADD CONSTRAINT alert_suppression_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: alert_suppression_rules alert_suppression_rules_match_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_suppression_rules
-    ADD CONSTRAINT alert_suppression_rules_match_asset_id_fkey FOREIGN KEY (match_asset_id) REFERENCES public.assets(id);
-
-
---
--- Name: alert_suppression_rules alert_suppression_rules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_suppression_rules
-    ADD CONSTRAINT alert_suppression_rules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: alerts alerts_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alerts
-    ADD CONSTRAINT alerts_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE SET NULL;
-
-
---
--- Name: alerts alerts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alerts
-    ADD CONSTRAINT alerts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
-
---
--- Name: alerts alerts_incident_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alerts
-    ADD CONSTRAINT alerts_incident_id_fkey FOREIGN KEY (incident_id) REFERENCES public.incidents(id) ON DELETE SET NULL;
-
-
---
--- Name: alerts alerts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alerts
-    ADD CONSTRAINT alerts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 --
@@ -19728,35 +11848,11 @@ ALTER TABLE ONLY public.applications
 
 
 --
--- Name: applications applications_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: applications applications_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: applications applications_vendor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.applications
-    ADD CONSTRAINT applications_vendor_id_fkey FOREIGN KEY (vendor_id) REFERENCES public.companies(id) ON DELETE SET NULL;
-
-
---
--- Name: approval_steps approval_steps_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.approval_steps
-    ADD CONSTRAINT approval_steps_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: approval_steps approval_steps_workflow_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.approval_steps
-    ADD CONSTRAINT approval_steps_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.approval_workflows(id) ON DELETE CASCADE;
+    ADD CONSTRAINT applications_service_id_fkey FOREIGN KEY (service_id, organization_id) REFERENCES public.services(id, organization_id) ON DELETE RESTRICT;
 
 
 --
@@ -19784,118 +11880,6 @@ ALTER TABLE ONLY public.approval_workflows
 
 
 --
--- Name: asset_contacts asset_contacts_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_contacts
-    ADD CONSTRAINT asset_contacts_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_contacts asset_contacts_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_contacts
-    ADD CONSTRAINT asset_contacts_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_contacts asset_contacts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_contacts
-    ADD CONSTRAINT asset_contacts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_credentials asset_credentials_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_credentials
-    ADD CONSTRAINT asset_credentials_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_documents asset_documents_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_documents
-    ADD CONSTRAINT asset_documents_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_files asset_files_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_files
-    ADD CONSTRAINT asset_files_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_files asset_files_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_files
-    ADD CONSTRAINT asset_files_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_history asset_history_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_history
-    ADD CONSTRAINT asset_history_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_history asset_history_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_history
-    ADD CONSTRAINT asset_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_import_items asset_import_items_created_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_import_items
-    ADD CONSTRAINT asset_import_items_created_asset_id_fkey FOREIGN KEY (created_asset_id) REFERENCES public.assets(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_import_items asset_import_items_import_job_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_import_items
-    ADD CONSTRAINT asset_import_items_import_job_id_fkey FOREIGN KEY (import_job_id) REFERENCES public.asset_import_jobs(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_import_jobs asset_import_jobs_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_import_jobs
-    ADD CONSTRAINT asset_import_jobs_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_import_jobs asset_import_jobs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_import_jobs
-    ADD CONSTRAINT asset_import_jobs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_interfaces asset_interfaces_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_interfaces
-    ADD CONSTRAINT asset_interfaces_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
 -- Name: asset_models asset_models_asset_subtype_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -19920,174 +11904,6 @@ ALTER TABLE ONLY public.asset_models
 
 
 --
--- Name: asset_naming_templates asset_naming_templates_asset_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_naming_templates
-    ADD CONSTRAINT asset_naming_templates_asset_type_id_fkey FOREIGN KEY (asset_type_id) REFERENCES public.asset_types(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_naming_templates asset_naming_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_naming_templates
-    ADD CONSTRAINT asset_naming_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_request_tiers asset_request_tiers_approver_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_request_tiers
-    ADD CONSTRAINT asset_request_tiers_approver_role_id_fkey FOREIGN KEY (approver_role_id) REFERENCES public.roles(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_request_tiers asset_request_tiers_approver_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_request_tiers
-    ADD CONSTRAINT asset_request_tiers_approver_user_id_fkey FOREIGN KEY (approver_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_request_tiers asset_request_tiers_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_request_tiers
-    ADD CONSTRAINT asset_request_tiers_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_requests asset_requests_assigned_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_assigned_asset_id_fkey FOREIGN KEY (assigned_asset_id) REFERENCES public.assets(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_requests asset_requests_decided_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_decided_by_fkey FOREIGN KEY (decided_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_requests asset_requests_for_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_for_contact_id_fkey FOREIGN KEY (for_contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_requests asset_requests_fulfilled_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_fulfilled_by_fkey FOREIGN KEY (fulfilled_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_requests asset_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_requests asset_requests_requester_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_requester_id_fkey FOREIGN KEY (requester_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_requests asset_requests_tier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_requests
-    ADD CONSTRAINT asset_requests_tier_id_fkey FOREIGN KEY (tier_id) REFERENCES public.asset_request_tiers(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_retrieval_assignments asset_retrieval_assignments_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_retrieval_assignments
-    ADD CONSTRAINT asset_retrieval_assignments_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_retrieval_assignments asset_retrieval_assignments_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_retrieval_assignments
-    ADD CONSTRAINT asset_retrieval_assignments_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id);
-
-
---
--- Name: asset_retrieval_assignments asset_retrieval_assignments_collected_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_retrieval_assignments
-    ADD CONSTRAINT asset_retrieval_assignments_collected_by_fkey FOREIGN KEY (collected_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_retrieval_assignments asset_retrieval_assignments_offboarding_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_retrieval_assignments
-    ADD CONSTRAINT asset_retrieval_assignments_offboarding_request_id_fkey FOREIGN KEY (offboarding_request_id) REFERENCES public.offboarding_requests(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_retrieval_assignments asset_retrieval_assignments_returned_to_stock_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_retrieval_assignments
-    ADD CONSTRAINT asset_retrieval_assignments_returned_to_stock_by_fkey FOREIGN KEY (returned_to_stock_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_retrieval_assignments asset_retrieval_assignments_verified_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_retrieval_assignments
-    ADD CONSTRAINT asset_retrieval_assignments_verified_by_fkey FOREIGN KEY (verified_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_software asset_software_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_software
-    ADD CONSTRAINT asset_software_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_software asset_software_software_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_software
-    ADD CONSTRAINT asset_software_software_id_fkey FOREIGN KEY (software_id) REFERENCES public.software(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_status_requestability asset_status_requestability_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_status_requestability
-    ADD CONSTRAINT asset_status_requestability_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- Name: asset_subtypes asset_subtypes_asset_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20101,38 +11917,6 @@ ALTER TABLE ONLY public.asset_subtypes
 
 ALTER TABLE ONLY public.asset_subtypes
     ADD CONSTRAINT asset_subtypes_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_tags asset_tags_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_tags
-    ADD CONSTRAINT asset_tags_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_tags asset_tags_tag_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_tags
-    ADD CONSTRAINT asset_tags_tag_id_fkey FOREIGN KEY (tag_id) REFERENCES public.tags(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_tickets asset_tickets_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_tickets
-    ADD CONSTRAINT asset_tickets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_tickets asset_tickets_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_tickets
-    ADD CONSTRAINT asset_tickets_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
 
 
 --
@@ -20160,35 +11944,11 @@ ALTER TABLE ONLY public.assets
 
 
 --
--- Name: assets assets_created_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_created_by_provider_id_fkey FOREIGN KEY (created_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: assets assets_deleted_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_deleted_by_provider_id_fkey FOREIGN KEY (deleted_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
 -- Name: assets assets_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.assets
     ADD CONSTRAINT assets_deleted_by_user_id_fkey FOREIGN KEY (deleted_by_user_id) REFERENCES public.users(id);
-
-
---
--- Name: assets assets_last_modified_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_last_modified_by_provider_id_fkey FOREIGN KEY (last_modified_by_provider_id) REFERENCES public.provider_api_keys(id);
 
 
 --
@@ -20224,11 +11984,11 @@ ALTER TABLE ONLY public.assets
 
 
 --
--- Name: assets assets_request_tier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: assets assets_owned_by_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_request_tier_id_fkey FOREIGN KEY (request_tier_id) REFERENCES public.asset_request_tiers(id) ON DELETE SET NULL;
+    ADD CONSTRAINT assets_owned_by_company_id_fkey FOREIGN KEY (owned_by_company_id) REFERENCES public.companies(id) ON DELETE RESTRICT;
 
 
 --
@@ -20280,102 +12040,6 @@ ALTER TABLE ONLY public.backlog_comments
 
 
 --
--- Name: badge_retrieval_assignments badge_retrieval_assignments_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.badge_retrieval_assignments
-    ADD CONSTRAINT badge_retrieval_assignments_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id);
-
-
---
--- Name: badge_retrieval_assignments badge_retrieval_assignments_collected_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.badge_retrieval_assignments
-    ADD CONSTRAINT badge_retrieval_assignments_collected_by_fkey FOREIGN KEY (collected_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: badge_retrieval_assignments badge_retrieval_assignments_deactivated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.badge_retrieval_assignments
-    ADD CONSTRAINT badge_retrieval_assignments_deactivated_by_fkey FOREIGN KEY (deactivated_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: badge_retrieval_assignments badge_retrieval_assignments_offboarding_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.badge_retrieval_assignments
-    ADD CONSTRAINT badge_retrieval_assignments_offboarding_request_id_fkey FOREIGN KEY (offboarding_request_id) REFERENCES public.offboarding_requests(id) ON DELETE CASCADE;
-
-
---
--- Name: break_glass_incidents break_glass_incidents_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.break_glass_incidents
-    ADD CONSTRAINT break_glass_incidents_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id);
-
-
---
--- Name: break_glass_incidents break_glass_incidents_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.break_glass_incidents
-    ADD CONSTRAINT break_glass_incidents_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: break_glass_incidents break_glass_incidents_provider_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.break_glass_incidents
-    ADD CONSTRAINT break_glass_incidents_provider_api_key_id_fkey FOREIGN KEY (provider_api_key_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: break_glass_incidents break_glass_incidents_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.break_glass_incidents
-    ADD CONSTRAINT break_glass_incidents_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id);
-
-
---
--- Name: bulk_access_operations bulk_access_operations_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_access_operations
-    ADD CONSTRAINT bulk_access_operations_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: bulk_access_operations bulk_access_operations_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_access_operations
-    ADD CONSTRAINT bulk_access_operations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: bulk_access_operations bulk_access_operations_target_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_access_operations
-    ADD CONSTRAINT bulk_access_operations_target_contact_id_fkey FOREIGN KEY (target_contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: bulk_access_operations bulk_access_operations_target_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.bulk_access_operations
-    ADD CONSTRAINT bulk_access_operations_target_service_id_fkey FOREIGN KEY (target_service_id) REFERENCES public.services(id) ON DELETE CASCADE;
-
-
---
 -- Name: cascade_revocation_queue cascade_revocation_queue_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20405,22 +12069,6 @@ ALTER TABLE ONLY public.cascade_revocation_queue
 
 ALTER TABLE ONLY public.cascade_revocation_queue
     ADD CONSTRAINT cascade_revocation_queue_pairing_key_id_fkey FOREIGN KEY (pairing_key_id) REFERENCES public.api_keys(id);
-
-
---
--- Name: catalog_bundles catalog_bundles_bundle_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.catalog_bundles
-    ADD CONSTRAINT catalog_bundles_bundle_item_id_fkey FOREIGN KEY (bundle_item_id) REFERENCES public.catalog_items(id) ON DELETE CASCADE;
-
-
---
--- Name: catalog_bundles catalog_bundles_included_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.catalog_bundles
-    ADD CONSTRAINT catalog_bundles_included_item_id_fkey FOREIGN KEY (included_item_id) REFERENCES public.catalog_items(id) ON DELETE CASCADE;
 
 
 --
@@ -20464,126 +12112,6 @@ ALTER TABLE ONLY public.catalog_items
 
 
 --
--- Name: category_requests category_requests_created_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_created_category_id_fkey FOREIGN KEY (created_category_id) REFERENCES public.ticket_categories(id) ON DELETE SET NULL;
-
-
---
--- Name: category_requests category_requests_merged_into_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_merged_into_category_id_fkey FOREIGN KEY (merged_into_category_id) REFERENCES public.ticket_categories(id) ON DELETE SET NULL;
-
-
---
--- Name: category_requests category_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: category_requests category_requests_requested_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_requested_by_user_id_fkey FOREIGN KEY (requested_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: category_requests category_requests_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: category_requests category_requests_suggested_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_suggested_parent_id_fkey FOREIGN KEY (suggested_parent_id) REFERENCES public.ticket_categories(id) ON DELETE SET NULL;
-
-
---
--- Name: category_requests category_requests_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.category_requests
-    ADD CONSTRAINT category_requests_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
-
-
---
--- Name: certificate_alerts certificate_alerts_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_alerts
-    ADD CONSTRAINT certificate_alerts_acknowledged_by_fkey FOREIGN KEY (acknowledged_by) REFERENCES public.users(id);
-
-
---
--- Name: certificate_alerts certificate_alerts_certificate_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_alerts
-    ADD CONSTRAINT certificate_alerts_certificate_id_fkey FOREIGN KEY (certificate_id) REFERENCES public.certificates(id) ON DELETE CASCADE;
-
-
---
--- Name: certificate_alerts certificate_alerts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_alerts
-    ADD CONSTRAINT certificate_alerts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: certificate_alerts certificate_alerts_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_alerts
-    ADD CONSTRAINT certificate_alerts_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: certificate_assets certificate_assets_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_assets
-    ADD CONSTRAINT certificate_assets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: certificate_assets certificate_assets_certificate_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_assets
-    ADD CONSTRAINT certificate_assets_certificate_id_fkey FOREIGN KEY (certificate_id) REFERENCES public.certificates(id) ON DELETE CASCADE;
-
-
---
--- Name: certificate_history certificate_history_certificate_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_history
-    ADD CONSTRAINT certificate_history_certificate_id_fkey FOREIGN KEY (certificate_id) REFERENCES public.certificates(id) ON DELETE CASCADE;
-
-
---
--- Name: certificate_history certificate_history_performed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.certificate_history
-    ADD CONSTRAINT certificate_history_performed_by_fkey FOREIGN KEY (performed_by) REFERENCES public.users(id);
-
-
---
 -- Name: certificates certificates_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20605,46 +12133,6 @@ ALTER TABLE ONLY public.certificates
 
 ALTER TABLE ONLY public.certificates
     ADD CONSTRAINT certificates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: chat_handoffs chat_handoffs_assigned_team_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.chat_handoffs
-    ADD CONSTRAINT chat_handoffs_assigned_team_fkey FOREIGN KEY (assigned_team) REFERENCES public.user_roles(id);
-
-
---
--- Name: chat_handoffs chat_handoffs_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.chat_handoffs
-    ADD CONSTRAINT chat_handoffs_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id);
-
-
---
--- Name: chat_handoffs chat_handoffs_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.chat_handoffs
-    ADD CONSTRAINT chat_handoffs_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.ai_chat_sessions(id) ON DELETE CASCADE;
-
-
---
--- Name: chat_quick_replies chat_quick_replies_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.chat_quick_replies
-    ADD CONSTRAINT chat_quick_replies_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: chat_quick_replies chat_quick_replies_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.chat_quick_replies
-    ADD CONSTRAINT chat_quick_replies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 --
@@ -20712,22 +12200,6 @@ ALTER TABLE ONLY public.checklist_templates
 
 
 --
--- Name: company_tag_assignments client_tag_assignments_tag_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.company_tag_assignments
-    ADD CONSTRAINT client_tag_assignments_tag_id_fkey FOREIGN KEY (tag_id) REFERENCES public.company_tags(id) ON DELETE CASCADE;
-
-
---
--- Name: company_tags client_tags_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.company_tags
-    ADD CONSTRAINT client_tags_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- Name: companies clients_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20736,115 +12208,11 @@ ALTER TABLE ONLY public.companies
 
 
 --
--- Name: company_tag_assignments company_tag_assignments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.company_tag_assignments
-    ADD CONSTRAINT company_tag_assignments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
-
---
--- Name: contact_credentials contact_credentials_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_credentials
-    ADD CONSTRAINT contact_credentials_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: contact_credentials contact_credentials_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_credentials
-    ADD CONSTRAINT contact_credentials_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: contact_credentials contact_credentials_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_credentials
-    ADD CONSTRAINT contact_credentials_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: contact_files contact_files_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_files
-    ADD CONSTRAINT contact_files_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: contact_files contact_files_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_files
-    ADD CONSTRAINT contact_files_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: contact_group_members contact_group_members_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_group_members
-    ADD CONSTRAINT contact_group_members_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: contact_group_members contact_group_members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_group_members
-    ADD CONSTRAINT contact_group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.contact_groups(id) ON DELETE CASCADE;
-
-
---
--- Name: contact_groups contact_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_groups
-    ADD CONSTRAINT contact_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: contact_tags contact_tags_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_tags
-    ADD CONSTRAINT contact_tags_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: contact_tags contact_tags_tag_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contact_tags
-    ADD CONSTRAINT contact_tags_tag_id_fkey FOREIGN KEY (tag_id) REFERENCES public.tags(id) ON DELETE CASCADE;
-
-
---
 -- Name: contacts contacts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.contacts
     ADD CONSTRAINT contacts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
-
---
--- Name: contacts contacts_created_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contacts
-    ADD CONSTRAINT contacts_created_by_provider_id_fkey FOREIGN KEY (created_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: contacts contacts_deleted_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contacts
-    ADD CONSTRAINT contacts_deleted_by_provider_id_fkey FOREIGN KEY (deleted_by_provider_id) REFERENCES public.provider_api_keys(id);
 
 
 --
@@ -20880,14 +12248,6 @@ ALTER TABLE ONLY public.contacts
 
 
 --
--- Name: contacts contacts_last_modified_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contacts
-    ADD CONSTRAINT contacts_last_modified_by_provider_id_fkey FOREIGN KEY (last_modified_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
 -- Name: contacts contacts_location_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20920,46 +12280,6 @@ ALTER TABLE ONLY public.contacts
 
 
 --
--- Name: contracts contracts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contracts
-    ADD CONSTRAINT contracts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
-
---
--- Name: contracts contracts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.contracts
-    ADD CONSTRAINT contracts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_access_checkins credential_access_checkins_access_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_checkins
-    ADD CONSTRAINT credential_access_checkins_access_request_id_fkey FOREIGN KEY (access_request_id) REFERENCES public.credential_access_requests(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_access credential_access_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access
-    ADD CONSTRAINT credential_access_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_access credential_access_granted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access
-    ADD CONSTRAINT credential_access_granted_by_fkey FOREIGN KEY (granted_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
 -- Name: credential_access_log credential_access_log_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20976,123 +12296,11 @@ ALTER TABLE ONLY public.credential_access_log
 
 
 --
--- Name: credential_access_requests credential_access_requests_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_requests
-    ADD CONSTRAINT credential_access_requests_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
-
-
---
--- Name: credential_access_requests credential_access_requests_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_requests
-    ADD CONSTRAINT credential_access_requests_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_access_requests credential_access_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_requests
-    ADD CONSTRAINT credential_access_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_access_requests credential_access_requests_policy_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_requests
-    ADD CONSTRAINT credential_access_requests_policy_id_fkey FOREIGN KEY (policy_id) REFERENCES public.credential_sharing_policies(id);
-
-
---
--- Name: credential_access_requests credential_access_requests_provider_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access_requests
-    ADD CONSTRAINT credential_access_requests_provider_api_key_id_fkey FOREIGN KEY (provider_api_key_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: credential_access credential_access_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access
-    ADD CONSTRAINT credential_access_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.user_roles(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_access credential_access_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_access
-    ADD CONSTRAINT credential_access_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
 -- Name: credential_categories credential_categories_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.credential_categories
     ADD CONSTRAINT credential_categories_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_contributions credential_contributions_client_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_contributions
-    ADD CONSTRAINT credential_contributions_client_acknowledged_by_fkey FOREIGN KEY (client_acknowledged_by) REFERENCES public.users(id);
-
-
---
--- Name: credential_contributions credential_contributions_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_contributions
-    ADD CONSTRAINT credential_contributions_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE SET NULL;
-
-
---
--- Name: credential_contributions credential_contributions_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_contributions
-    ADD CONSTRAINT credential_contributions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_contributions credential_contributions_provider_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_contributions
-    ADD CONSTRAINT credential_contributions_provider_api_key_id_fkey FOREIGN KEY (provider_api_key_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: credential_contributions credential_contributions_related_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_contributions
-    ADD CONSTRAINT credential_contributions_related_ticket_id_fkey FOREIGN KEY (related_ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: credential_links credential_links_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_links
-    ADD CONSTRAINT credential_links_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_reveal_log credential_reveal_log_access_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_reveal_log
-    ADD CONSTRAINT credential_reveal_log_access_request_id_fkey FOREIGN KEY (access_request_id) REFERENCES public.credential_access_requests(id);
 
 
 --
@@ -21112,14 +12320,6 @@ ALTER TABLE ONLY public.credential_reveal_log
 
 
 --
--- Name: credential_reveal_log credential_reveal_log_revealed_by_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_reveal_log
-    ADD CONSTRAINT credential_reveal_log_revealed_by_api_key_id_fkey FOREIGN KEY (revealed_by_api_key_id) REFERENCES public.provider_api_keys(id);
-
-
---
 -- Name: credential_reveal_log credential_reveal_log_revealed_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -21128,51 +12328,11 @@ ALTER TABLE ONLY public.credential_reveal_log
 
 
 --
--- Name: credential_sharing_policies credential_sharing_policies_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_sharing_policies
-    ADD CONSTRAINT credential_sharing_policies_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: credential_sharing_policies credential_sharing_policies_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_sharing_policies
-    ADD CONSTRAINT credential_sharing_policies_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_sharing_policies credential_sharing_policies_provider_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_sharing_policies
-    ADD CONSTRAINT credential_sharing_policies_provider_api_key_id_fkey FOREIGN KEY (provider_api_key_id) REFERENCES public.provider_api_keys(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_tags credential_tags_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_tags
-    ADD CONSTRAINT credential_tags_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: credential_tags credential_tags_tag_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credential_tags
-    ADD CONSTRAINT credential_tags_tag_id_fkey FOREIGN KEY (tag_id) REFERENCES public.tags(id) ON DELETE CASCADE;
-
-
---
 -- Name: credentials credentials_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.credentials
-    ADD CONSTRAINT credentials_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+    ADD CONSTRAINT credentials_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE RESTRICT;
 
 
 --
@@ -21184,35 +12344,11 @@ ALTER TABLE ONLY public.credentials
 
 
 --
--- Name: credentials credentials_created_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credentials
-    ADD CONSTRAINT credentials_created_by_provider_id_fkey FOREIGN KEY (created_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: credentials credentials_deleted_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credentials
-    ADD CONSTRAINT credentials_deleted_by_provider_id_fkey FOREIGN KEY (deleted_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
 -- Name: credentials credentials_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.credentials
     ADD CONSTRAINT credentials_deleted_by_user_id_fkey FOREIGN KEY (deleted_by_user_id) REFERENCES public.users(id);
-
-
---
--- Name: credentials credentials_last_modified_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.credentials
-    ADD CONSTRAINT credentials_last_modified_by_provider_id_fkey FOREIGN KEY (last_modified_by_provider_id) REFERENCES public.provider_api_keys(id);
 
 
 --
@@ -21240,22 +12376,6 @@ ALTER TABLE ONLY public.credentials
 
 
 --
--- Name: dashboard_configs dashboard_configs_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dashboard_configs
-    ADD CONSTRAINT dashboard_configs_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: dashboard_configs dashboard_configs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dashboard_configs
-    ADD CONSTRAINT dashboard_configs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- Name: data_retention_policies data_retention_policies_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -21276,7 +12396,7 @@ ALTER TABLE ONLY public.delegation_rules
 --
 
 ALTER TABLE ONLY public.delegation_rules
-    ADD CONSTRAINT delegation_rules_target_group_id_fkey FOREIGN KEY (target_group_id) REFERENCES public.user_groups(id);
+    ADD CONSTRAINT delegation_rules_target_group_id_fkey FOREIGN KEY (target_group_id) REFERENCES public.dynamic_groups(id) ON DELETE SET NULL;
 
 
 --
@@ -21336,110 +12456,6 @@ ALTER TABLE ONLY public.departments
 
 
 --
--- Name: dns_change_alerts dns_change_alerts_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_alerts
-    ADD CONSTRAINT dns_change_alerts_acknowledged_by_fkey FOREIGN KEY (acknowledged_by) REFERENCES public.users(id);
-
-
---
--- Name: dns_change_alerts dns_change_alerts_domain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_alerts
-    ADD CONSTRAINT dns_change_alerts_domain_id_fkey FOREIGN KEY (domain_id) REFERENCES public.domains(id) ON DELETE CASCADE;
-
-
---
--- Name: dns_change_alerts dns_change_alerts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_alerts
-    ADD CONSTRAINT dns_change_alerts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: dns_change_alerts dns_change_alerts_resolved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_alerts
-    ADD CONSTRAINT dns_change_alerts_resolved_by_fkey FOREIGN KEY (resolved_by) REFERENCES public.users(id);
-
-
---
--- Name: dns_change_alerts dns_change_alerts_snapshot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_alerts
-    ADD CONSTRAINT dns_change_alerts_snapshot_id_fkey FOREIGN KEY (snapshot_id) REFERENCES public.dns_monitoring_snapshots(id);
-
-
---
--- Name: dns_change_alerts dns_change_alerts_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_alerts
-    ADD CONSTRAINT dns_change_alerts_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: dns_change_windows dns_change_windows_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_windows
-    ADD CONSTRAINT dns_change_windows_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: dns_change_windows dns_change_windows_domain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_windows
-    ADD CONSTRAINT dns_change_windows_domain_id_fkey FOREIGN KEY (domain_id) REFERENCES public.domains(id) ON DELETE CASCADE;
-
-
---
--- Name: dns_change_windows dns_change_windows_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_windows
-    ADD CONSTRAINT dns_change_windows_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: dns_change_windows dns_change_windows_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_change_windows
-    ADD CONSTRAINT dns_change_windows_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: dns_monitoring_schedules dns_monitoring_schedules_domain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_monitoring_schedules
-    ADD CONSTRAINT dns_monitoring_schedules_domain_id_fkey FOREIGN KEY (domain_id) REFERENCES public.domains(id) ON DELETE CASCADE;
-
-
---
--- Name: dns_monitoring_schedules dns_monitoring_schedules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_monitoring_schedules
-    ADD CONSTRAINT dns_monitoring_schedules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: dns_monitoring_snapshots dns_monitoring_snapshots_domain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dns_monitoring_snapshots
-    ADD CONSTRAINT dns_monitoring_snapshots_domain_id_fkey FOREIGN KEY (domain_id) REFERENCES public.domains(id) ON DELETE CASCADE;
-
-
---
 -- Name: dns_records dns_records_domain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -21469,30 +12485,6 @@ ALTER TABLE ONLY public.document_attachments
 
 ALTER TABLE ONLY public.document_attachments
     ADD CONSTRAINT document_attachments_uploaded_by_fkey FOREIGN KEY (uploaded_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: document_shares document_shares_document_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.document_shares
-    ADD CONSTRAINT document_shares_document_id_fkey FOREIGN KEY (document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
-
-
---
--- Name: document_shares document_shares_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.document_shares
-    ADD CONSTRAINT document_shares_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: document_shares document_shares_shared_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.document_shares
-    ADD CONSTRAINT document_shares_shared_by_fkey FOREIGN KEY (shared_by) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --
@@ -21544,22 +12536,6 @@ ALTER TABLE ONLY public.documents
 
 
 --
--- Name: documents documents_created_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.documents
-    ADD CONSTRAINT documents_created_by_provider_id_fkey FOREIGN KEY (created_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: documents documents_deleted_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.documents
-    ADD CONSTRAINT documents_deleted_by_provider_id_fkey FOREIGN KEY (deleted_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
 -- Name: documents documents_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -21573,14 +12549,6 @@ ALTER TABLE ONLY public.documents
 
 ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_folder_id_fkey FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE SET NULL;
-
-
---
--- Name: documents documents_last_modified_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.documents
-    ADD CONSTRAINT documents_last_modified_by_provider_id_fkey FOREIGN KEY (last_modified_by_provider_id) REFERENCES public.provider_api_keys(id);
 
 
 --
@@ -21605,38 +12573,6 @@ ALTER TABLE ONLY public.documents
 
 ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: domain_history domain_history_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.domain_history
-    ADD CONSTRAINT domain_history_acknowledged_by_fkey FOREIGN KEY (acknowledged_by) REFERENCES public.users(id);
-
-
---
--- Name: domain_history domain_history_domain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.domain_history
-    ADD CONSTRAINT domain_history_domain_id_fkey FOREIGN KEY (domain_id) REFERENCES public.domains(id) ON DELETE CASCADE;
-
-
---
--- Name: domain_history domain_history_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.domain_history
-    ADD CONSTRAINT domain_history_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: domain_history domain_history_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.domain_history
-    ADD CONSTRAINT domain_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --
@@ -21720,51 +12656,11 @@ ALTER TABLE ONLY public.email_attempts
 
 
 --
--- Name: email_delivery_logs email_delivery_logs_email_queue_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_delivery_logs
-    ADD CONSTRAINT email_delivery_logs_email_queue_id_fkey FOREIGN KEY (email_queue_id) REFERENCES public.email_queue(id) ON DELETE CASCADE;
-
-
---
--- Name: email_events email_events_email_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_events
-    ADD CONSTRAINT email_events_email_id_fkey FOREIGN KEY (email_id) REFERENCES public.email_queue(id) ON DELETE CASCADE;
-
-
---
--- Name: email_preferences email_preferences_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_preferences
-    ADD CONSTRAINT email_preferences_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: email_preferences email_preferences_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_preferences
-    ADD CONSTRAINT email_preferences_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
 -- Name: email_queue email_queue_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.email_queue
     ADD CONSTRAINT email_queue_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: email_queue email_queue_template_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_queue
-    ADD CONSTRAINT email_queue_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.notification_templates(id);
 
 
 --
@@ -21776,67 +12672,11 @@ ALTER TABLE ONLY public.email_settings
 
 
 --
--- Name: email_templates email_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.email_templates
-    ADD CONSTRAINT email_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- Name: employment_types employment_types_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.employment_types
     ADD CONSTRAINT employment_types_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: feature_usage_log feature_usage_log_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.feature_usage_log
-    ADD CONSTRAINT feature_usage_log_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: feature_usage_log feature_usage_log_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.feature_usage_log
-    ADD CONSTRAINT feature_usage_log_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
-
-
---
--- Name: files files_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.files
-    ADD CONSTRAINT files_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: files files_uploaded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.files
-    ADD CONSTRAINT files_uploaded_by_fkey FOREIGN KEY (uploaded_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: asset_credentials fk_asset_credentials_credential; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_credentials
-    ADD CONSTRAINT fk_asset_credentials_credential FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: asset_documents fk_asset_documents_document; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.asset_documents
-    ADD CONSTRAINT fk_asset_documents_document FOREIGN KEY (document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
 
 
 --
@@ -21928,22 +12768,6 @@ ALTER TABLE ONLY public.folders
 
 
 --
--- Name: group_permissions group_permissions_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.group_permissions
-    ADD CONSTRAINT group_permissions_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.user_groups(id) ON DELETE CASCADE;
-
-
---
--- Name: group_permissions group_permissions_permission_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.group_permissions
-    ADD CONSTRAINT group_permissions_permission_set_id_fkey FOREIGN KEY (permission_set_id) REFERENCES public.permission_sets(id) ON DELETE CASCADE;
-
-
---
 -- Name: inbound_email_log inbound_email_log_mailbox_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -21984,91 +12808,27 @@ ALTER TABLE ONLY public.inbound_mailboxes
 
 
 --
--- Name: incident_timeline incident_timeline_incident_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: item_links item_links_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.incident_timeline
-    ADD CONSTRAINT incident_timeline_incident_id_fkey FOREIGN KEY (incident_id) REFERENCES public.incidents(id) ON DELETE CASCADE;
-
-
---
--- Name: incident_timeline incident_timeline_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incident_timeline
-    ADD CONSTRAINT incident_timeline_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+ALTER TABLE ONLY public.item_links
+    ADD CONSTRAINT item_links_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE SET NULL;
 
 
 --
--- Name: incidents incidents_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: item_links item_links_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_acknowledged_by_fkey FOREIGN KEY (acknowledged_by) REFERENCES public.users(id);
-
-
---
--- Name: incidents incidents_assigned_team_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_assigned_team_fkey FOREIGN KEY (assigned_team) REFERENCES public.user_roles(id);
+ALTER TABLE ONLY public.item_links
+    ADD CONSTRAINT item_links_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --
--- Name: incidents incidents_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: item_links item_links_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id);
-
-
---
--- Name: incidents incidents_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
-
---
--- Name: incidents incidents_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: incidents incidents_resolved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_resolved_by_fkey FOREIGN KEY (resolved_by) REFERENCES public.users(id);
-
-
---
--- Name: incidents incidents_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.incidents
-    ADD CONSTRAINT incidents_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE SET NULL;
-
-
---
--- Name: interface_links interface_links_source_interface_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.interface_links
-    ADD CONSTRAINT interface_links_source_interface_id_fkey FOREIGN KEY (source_interface_id) REFERENCES public.asset_interfaces(id) ON DELETE CASCADE;
-
-
---
--- Name: interface_links interface_links_target_interface_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.interface_links
-    ADD CONSTRAINT interface_links_target_interface_id_fkey FOREIGN KEY (target_interface_id) REFERENCES public.asset_interfaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.item_links
+    ADD CONSTRAINT item_links_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 --
@@ -22136,6 +12896,22 @@ ALTER TABLE ONLY public.kb_article_chunks
 
 
 --
+-- Name: kb_article_feedback kb_article_feedback_article_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_article_feedback
+    ADD CONSTRAINT kb_article_feedback_article_id_fkey FOREIGN KEY (article_id) REFERENCES public.kb_articles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: kb_article_feedback kb_article_feedback_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_article_feedback
+    ADD CONSTRAINT kb_article_feedback_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: kb_article_sources kb_article_sources_article_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -22164,7 +12940,7 @@ ALTER TABLE ONLY public.kb_categories
 --
 
 ALTER TABLE ONLY public.kb_categories
-    ADD CONSTRAINT kb_categories_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.kb_categories(id) ON DELETE CASCADE;
+    ADD CONSTRAINT kb_categories_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.kb_categories(id) ON DELETE RESTRICT;
 
 
 --
@@ -22213,6 +12989,54 @@ ALTER TABLE ONLY public.kb_gaps
 
 ALTER TABLE ONLY public.kb_gaps
     ADD CONSTRAINT kb_gaps_resolved_ticket_id_fkey FOREIGN KEY (resolved_ticket_id) REFERENCES public.tickets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: kb_images kb_images_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_images
+    ADD CONSTRAINT kb_images_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: kb_images kb_images_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_images
+    ADD CONSTRAINT kb_images_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: kb_import_items kb_import_items_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_import_items
+    ADD CONSTRAINT kb_import_items_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: kb_import_items kb_import_items_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_import_items
+    ADD CONSTRAINT kb_import_items_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.kb_import_runs(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: kb_import_runs kb_import_runs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_import_runs
+    ADD CONSTRAINT kb_import_runs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: kb_import_runs kb_import_runs_started_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kb_import_runs
+    ADD CONSTRAINT kb_import_runs_started_by_fkey FOREIGN KEY (started_by) REFERENCES public.users(id) ON DELETE RESTRICT;
 
 
 --
@@ -22272,126 +13096,6 @@ ALTER TABLE ONLY public.locations
 
 
 --
--- Name: maintenance_history maintenance_history_performed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_history
-    ADD CONSTRAINT maintenance_history_performed_by_fkey FOREIGN KEY (performed_by) REFERENCES public.users(id);
-
-
---
--- Name: maintenance_history maintenance_history_schedule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_history
-    ADD CONSTRAINT maintenance_history_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES public.maintenance_schedules(id) ON DELETE CASCADE;
-
-
---
--- Name: maintenance_history maintenance_history_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_history
-    ADD CONSTRAINT maintenance_history_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: maintenance_history maintenance_history_verified_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_history
-    ADD CONSTRAINT maintenance_history_verified_by_fkey FOREIGN KEY (verified_by) REFERENCES public.users(id);
-
-
---
--- Name: maintenance_schedules maintenance_schedules_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_schedules
-    ADD CONSTRAINT maintenance_schedules_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: maintenance_schedules maintenance_schedules_location_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_schedules
-    ADD CONSTRAINT maintenance_schedules_location_id_fkey FOREIGN KEY (location_id) REFERENCES public.locations(id) ON DELETE SET NULL;
-
-
---
--- Name: maintenance_schedules maintenance_schedules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_schedules
-    ADD CONSTRAINT maintenance_schedules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: maintenance_schedules maintenance_schedules_recurring_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.maintenance_schedules
-    ADD CONSTRAINT maintenance_schedules_recurring_ticket_id_fkey FOREIGN KEY (recurring_ticket_id) REFERENCES public.recurring_tickets(id);
-
-
---
--- Name: manager_relationships manager_relationships_manager_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.manager_relationships
-    ADD CONSTRAINT manager_relationships_manager_id_fkey FOREIGN KEY (manager_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: manager_relationships manager_relationships_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.manager_relationships
-    ADD CONSTRAINT manager_relationships_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: manager_relationships manager_relationships_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.manager_relationships
-    ADD CONSTRAINT manager_relationships_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: master_data_requests master_data_requests_onboarding_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.master_data_requests
-    ADD CONSTRAINT master_data_requests_onboarding_request_id_fkey FOREIGN KEY (onboarding_request_id) REFERENCES public.onboarding_requests(id) ON DELETE SET NULL;
-
-
---
--- Name: master_data_requests master_data_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.master_data_requests
-    ADD CONSTRAINT master_data_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: master_data_requests master_data_requests_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.master_data_requests
-    ADD CONSTRAINT master_data_requests_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
-
-
---
--- Name: master_data_requests master_data_requests_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.master_data_requests
-    ADD CONSTRAINT master_data_requests_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
 -- Name: master_data_settings master_data_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -22405,14 +13109,6 @@ ALTER TABLE ONLY public.master_data_settings
 
 ALTER TABLE ONLY public.master_data_settings
     ADD CONSTRAINT master_data_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: mcp_tools mcp_tools_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mcp_tools
-    ADD CONSTRAINT mcp_tools_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 --
@@ -22440,30 +13136,6 @@ ALTER TABLE ONLY public.networks
 
 
 --
--- Name: notification_preferences notification_preferences_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_preferences
-    ADD CONSTRAINT notification_preferences_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: notification_templates notification_templates_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_templates
-    ADD CONSTRAINT notification_templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: notification_templates notification_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_templates
-    ADD CONSTRAINT notification_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- Name: notifications notifications_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -22477,118 +13149,6 @@ ALTER TABLE ONLY public.notifications
 
 ALTER TABLE ONLY public.notifications
     ADD CONSTRAINT notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: offboarding_requests offboarding_requests_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_requests
-    ADD CONSTRAINT offboarding_requests_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: offboarding_requests offboarding_requests_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_requests
-    ADD CONSTRAINT offboarding_requests_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: offboarding_requests offboarding_requests_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_requests
-    ADD CONSTRAINT offboarding_requests_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: offboarding_requests offboarding_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_requests
-    ADD CONSTRAINT offboarding_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: offboarding_task_items offboarding_task_items_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_task_items
-    ADD CONSTRAINT offboarding_task_items_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id);
-
-
---
--- Name: offboarding_task_items offboarding_task_items_assignment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_task_items
-    ADD CONSTRAINT offboarding_task_items_assignment_id_fkey FOREIGN KEY (assignment_id) REFERENCES public.user_assignments(id);
-
-
---
--- Name: offboarding_task_items offboarding_task_items_completed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_task_items
-    ADD CONSTRAINT offboarding_task_items_completed_by_fkey FOREIGN KEY (completed_by) REFERENCES public.users(id);
-
-
---
--- Name: offboarding_task_items offboarding_task_items_offboarding_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_task_items
-    ADD CONSTRAINT offboarding_task_items_offboarding_id_fkey FOREIGN KEY (offboarding_id) REFERENCES public.offboarding_tasks(id) ON DELETE CASCADE;
-
-
---
--- Name: offboarding_tasks offboarding_tasks_initiated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_tasks
-    ADD CONSTRAINT offboarding_tasks_initiated_by_fkey FOREIGN KEY (initiated_by) REFERENCES public.users(id);
-
-
---
--- Name: offboarding_tasks offboarding_tasks_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_tasks
-    ADD CONSTRAINT offboarding_tasks_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: offboarding_tasks offboarding_tasks_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_tasks
-    ADD CONSTRAINT offboarding_tasks_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: offboarding_templates offboarding_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.offboarding_templates
-    ADD CONSTRAINT offboarding_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: office_locations office_locations_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.office_locations
-    ADD CONSTRAINT office_locations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: office_locations office_locations_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.office_locations
-    ADD CONSTRAINT office_locations_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.office_locations(id) ON DELETE SET NULL;
 
 
 --
@@ -22656,62 +13216,6 @@ ALTER TABLE ONLY public.onboarding_requests
 
 
 --
--- Name: onboarding_tasks onboarding_tasks_asset_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_tasks
-    ADD CONSTRAINT onboarding_tasks_asset_request_id_fkey FOREIGN KEY (asset_request_id) REFERENCES public.asset_requests(id) ON DELETE SET NULL;
-
-
---
--- Name: onboarding_tasks onboarding_tasks_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_tasks
-    ADD CONSTRAINT onboarding_tasks_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: onboarding_tasks onboarding_tasks_completed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_tasks
-    ADD CONSTRAINT onboarding_tasks_completed_by_fkey FOREIGN KEY (completed_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: onboarding_tasks onboarding_tasks_depends_on_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_tasks
-    ADD CONSTRAINT onboarding_tasks_depends_on_task_id_fkey FOREIGN KEY (depends_on_task_id) REFERENCES public.onboarding_tasks(id) ON DELETE SET NULL;
-
-
---
--- Name: onboarding_tasks onboarding_tasks_onboarding_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_tasks
-    ADD CONSTRAINT onboarding_tasks_onboarding_request_id_fkey FOREIGN KEY (onboarding_request_id) REFERENCES public.onboarding_requests(id) ON DELETE CASCADE;
-
-
---
--- Name: onboarding_tasks onboarding_tasks_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_tasks
-    ADD CONSTRAINT onboarding_tasks_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id) ON DELETE SET NULL;
-
-
---
--- Name: onboarding_wizard onboarding_wizard_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_wizard
-    ADD CONSTRAINT onboarding_wizard_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- Name: operating_systems operating_systems_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -22768,155 +13272,11 @@ ALTER TABLE ONLY public.organization_feature_flags
 
 
 --
--- Name: organization_features organization_features_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: passkey passkey_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.organization_features
-    ADD CONSTRAINT organization_features_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: permission_sets permission_sets_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.permission_sets
-    ADD CONSTRAINT permission_sets_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: project_activity project_activity_performed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_activity
-    ADD CONSTRAINT project_activity_performed_by_fkey FOREIGN KEY (performed_by) REFERENCES public.users(id);
-
-
---
--- Name: project_activity project_activity_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_activity
-    ADD CONSTRAINT project_activity_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: project_documents project_documents_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_documents
-    ADD CONSTRAINT project_documents_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: project_documents project_documents_document_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_documents
-    ADD CONSTRAINT project_documents_document_id_fkey FOREIGN KEY (document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
-
-
---
--- Name: project_documents project_documents_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_documents
-    ADD CONSTRAINT project_documents_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: project_milestones project_milestones_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_milestones
-    ADD CONSTRAINT project_milestones_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: project_tasks project_tasks_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id);
-
-
---
--- Name: project_tasks project_tasks_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: project_tasks project_tasks_milestone_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_milestone_id_fkey FOREIGN KEY (milestone_id) REFERENCES public.project_milestones(id) ON DELETE SET NULL;
-
-
---
--- Name: project_tasks project_tasks_parent_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_parent_task_id_fkey FOREIGN KEY (parent_task_id) REFERENCES public.project_tasks(id);
-
-
---
--- Name: project_tasks project_tasks_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: project_tasks project_tasks_reviewer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_reviewer_id_fkey FOREIGN KEY (reviewer_id) REFERENCES public.users(id);
-
-
---
--- Name: project_tasks project_tasks_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tasks
-    ADD CONSTRAINT project_tasks_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: project_templates project_templates_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_templates
-    ADD CONSTRAINT project_templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: project_templates project_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_templates
-    ADD CONSTRAINT project_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: project_tickets project_tickets_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tickets
-    ADD CONSTRAINT project_tickets_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: project_tickets project_tickets_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_tickets
-    ADD CONSTRAINT project_tickets_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.passkey
+    ADD CONSTRAINT "passkey_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."user"(id);
 
 
 --
@@ -22960,14 +13320,6 @@ ALTER TABLE ONLY public.projects
 
 
 --
--- Name: projects projects_template_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.projects
-    ADD CONSTRAINT projects_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.project_templates(id);
-
-
---
 -- Name: provider_access_grants provider_access_grants_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23000,107 +13352,11 @@ ALTER TABLE ONLY public.provider_access_grants
 
 
 --
--- Name: provider_action_log provider_action_log_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_action_log
-    ADD CONSTRAINT provider_action_log_api_key_id_fkey FOREIGN KEY (api_key_id) REFERENCES public.provider_api_keys(id);
-
-
---
 -- Name: provider_action_log provider_action_log_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.provider_action_log
     ADD CONSTRAINT provider_action_log_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: provider_api_keys provider_api_keys_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_api_keys
-    ADD CONSTRAINT provider_api_keys_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: provider_api_keys provider_api_keys_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_api_keys
-    ADD CONSTRAINT provider_api_keys_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: provider_api_keys provider_api_keys_required_contract_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_api_keys
-    ADD CONSTRAINT provider_api_keys_required_contract_id_fkey FOREIGN KEY (required_contract_id) REFERENCES public.provider_contracts(id);
-
-
---
--- Name: provider_api_keys provider_api_keys_revoked_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_api_keys
-    ADD CONSTRAINT provider_api_keys_revoked_by_fkey FOREIGN KEY (revoked_by) REFERENCES public.users(id);
-
-
---
--- Name: provider_contract_acknowledgments provider_contract_acknowledgments_contract_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contract_acknowledgments
-    ADD CONSTRAINT provider_contract_acknowledgments_contract_id_fkey FOREIGN KEY (contract_id) REFERENCES public.provider_contracts(id) ON DELETE CASCADE;
-
-
---
--- Name: provider_contracts provider_contracts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contracts
-    ADD CONSTRAINT provider_contracts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: provider_contracts provider_contracts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contracts
-    ADD CONSTRAINT provider_contracts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: provider_contributions provider_contributions_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contributions
-    ADD CONSTRAINT provider_contributions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: provider_contributions provider_contributions_provider_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contributions
-    ADD CONSTRAINT provider_contributions_provider_api_key_id_fkey FOREIGN KEY (provider_api_key_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: provider_contributions provider_contributions_related_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_contributions
-    ADD CONSTRAINT provider_contributions_related_ticket_id_fkey FOREIGN KEY (related_ticket_id) REFERENCES public.tickets(id);
-
-
---
--- Name: provider_sessions provider_sessions_api_key_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_sessions
-    ADD CONSTRAINT provider_sessions_api_key_id_fkey FOREIGN KEY (api_key_id) REFERENCES public.provider_api_keys(id) ON DELETE CASCADE;
 
 
 --
@@ -23128,38 +13384,6 @@ ALTER TABLE ONLY public.public_assets
 
 
 --
--- Name: recurring_ticket_assets recurring_ticket_assets_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_assets
-    ADD CONSTRAINT recurring_ticket_assets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: recurring_ticket_assets recurring_ticket_assets_recurring_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_assets
-    ADD CONSTRAINT recurring_ticket_assets_recurring_ticket_id_fkey FOREIGN KEY (recurring_ticket_id) REFERENCES public.recurring_tickets(id) ON DELETE CASCADE;
-
-
---
--- Name: recurring_ticket_instances recurring_ticket_instances_recurring_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_instances
-    ADD CONSTRAINT recurring_ticket_instances_recurring_ticket_id_fkey FOREIGN KEY (recurring_ticket_id) REFERENCES public.recurring_tickets(id) ON DELETE CASCADE;
-
-
---
--- Name: recurring_ticket_instances recurring_ticket_instances_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_ticket_instances
-    ADD CONSTRAINT recurring_ticket_instances_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
 -- Name: recurring_tickets recurring_tickets_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23168,35 +13392,19 @@ ALTER TABLE ONLY public.recurring_tickets
 
 
 --
--- Name: recurring_tickets recurring_tickets_template_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.recurring_tickets
-    ADD CONSTRAINT recurring_tickets_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.ticket_templates(id) ON DELETE CASCADE;
-
-
---
--- Name: request_activity request_activity_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.request_activity
-    ADD CONSTRAINT request_activity_request_id_fkey FOREIGN KEY (request_id) REFERENCES public.service_requests(id) ON DELETE CASCADE;
-
-
---
--- Name: request_activity request_activity_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.request_activity
-    ADD CONSTRAINT request_activity_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
-
-
---
 -- Name: request_approvals request_approvals_approver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.request_approvals
     ADD CONSTRAINT request_approvals_approver_id_fkey FOREIGN KEY (approver_id) REFERENCES public.users(id);
+
+
+--
+-- Name: request_approvals request_approvals_decided_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_approvals
+    ADD CONSTRAINT request_approvals_decided_by_fkey FOREIGN KEY (decided_by) REFERENCES public.users(id) ON DELETE RESTRICT;
 
 
 --
@@ -23224,102 +13432,6 @@ ALTER TABLE ONLY public.request_approvals
 
 
 --
--- Name: request_subcategories request_subcategories_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.request_subcategories
-    ADD CONSTRAINT request_subcategories_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: role_permissions role_permissions_permission_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.role_permissions
-    ADD CONSTRAINT role_permissions_permission_set_id_fkey FOREIGN KEY (permission_set_id) REFERENCES public.permission_sets(id) ON DELETE CASCADE;
-
-
---
--- Name: role_permissions role_permissions_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.role_permissions
-    ADD CONSTRAINT role_permissions_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.user_roles(id) ON DELETE CASCADE;
-
-
---
--- Name: roles roles_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.roles
-    ADD CONSTRAINT roles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: routing_rules routing_rules_assign_to_team_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.routing_rules
-    ADD CONSTRAINT routing_rules_assign_to_team_id_fkey FOREIGN KEY (assign_to_team_id) REFERENCES public.teams(id) ON DELETE SET NULL;
-
-
---
--- Name: routing_rules routing_rules_assign_to_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.routing_rules
-    ADD CONSTRAINT routing_rules_assign_to_user_id_fkey FOREIGN KEY (assign_to_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: routing_rules routing_rules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.routing_rules
-    ADD CONSTRAINT routing_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: routing_rules routing_rules_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.routing_rules
-    ADD CONSTRAINT routing_rules_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
-
-
---
--- Name: saas_services saas_services_account_owner_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.saas_services
-    ADD CONSTRAINT saas_services_account_owner_fkey FOREIGN KEY (account_owner) REFERENCES public.users(id);
-
-
---
--- Name: saas_services saas_services_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.saas_services
-    ADD CONSTRAINT saas_services_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: service_assets service_assets_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_assets
-    ADD CONSTRAINT service_assets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: service_assets service_assets_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_assets
-    ADD CONSTRAINT service_assets_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id) ON DELETE CASCADE;
-
-
---
 -- Name: service_categories service_categories_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23328,43 +13440,19 @@ ALTER TABLE ONLY public.service_categories
 
 
 --
--- Name: service_credentials service_credentials_credential_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: service_licenses service_licenses_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.service_credentials
-    ADD CONSTRAINT service_credentials_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES public.credentials(id) ON DELETE CASCADE;
-
-
---
--- Name: service_credentials service_credentials_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_credentials
-    ADD CONSTRAINT service_credentials_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.service_licenses
+    ADD CONSTRAINT service_licenses_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
 
 
 --
--- Name: service_owners service_owners_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: service_licenses service_licenses_service_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.service_owners
-    ADD CONSTRAINT service_owners_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: service_owners service_owners_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_owners
-    ADD CONSTRAINT service_owners_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id) ON DELETE CASCADE;
-
-
---
--- Name: service_owners service_owners_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_owners
-    ADD CONSTRAINT service_owners_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.service_licenses
+    ADD CONSTRAINT service_licenses_service_fkey FOREIGN KEY (service_id, organization_id) REFERENCES public.services(id, organization_id) ON DELETE RESTRICT;
 
 
 --
@@ -23408,6 +13496,14 @@ ALTER TABLE ONLY public.service_requests
 
 
 --
+-- Name: service_requests service_requests_license_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_requests
+    ADD CONSTRAINT service_requests_license_id_fkey FOREIGN KEY (license_id) REFERENCES public.service_licenses(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: service_requests service_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23428,7 +13524,15 @@ ALTER TABLE ONLY public.service_requests
 --
 
 ALTER TABLE ONLY public.service_requests
-    ADD CONSTRAINT service_requests_requester_id_fkey FOREIGN KEY (requester_id) REFERENCES public.users(id);
+    ADD CONSTRAINT service_requests_requester_id_fkey FOREIGN KEY (requester_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: service_requests service_requests_seat_given_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_requests
+    ADD CONSTRAINT service_requests_seat_given_by_fkey FOREIGN KEY (seat_given_by) REFERENCES public.users(id) ON DELETE RESTRICT;
 
 
 --
@@ -23448,27 +13552,19 @@ ALTER TABLE ONLY public.service_requests
 
 
 --
--- Name: services services_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.services
-    ADD CONSTRAINT services_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.service_categories(id);
-
-
---
--- Name: services services_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.services
-    ADD CONSTRAINT services_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
-
---
 -- Name: services services_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.services
     ADD CONSTRAINT services_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: services services_vendor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.services
+    ADD CONSTRAINT services_vendor_id_fkey FOREIGN KEY (vendor_id) REFERENCES public.companies(id) ON DELETE RESTRICT;
 
 
 --
@@ -23488,46 +13584,6 @@ ALTER TABLE ONLY public.site_settings
 
 
 --
--- Name: smtp_settings smtp_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.smtp_settings
-    ADD CONSTRAINT smtp_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: software_contacts software_contacts_assigned_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.software_contacts
-    ADD CONSTRAINT software_contacts_assigned_by_fkey FOREIGN KEY (assigned_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: software_contacts software_contacts_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.software_contacts
-    ADD CONSTRAINT software_contacts_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: software_contacts software_contacts_software_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.software_contacts
-    ADD CONSTRAINT software_contacts_software_id_fkey FOREIGN KEY (software_id) REFERENCES public.software(id) ON DELETE CASCADE;
-
-
---
--- Name: software software_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.software
-    ADD CONSTRAINT software_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- Name: support_conversations support_conversations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23541,70 +13597,6 @@ ALTER TABLE ONLY public.support_conversations
 
 ALTER TABLE ONLY public.support_messages
     ADD CONSTRAINT support_messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.support_conversations(id) ON DELETE CASCADE;
-
-
---
--- Name: tags tags_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tags
-    ADD CONSTRAINT tags_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: task_checklist_items task_checklist_items_completed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_checklist_items
-    ADD CONSTRAINT task_checklist_items_completed_by_fkey FOREIGN KEY (completed_by) REFERENCES public.users(id);
-
-
---
--- Name: task_checklist_items task_checklist_items_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_checklist_items
-    ADD CONSTRAINT task_checklist_items_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.project_tasks(id) ON DELETE CASCADE;
-
-
---
--- Name: task_comments task_comments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_comments
-    ADD CONSTRAINT task_comments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: task_comments task_comments_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_comments
-    ADD CONSTRAINT task_comments_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.project_tasks(id) ON DELETE CASCADE;
-
-
---
--- Name: task_time_entries task_time_entries_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_time_entries
-    ADD CONSTRAINT task_time_entries_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: task_time_entries task_time_entries_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_time_entries
-    ADD CONSTRAINT task_time_entries_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.project_tasks(id) ON DELETE CASCADE;
-
-
---
--- Name: task_time_entries task_time_entries_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.task_time_entries
-    ADD CONSTRAINT task_time_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
 
 
 --
@@ -23696,14 +13688,6 @@ ALTER TABLE ONLY public.teams
 
 
 --
--- Name: teams teams_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.teams
-    ADD CONSTRAINT teams_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
-
-
---
 -- Name: telemetry_consent_log telemetry_consent_log_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23741,54 +13725,6 @@ ALTER TABLE ONLY public.telemetry_settings
 
 ALTER TABLE ONLY public.telemetry_settings
     ADD CONSTRAINT telemetry_settings_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: ticket_approvals ticket_approvals_approver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_approvals
-    ADD CONSTRAINT ticket_approvals_approver_id_fkey FOREIGN KEY (approver_id) REFERENCES public.users(id);
-
-
---
--- Name: ticket_approvals ticket_approvals_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_approvals
-    ADD CONSTRAINT ticket_approvals_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_approvals ticket_approvals_workflow_step_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_approvals
-    ADD CONSTRAINT ticket_approvals_workflow_step_id_fkey FOREIGN KEY (workflow_step_id) REFERENCES public.approval_workflow_steps(id);
-
-
---
--- Name: ticket_assets ticket_assets_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_assets
-    ADD CONSTRAINT ticket_assets_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_assets ticket_assets_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_assets
-    ADD CONSTRAINT ticket_assets_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: ticket_assets ticket_assets_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_assets
-    ADD CONSTRAINT ticket_assets_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
 
 
 --
@@ -23832,54 +13768,6 @@ ALTER TABLE ONLY public.ticket_categories
 
 
 --
--- Name: ticket_closure_rules ticket_closure_rules_applies_to_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_closure_rules
-    ADD CONSTRAINT ticket_closure_rules_applies_to_type_id_fkey FOREIGN KEY (applies_to_type_id) REFERENCES public.ticket_types(id);
-
-
---
--- Name: ticket_closure_rules ticket_closure_rules_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_closure_rules
-    ADD CONSTRAINT ticket_closure_rules_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_document_links ticket_document_links_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_document_links
-    ADD CONSTRAINT ticket_document_links_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: ticket_document_links ticket_document_links_document_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_document_links
-    ADD CONSTRAINT ticket_document_links_document_id_fkey FOREIGN KEY (document_id) REFERENCES public.documents(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_document_links ticket_document_links_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_document_links
-    ADD CONSTRAINT ticket_document_links_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
-
-
---
--- Name: ticket_document_links ticket_document_links_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_document_links
-    ADD CONSTRAINT ticket_document_links_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
 -- Name: ticket_field_changes ticket_field_changes_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23909,38 +13797,6 @@ ALTER TABLE ONLY public.ticket_history
 
 ALTER TABLE ONLY public.ticket_history
     ADD CONSTRAINT ticket_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: ticket_kb_links ticket_kb_links_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_kb_links
-    ADD CONSTRAINT ticket_kb_links_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
-
-
---
--- Name: ticket_kb_links ticket_kb_links_kb_article_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_kb_links
-    ADD CONSTRAINT ticket_kb_links_kb_article_id_fkey FOREIGN KEY (kb_article_id) REFERENCES public.kb_articles(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_kb_links ticket_kb_links_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_kb_links
-    ADD CONSTRAINT ticket_kb_links_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
-
-
---
--- Name: ticket_kb_links ticket_kb_links_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_kb_links
-    ADD CONSTRAINT ticket_kb_links_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
 
 
 --
@@ -24080,22 +13936,6 @@ ALTER TABLE ONLY public.ticket_statuses
 
 
 --
--- Name: ticket_tags ticket_tags_tag_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_tags
-    ADD CONSTRAINT ticket_tags_tag_id_fkey FOREIGN KEY (tag_id) REFERENCES public.tags(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_tags ticket_tags_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_tags
-    ADD CONSTRAINT ticket_tags_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
 -- Name: ticket_tasks ticket_tasks_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24152,54 +13992,6 @@ ALTER TABLE ONLY public.ticket_tasks
 
 
 --
--- Name: ticket_templates ticket_templates_assign_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_templates
-    ADD CONSTRAINT ticket_templates_assign_to_fkey FOREIGN KEY (assign_to) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: ticket_templates ticket_templates_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_templates
-    ADD CONSTRAINT ticket_templates_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.ticket_categories(id);
-
-
---
--- Name: ticket_templates ticket_templates_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_templates
-    ADD CONSTRAINT ticket_templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: ticket_templates ticket_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_templates
-    ADD CONSTRAINT ticket_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_time_entries ticket_time_entries_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_time_entries
-    ADD CONSTRAINT ticket_time_entries_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_time_entries ticket_time_entries_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_time_entries
-    ADD CONSTRAINT ticket_time_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
-
-
---
 -- Name: ticket_types ticket_types_approval_workflow_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24221,30 +14013,6 @@ ALTER TABLE ONLY public.ticket_types
 
 ALTER TABLE ONLY public.ticket_types
     ADD CONSTRAINT ticket_types_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_watchers ticket_watchers_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_watchers
-    ADD CONSTRAINT ticket_watchers_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tickets(id) ON DELETE CASCADE;
-
-
---
--- Name: ticket_watchers ticket_watchers_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ticket_watchers
-    ADD CONSTRAINT ticket_watchers_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: tickets tickets_ai_category_match_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_ai_category_match_id_fkey FOREIGN KEY (ai_category_match_id) REFERENCES public.ai_category_matches(id) ON DELETE SET NULL;
 
 
 --
@@ -24296,22 +14064,6 @@ ALTER TABLE ONLY public.tickets
 
 
 --
--- Name: tickets tickets_created_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_created_by_provider_id_fkey FOREIGN KEY (created_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
--- Name: tickets tickets_deleted_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_deleted_by_provider_id_fkey FOREIGN KEY (deleted_by_provider_id) REFERENCES public.provider_api_keys(id);
-
-
---
 -- Name: tickets tickets_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24325,14 +14077,6 @@ ALTER TABLE ONLY public.tickets
 
 ALTER TABLE ONLY public.tickets
     ADD CONSTRAINT tickets_first_viewed_by_fkey FOREIGN KEY (first_viewed_by) REFERENCES public.users(id);
-
-
---
--- Name: tickets tickets_last_modified_by_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_last_modified_by_provider_id_fkey FOREIGN KEY (last_modified_by_provider_id) REFERENCES public.provider_api_keys(id);
 
 
 --
@@ -24360,14 +14104,6 @@ ALTER TABLE ONLY public.tickets
 
 
 --
--- Name: tickets tickets_subcategory_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_subcategory_id_fkey FOREIGN KEY (subcategory_id) REFERENCES public.request_subcategories(id) ON DELETE SET NULL;
-
-
---
 -- Name: tickets tickets_team_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24384,27 +14120,11 @@ ALTER TABLE ONLY public.tickets
 
 
 --
--- Name: tickets tickets_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: twoFactor twoFactor_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE SET NULL;
-
-
---
--- Name: user_assignment_history user_assignment_history_assignment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_assignment_history
-    ADD CONSTRAINT user_assignment_history_assignment_id_fkey FOREIGN KEY (assignment_id) REFERENCES public.user_assignments(id) ON DELETE CASCADE;
-
-
---
--- Name: user_assignment_history user_assignment_history_performed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_assignment_history
-    ADD CONSTRAINT user_assignment_history_performed_by_fkey FOREIGN KEY (performed_by) REFERENCES public.users(id);
+ALTER TABLE ONLY public."twoFactor"
+    ADD CONSTRAINT "twoFactor_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."user"(id);
 
 
 --
@@ -24448,70 +14168,6 @@ ALTER TABLE ONLY public.user_assignments
 
 
 --
--- Name: user_group_memberships user_group_memberships_added_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_added_by_fkey FOREIGN KEY (added_by) REFERENCES public.users(id);
-
-
---
--- Name: user_group_memberships user_group_memberships_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.user_groups(id) ON DELETE CASCADE;
-
-
---
--- Name: user_group_memberships user_group_memberships_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_group_memberships
-    ADD CONSTRAINT user_group_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: user_groups user_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: user_groups user_groups_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.users(id);
-
-
---
--- Name: user_groups user_groups_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_groups
-    ADD CONSTRAINT user_groups_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.user_groups(id) ON DELETE SET NULL;
-
-
---
--- Name: user_help_dismissals user_help_dismissals_help_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_help_dismissals
-    ADD CONSTRAINT user_help_dismissals_help_id_fkey FOREIGN KEY (help_id) REFERENCES public.contextual_help(id) ON DELETE CASCADE;
-
-
---
--- Name: user_help_dismissals user_help_dismissals_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_help_dismissals
-    ADD CONSTRAINT user_help_dismissals_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
 -- Name: user_notes user_notes_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24533,46 +14189,6 @@ ALTER TABLE ONLY public.user_notes
 
 ALTER TABLE ONLY public.user_roles
     ADD CONSTRAINT user_roles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
--- Name: user_service_access user_service_access_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_service_access
-    ADD CONSTRAINT user_service_access_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: user_service_access user_service_access_granted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_service_access
-    ADD CONSTRAINT user_service_access_granted_by_fkey FOREIGN KEY (granted_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: user_service_access user_service_access_revoked_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_service_access
-    ADD CONSTRAINT user_service_access_revoked_by_fkey FOREIGN KEY (revoked_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
-
---
--- Name: user_service_access user_service_access_service_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_service_access
-    ADD CONSTRAINT user_service_access_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id) ON DELETE CASCADE;
-
-
---
--- Name: user_sessions user_sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.user_sessions
-    ADD CONSTRAINT user_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 
 --
@@ -24624,42 +14240,10 @@ ALTER TABLE ONLY public.users
 
 
 --
--- Name: workspace_members workspace_members_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspace_members
-    ADD CONSTRAINT workspace_members_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON DELETE SET NULL;
-
-
---
--- Name: workspace_members workspace_members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspace_members
-    ADD CONSTRAINT workspace_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
-
---
--- Name: workspace_members workspace_members_workspace_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspace_members
-    ADD CONSTRAINT workspace_members_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES public.workspaces(id) ON DELETE CASCADE;
-
-
---
--- Name: workspaces workspaces_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workspaces
-    ADD CONSTRAINT workspaces_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
-
---
 -- PostgreSQL database dump complete
 --
 
-\unrestrict QH3wgHWHMd4LAj5VShf9Kvt3NkqEDbYYIhRBhBCiIMvtrAqtICsFTF0Lleq86eI
+\unrestrict S4eb08iWBHNeDkLJUjYEsFCekbzkX8oLgK7zKOIxDHTF3wg3cXXpPBcrxHLMVOq
 
 --
 -- Seed data: ticket status templates (carried over from the previous
@@ -24682,38 +14266,25 @@ INSERT INTO public.ticket_status_templates (id, name, color, icon, description, 
 INSERT INTO public.ticket_status_templates (id, name, color, icon, description, base_status, sla_paused, is_default, is_system, sort_order) VALUES ('de52cd7e-371d-4434-84a6-d485c5812e44', 'Closed', '#64748b', 'check', 'Ticket complete', 'closed', false, false, true, 80) ON CONFLICT (name) DO NOTHING;
 INSERT INTO public.ticket_status_templates (id, name, color, icon, description, base_status, sla_paused, is_default, is_system, sort_order) VALUES ('1e774140-6f45-462b-bdb4-e0ea84b23715', 'Cancelled', '#374151', 'x-circle', 'Ticket cancelled or aborted', 'closed', false, false, false, 90) ON CONFLICT (name) DO NOTHING;
 
-
 --
--- Folded in after the 2026-08-17 dump (schema-qualified: pg_dump resets
--- search_path to ''). Migration 098: kb_article_feedback, used by the public
--- KB "Was this helpful?" endpoint.
+-- audit_log ACL (migration 099, section 5): UPDATE / DELETE / TRUNCATE are
+-- revoked from PUBLIC and from the table owner, whoever that is on this
+-- install. The triggers are the other layer; neither is relied on alone.
 --
 
-CREATE TABLE IF NOT EXISTS public.kb_article_feedback (
-    id uuid DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
-    article_id uuid NOT NULL REFERENCES public.kb_articles(id) ON DELETE CASCADE,
-    session_id character varying(64) NOT NULL,
-    is_helpful boolean NOT NULL,
-    feedback_text text,
-    feedback_category character varying(50),
-    source character varying(30) DEFAULT 'public_kb'::character varying NOT NULL,
-    ip_address character varying(45),
-    user_agent text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_log FROM PUBLIC;
 
--- One vote per anonymous session per article (the route checks first; this
--- makes the rule hold under concurrent submissions too).
-CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_article_feedback_article_session
-    ON public.kb_article_feedback USING btree (article_id, session_id);
+DO $$
+BEGIN
+  EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_log FROM %I',
+                 pg_catalog.pg_get_userbyid((SELECT relowner FROM pg_catalog.pg_class
+                                              WHERE oid = 'public.audit_log'::pg_catalog.regclass)));
+END $$;
 
 
 --
 -- Migration ledger: mark every migration folded into this file as applied so
--- the entrypoint's loop skips them. NOTE the explicit `public.` qualification:
--- pg_dump ends by resetting search_path to '', so unqualified DDL appended
--- after the dump fails with "no schema has been selected to create in".
--- the entrypoint's loop skips them on a fresh install (see header note 2).
+-- the entrypoint's loop skips them on a fresh install (see header note 3).
 --
 
 CREATE TABLE IF NOT EXISTS public.schema_migrations (
@@ -24732,5 +14303,23 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('095_kb_render_and_sources'),
     ('096_kb_categories_sort_order'),
     ('097_mtp_write_provenance'),
-    ('098_kb_article_feedback')
+    ('098_kb_article_feedback'),
+    ('099_audit_log_append_only'),
+    ('100_contact_request_erasure'),
+    ('101_kb_category_nesting'),
+    ('102_audit_log_hash_utf8'),
+    ('103_kb_import'),
+    ('104_ticket_status_derived_columns'),
+    ('105_kb_feedback_per_user'),
+    ('106_ai_prompt_versions'),
+    ('107_item_links'),
+    ('108_item_links_asset_tickets'),
+    ('109_people_roles_and_asset_ownership'),
+    ('110_owner_approves_requests'),
+    ('111_services_model'),
+    ('112_request_seats'),
+    ('113_license_seat_kinds'),
+    ('114_two_factor_and_passkeys'),
+    ('115_approval_chain'),
+    ('116_drop_unused_tables')
 ON CONFLICT (version) DO NOTHING;

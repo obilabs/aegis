@@ -20,8 +20,8 @@ import { NextRequest, NextResponse } from 'next/server'
  * route answered 204, and a DELETE that failed left a committed `contact_purged`
  * row describing a purge that never happened.
  *
- * Until migration 100 a contact named on an `access_requests`, `asset_requests`
- * or `offboarding_requests` row could not be deleted at all — those FKs were
+ * Until migration 100 a contact named on an access, asset or offboarding
+ * request (tables removed in 116) could not be deleted at all — those FKs were
  * ON DELETE SET NULL against NOT NULL columns, so Postgres refused the parent
  * delete and this route answered 500 forever. Those records are anonymised now
  * rather than deleted or blocking, and the audit payload reports how many of

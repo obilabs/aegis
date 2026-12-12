@@ -24,7 +24,7 @@ vi.mock('@/lib/db', () => ({
             content_format: 'html', category_id: 'cat-1', visibility: state.visibility,
             visible_to_roles: [], visible_to_companies: [], visible_to_locations: [],
             visible_to_departments: [], visible_to_job_titles: [],
-            visible_to_employment_types: [], visible_to_contact_groups: [],
+            visible_to_employment_types: [],
             author_id: null,
           }],
         }

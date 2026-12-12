@@ -11,11 +11,9 @@ interface Impact {
   credentials: number
   kb_articles: number
   documents: number
-  access_requests: number
   group_memberships: number
   asset_assignments: number
   onboarding_requests: number
-  offboarding_requests: number
   projects: number
   team_memberships: number
   service_ownerships: number
@@ -68,7 +66,6 @@ export default function DeleteContactDialog({
         { label: 'Group memberships', count: impact.group_memberships },
         { label: 'Team memberships', count: impact.team_memberships },
         { label: 'Projects', count: impact.projects },
-        { label: 'Access requests', count: impact.access_requests },
         { label: 'Service ownerships', count: impact.service_ownerships },
       ].filter(i => i.count > 0)
     : []

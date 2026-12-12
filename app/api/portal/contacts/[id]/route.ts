@@ -53,7 +53,7 @@ export async function GET(
         COALESCE(mgr.is_deleted, false) as manager_is_former,
         u.id as user_id,
         u.email as user_email,
-        r.name as user_role
+        ur.name as user_role
       FROM contacts c
       LEFT JOIN companies cl ON c.company_id = cl.id
       LEFT JOIN departments d ON c.department_id = d.id
@@ -61,7 +61,7 @@ export async function GET(
       LEFT JOIN locations l ON c.location_id = l.id
       LEFT JOIN contacts mgr ON mgr.id = c.reports_to_id AND mgr.organization_id = c.organization_id
       LEFT JOIN users u ON u.contact_id = c.id
-      LEFT JOIN roles r ON u.role_id = r.id
+      LEFT JOIN user_roles ur ON ur.id = u.role_id AND ur.organization_id = c.organization_id
       WHERE c.id = $1 AND c.organization_id = $2 AND c.is_deleted = false
     `, [id, orgId])
 

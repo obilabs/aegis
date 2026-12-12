@@ -118,7 +118,10 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // Bumped to 32 (2026-12-11) for `aegis-license-costs`, added with Requests >
 // License costs and the license_costs capability; `aegis-services-licenses`
 // (cost per seat, Cost not entered) and `aegis-roles-permissions` follow it.
-export const CONTENT_VERSION = 32
+// Bumped to 33 (2026-12-12): the acknowledgment article no longer describes
+// contact groups (that audience was removed with migration 116); it describes
+// the Acknowledgment Audience and Visibility settings the editor has.
+export const CONTENT_VERSION = 33
 
 interface SystemArticle {
   slug: string
@@ -1027,21 +1030,15 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h4>Combined Deadlines</h4>
 <p>If both a fixed date and relative days are set, the <strong>earlier</strong> of the two is used as the effective deadline. This ensures compliance regardless of which deadline comes first.</p>
 
-<h3>Targeting Specific Groups</h3>
-<p>By default, all authenticated users in the organization are required to acknowledge a policy. To target specific groups:</p>
-<ol>
-<li>Create contact groups (e.g., "Engineering", "Finance", "All Employees")</li>
-<li>Assign contacts to the appropriate groups</li>
-<li>On the policy, set <strong>Visible To Contact Groups</strong> to the group(s) that should acknowledge</li>
-<li>Set <strong>Visibility</strong> to "Private" so the policy is only visible to those groups</li>
-</ol>
-<p>When groups are specified:</p>
+<h3>Choosing Who Must Acknowledge</h3>
+<p>The <strong>Acknowledgment Audience</strong> on the policy decides who owes an acknowledgment:</p>
 <ul>
-<li>Only contacts in those groups see the policy</li>
-<li>Only contacts in those groups are counted in the "total required" for compliance tracking</li>
-<li>The acknowledgment pending list only shows the policy to targeted contacts</li>
+<li><strong>All employees</strong> (the default) &mdash; every employee. Customers, vendors and partners are not asked.</li>
+<li><strong>Specific audience</strong> &mdash; pick one or more roles, departments, job titles, employment types, companies or locations. A person owes the acknowledgment if they match <em>any</em> of them.</li>
+<li><strong>Nobody</strong> &mdash; informational only; no acknowledgment is tracked.</li>
 </ul>
-<p>If no groups are specified (empty array), the policy targets all authenticated users in the organization &mdash; the default behavior.</p>
+<p>Only the people in the audience are counted in the "total required" for compliance tracking, and only they see the policy in their pending list.</p>
+<p>Who can <em>read</em> the policy is a separate setting: its <strong>Visibility</strong>. To show a policy only to some people, set Visibility to "Private" and choose the same kind of audience (roles, companies, locations, departments, job titles or employment types).</p>
 
 <h3>Viewing Compliance Status</h3>
 <p>The <strong>Policies</strong> page shows compliance metrics for each policy:</p>
@@ -1069,7 +1066,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-policy-management">Policy &amp; Procedure Management</a></li>
 <li><a href="/portal/kb/aegis-soc2-guide">SOC 2 Compliance with Aegis</a></li>
 </ul>`,
-    contentPlain: `Acknowledgment & Compliance Tracking. Aegis lets you require employees to acknowledge policies. Enable "Requires Acknowledgment" on a policy to add it to users' pending list. Two deadline types: Fixed Date (specific date for all users) and Relative (acknowledgment_days from contact's start_date or created_at). If both are set, the earlier deadline is used. Target specific groups by setting Visible To Contact Groups and visibility to Private. Compliance metrics: Total Assigned, Acknowledged, Pending, Overdue, Compliance %. Overdue means the user's effective deadline has passed without acknowledgment. For relative deadlines, overdue is calculated per-user based on their start date.`,
+    contentPlain: `Acknowledgment & Compliance Tracking. Aegis lets you require employees to acknowledge policies. Enable "Requires Acknowledgment" on a policy to add it to users' pending list. Two deadline types: Fixed Date (specific date for all users) and Relative (acknowledgment_days from contact's start_date or created_at). If both are set, the earlier deadline is used. Choose who must acknowledge with the Acknowledgment Audience: All employees (default), a Specific audience (any of chosen roles, departments, job titles, employment types, companies or locations), or Nobody. Who can read it is the separate Visibility setting; Private limits it to a chosen audience of the same kinds. Compliance metrics: Total Assigned, Acknowledged, Pending, Overdue, Compliance %. Overdue means the user's effective deadline has passed without acknowledgment. For relative deadlines, overdue is calculated per-user based on their start date.`,
   },
   {
     slug: 'aegis-soc2-guide',
