@@ -123,7 +123,8 @@ jobs:
 
       - name: Build the schema the way a fresh install does
         # Mirrors docker-entrypoint.sh: init.sql first, then any migration not
-        # already recorded in schema_migrations (init.sql pre-populates 088-097).
+        # already recorded in schema_migrations (init.sql marks every migration it
+        # folds in as applied).
         run: |
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -q -f database/init.sql
@@ -205,23 +206,3 @@ jobs:
         # requester would approve their own); one waiting step per request;
         # 115 running twice.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/approval-chain.integration.test.sql
-
-      - name: Migration 111 moves real data
-        # A second database built up to 110 only, loaded with data in the old
-        # shape (applications with costs and owners, software, the old services
-        # tables). 111 runs on it, then runs again and must change nothing.
-        run: |
-          set -euo pipefail
-          psql -q -c "CREATE DATABASE aegis_m110;"
-          export PGDATABASE=aegis_m110
-          psql -v ON_ERROR_STOP=1 -q -f database/init.sql
-          psql -v ON_ERROR_STOP=1 -q -c "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());"
-          for migration in database/migrations/*.sql; do
-            name="$(basename "$migration" .sql)"
-            if [ "${name%%_*}" -ge 111 ]; then continue; fi
-            applied="$(psql -t -A -c "SELECT 1 FROM schema_migrations WHERE version = '$name';")"
-            if [ "$applied" = "1" ]; then continue; fi
-            psql -v ON_ERROR_STOP=1 -q -f "$migration"
-            psql -q -c "INSERT INTO schema_migrations (version) VALUES ('$name');"
-          done
-          psql -v ON_ERROR_STOP=1 -f database/tests/services-model-migration.integration.test.sql

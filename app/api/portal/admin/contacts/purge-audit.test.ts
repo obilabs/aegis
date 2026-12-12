@@ -83,11 +83,12 @@ function mockClient(opts: {
       if (sql.startsWith('DELETE FROM contacts')) {
         return { rows: [], rowCount: opts.deleted ?? 1 }
       }
-      // countContactAnonymisations: one UNION ALL over the stamped columns.
+      // countContactAnonymisations: one query over the stamped columns (a
+      // UNION ALL when there is more than one).
       // Answered with a row per column so the routes have something real to
       // put in the payload — a fake that returned nothing here would let an
       // always-zero count pass unnoticed.
-      if (sql.includes('UNION ALL') && sql.includes('COUNT(*)')) {
+      if (sql.includes('COUNT(*) AS n')) {
         return {
           rows: CONTACT_ERASURE_STAMPED_COLUMNS.map((c, i) => ({
             col: `${c.table}.${c.column}`,
@@ -169,8 +170,8 @@ describe('DELETE /api/portal/admin/contacts/[id]/purge', () => {
   })
 
   it('counts what is anonymised BEFORE the delete nulls the links', async () => {
-    // Until migration 100 a contact named on an access, asset or offboarding
-    // request could not be purged at all: those FKs were ON DELETE SET NULL
+    // Until migration 100 a contact named on a request (then access, asset and
+    // offboarding requests; a catalog request since 110) could not be purged: those FKs were ON DELETE SET NULL
     // against NOT NULL columns, so Postgres refused the delete and this route
     // answered 500 forever. Those records are anonymised now, and the trail
     // has to say so — "what happened to this person's data" has two halves,

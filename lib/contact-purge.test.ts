@@ -53,7 +53,7 @@ const key = (c: { table: string; column: string; disposition: string }) =>
 describe('contact link classification', () => {
   it('matches the list the database test checks against pg_constraint', () => {
     const fromSql = classificationFromSql()
-    expect(fromSql.length).toBeGreaterThan(20) // sanity: the parse found rows
+    expect(fromSql.length).toBeGreaterThan(10) // sanity: the parse found rows
 
     expect([...CONTACT_LINK_COLUMNS].map(key).sort())
       .toEqual(fromSql.map(key).sort())
@@ -87,10 +87,10 @@ describe('contact link classification', () => {
     for (const c of CONTACT_ERASURE_STAMPED_COLUMNS) {
       expect(c.disposition, `${c.table}.${c.column} is stamped but not detached`).toBe('detach')
     }
-    // And it is exactly the five that used to block the purge plus the catalog
-    // request (migration 110), so another added without a decision does not
-    // slip in unnoticed.
-    expect(CONTACT_ERASURE_STAMPED_COLUMNS).toHaveLength(6)
+    // And it is exactly the catalog request's requester (migration 110; the
+    // five request columns of migration 100 went with their tables in 116), so
+    // another added without a decision does not slip in unnoticed.
+    expect(CONTACT_ERASURE_STAMPED_COLUMNS).toHaveLength(1)
   })
 
   it('gives every column a reason, because the next person has to decide too', () => {
@@ -194,7 +194,7 @@ describe('countContactAnonymisations', () => {
     const client = {
       query: vi.fn(async (sql: string) => {
         seen.push(sql)
-        return rows({ 'access_requests.requester_id': 2, 'offboarding_requests.contact_id': 1 })
+        return rows({ 'service_requests.requester_id': 3 })
       }),
     }
 
@@ -207,8 +207,7 @@ describe('countContactAnonymisations', () => {
     expect(res.total).toBe(3)
     // Only the columns that had rows, so the audit payload stays readable.
     expect(res.byColumn).toEqual({
-      'access_requests.requester_id': 2,
-      'offboarding_requests.contact_id': 1,
+      'service_requests.requester_id': 3,
     })
   })
 

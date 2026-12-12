@@ -89,16 +89,22 @@ local build along with everything else; omit it in the inner loop.
 ## Database
 
 - **Fresh install:** `psql -f database/init.sql` — COMPLETE on its own
-  (~281 tables, all migrations 088-097 folded in, consolidated 2026-08-17). It
+  (141 tables, every migration through 116 folded in, rebuilt 2026-12-12). It
   also pre-populates `schema_migrations`, so the entrypoint's migration loop
-  correctly skips everything on a fresh database.
+  correctly skips everything on a fresh database. It re-applies the audit_log
+  ACL from migration 099 after the dump (the dump is `--no-privileges`).
 
   Verified, not assumed: a database built from this file was diffed against one
-  built from the old init.sql + all 10 migrations. Identical inventories — 303
-  tables / 4342 columns / 1143 constraints / 937 indexes / 20 triggers — with
-  the only textual differences being Postgres re-normalising `CHECK ... ANY
-  (ARRAY[...])` (inline vs ALTER TABLE form; both enforce identically, tested)
-  and pg_dump's random restrict-nonce line.
+  built from the previous init.sql + every migration through 116. Identical
+  schema dumps (ACL included) and seed rows, the only textual differences being
+  Postgres re-normalising `CHECK ... ANY (ARRAY[...])` (inline vs ALTER TABLE
+  form; both enforce identically) and pg_dump's random restrict-nonce line.
+
+  **No unused tables.** Migration 116 dropped the tables no application code
+  used (most came from the early bulk schema loads) and every
+  `*_legacy_backup` copy: nothing before v1.0.0 is carried over. Do not add a
+  table without the code that uses it, and do not keep a safety copy of a
+  table a migration retires.
 
   **Regenerating it: always `--exclude-schema=pgboss`.** pg-boss creates its own
   schema at runtime and baking it in caused the drift fixed in 376907d — a
@@ -177,8 +183,8 @@ the one `service_owner` link (resolved by `serviceOwnerUserId()`); a seat is a
 number. Read and write through `lib/services.ts` and
 `/api/portal/settings/services/*` (Settings > Services). The old `software`,
 `saas_services`, `user_service_access`, `service_owners` and the billing-style
-`services` tables are gone; tables that held rows were kept as
-`*_legacy_backup` with no foreign keys. Do not bring any of them back.
+`services` tables are gone (111 kept copies of those that held rows;
+116 dropped the copies). Do not bring any of them back.
 
 Migration 113: `service_licenses.seat_limit` is `fixed` (seat_count set),
 `unlimited` or `not_entered` (CHECK keeps the two in step; never treat
@@ -267,8 +273,8 @@ with a bearer key issued from the unified `/portal/settings/api-keys` page
 (key type "Aegis MTP pairing"). There is no `/portal/settings/integrations/mtp`.
 Storage backend (after migration 092): `api_keys` table with
 `key_type = 'aegis-mtp-pairing'`. Pre-migration this lived in
-`mtp_pairings`; that table was dropped and snapshotted to
-`mtp_pairings_legacy_backup` for forensic recovery.
+`mtp_pairings`; that table was dropped (its snapshot copy went in
+migration 116).
 
 Two security gates protect the key:
 
