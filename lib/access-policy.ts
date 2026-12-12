@@ -25,3 +25,16 @@ export function allows(
   return true
 }
 
+
+/**
+ * Pure: may this viewer use the staff controls on a ticket page (claim,
+ * status, edit, internal notes, tasks, links)? The answer from
+ * /api/portal/permissions; an end user ("own" ticket access) may not, and the
+ * APIs refuse them anyway. Unknown (still loading) counts as no.
+ */
+export function isStaffViewer(
+  perms: { adminAccess?: boolean; ticketAccess?: string } | null | undefined,
+): boolean {
+  if (!perms) return false
+  return perms.adminAccess === true || (!!perms.ticketAccess && perms.ticketAccess !== 'own')
+}

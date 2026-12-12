@@ -32,7 +32,13 @@ export async function GET() {
       userCount,
     })
   } catch (error) {
-    // If table doesn't exist yet, setup is required
+    // The database could not be read (down, restarting, recovering). Saying
+    // "setup required" here sent signed-in people to the create-admin page.
+    if ((error as { code?: string })?.code !== '42P01') {
+      console.error('[setup] status check failed:', error)
+      return NextResponse.json({ error: 'Database unavailable' }, { status: 503 })
+    }
+    // The users table does not exist yet: a brand-new database, setup is required.
     return NextResponse.json({
       setupRequired: true,
       wizardRequired: false,

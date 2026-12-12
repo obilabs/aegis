@@ -43,7 +43,8 @@ export async function GET(
         a.install_date,
         a.notes,
         a.contact_id,
-        CONCAT(c.first_name, ' ', c.last_name) as contact_name,
+        -- NULL when nobody is assigned (CONCAT alone gives ' ').
+        NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), '') as contact_name,
         c.is_deleted as contact_is_deleted,
         c.email as contact_email,
         c.phone as contact_phone,

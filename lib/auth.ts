@@ -6,6 +6,7 @@ import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
 import { createAuthMiddleware, APIError } from 'better-auth/api'
 import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
+import { recordSignIn } from '@/lib/last-sign-in'
 import { resolveSecret } from '@/lib/secret-bootstrap'
 import { setupTokenFromHeaders, verifySetupToken } from '@/lib/first-run-token'
 import {
@@ -446,6 +447,18 @@ export const auth = betterAuth({
         console.error('[auth.hooks.after] audit log failed:', err)
       }
     }),
+  },
+
+  // Settings > Users "Last login" (lib/last-sign-in.ts): every completed
+  // sign-in creates a session, whatever the method.
+  databaseHooks: {
+    session: {
+      create: {
+        after: async (session) => {
+          await recordSignIn(pool, session as { userId?: string; impersonatedBy?: string | null })
+        },
+      },
+    },
   },
 
   session: {
