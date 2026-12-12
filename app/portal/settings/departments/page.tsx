@@ -18,8 +18,18 @@ interface Department {
   code: string | null
   description: string | null
   parent_id: string | null
+  head_contact_id: string | null
+  head_name: string | null
   employee_count: number
 }
+
+interface Person {
+  id: string
+  first_name: string | null
+  last_name: string | null
+}
+
+const personName = (p: Person) => [p.first_name, p.last_name].filter(Boolean).join(' ')
 
 export default function DepartmentsPage() {
   const [departments, setDepartments] = useState<Department[]>([])
@@ -34,7 +44,8 @@ export default function DepartmentsPage() {
 
   // Inline edit
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState({ name: '', code: '', description: '' })
+  const [editForm, setEditForm] = useState({ name: '', code: '', description: '', head_contact_id: '' })
+  const [people, setPeople] = useState<Person[]>([])
   const [editSaving, setEditSaving] = useState(false)
 
   // Delete
@@ -42,6 +53,11 @@ export default function DepartmentsPage() {
 
   useEffect(() => {
     fetchDepartments()
+    // People to choose a department head from.
+    fetch('/api/portal/contacts')
+      .then((res) => (res.ok ? res.json() : { contacts: [] }))
+      .then((data) => setPeople(data.contacts || []))
+      .catch(() => setPeople([]))
   }, [])
 
   async function fetchDepartments() {
@@ -66,7 +82,11 @@ export default function DepartmentsPage() {
       const res = await fetch('/api/portal/departments/quick', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: addForm.name.trim() }),
+        body: JSON.stringify({
+          name: addForm.name.trim(),
+          code: addForm.code.trim() || null,
+          description: addForm.description.trim() || null,
+        }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -88,12 +108,13 @@ export default function DepartmentsPage() {
       name: dept.name,
       code: dept.code || '',
       description: dept.description || '',
+      head_contact_id: dept.head_contact_id || '',
     })
   }
 
   function cancelEdit() {
     setEditingId(null)
-    setEditForm({ name: '', code: '', description: '' })
+    setEditForm({ name: '', code: '', description: '', head_contact_id: '' })
   }
 
   async function handleSaveEdit() {
@@ -107,6 +128,7 @@ export default function DepartmentsPage() {
           name: editForm.name.trim(),
           code: editForm.code.trim() || null,
           description: editForm.description.trim() || null,
+          head_contact_id: editForm.head_contact_id || null,
         }),
       })
       if (!res.ok) {
@@ -312,9 +334,10 @@ export default function DepartmentsPage() {
         <div className="bg-slate-800 rounded-lg border border-slate-700 overflow-hidden">
           {/* Table header */}
           <div className="px-4 py-3 border-b border-slate-700 grid grid-cols-12 gap-4 text-xs font-medium text-slate-500 uppercase tracking-wider">
-            <div className="col-span-4">Name</div>
+            <div className="col-span-3">Name</div>
             <div className="col-span-2">Code</div>
-            <div className="col-span-3">Description</div>
+            <div className="col-span-2">Description</div>
+            <div className="col-span-2">Head</div>
             <div className="col-span-1 text-right">Employees</div>
             <div className="col-span-2 text-right">Actions</div>
           </div>
@@ -327,9 +350,10 @@ export default function DepartmentsPage() {
                   /* Editing row */
                   <div className="px-4 py-3 bg-slate-900/50">
                     <div className="grid grid-cols-12 gap-4 items-center">
-                      <div className="col-span-4">
+                      <div className="col-span-3">
                         <input
                           type="text"
+                          aria-label="Name"
                           value={editForm.name}
                           onChange={(e) =>
                             setEditForm({ ...editForm, name: e.target.value })
@@ -357,7 +381,7 @@ export default function DepartmentsPage() {
                           }}
                         />
                       </div>
-                      <div className="col-span-3">
+                      <div className="col-span-2">
                         <input
                           type="text"
                           value={editForm.description}
@@ -374,6 +398,23 @@ export default function DepartmentsPage() {
                             if (e.key === 'Escape') cancelEdit()
                           }}
                         />
+                      </div>
+                      <div className="col-span-2">
+                        <select
+                          aria-label="Head of department"
+                          value={editForm.head_contact_id}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, head_contact_id: e.target.value })
+                          }
+                          className="w-full px-2 py-1.5 bg-slate-900 border border-slate-600 rounded text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50"
+                        >
+                          <option value="">No head</option>
+                          {people.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {personName(p)}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div className="col-span-1" />
                       <div className="col-span-2 flex items-center justify-end gap-1">
@@ -398,7 +439,7 @@ export default function DepartmentsPage() {
                 ) : (
                   /* Display row */
                   <div className="px-4 py-3 grid grid-cols-12 gap-4 items-center group hover:bg-slate-700/20 transition-colors">
-                    <div className="col-span-4 flex items-center gap-2 min-w-0">
+                    <div className="col-span-3 flex items-center gap-2 min-w-0">
                       <BuildingOffice2Icon className="h-4 w-4 text-brand-400 flex-shrink-0" />
                       <span className="text-sm font-medium text-slate-200 truncate">
                         {dept.name}
@@ -413,11 +454,16 @@ export default function DepartmentsPage() {
                         <span className="text-xs text-slate-600">--</span>
                       )}
                     </div>
-                    <div className="col-span-3">
+                    <div className="col-span-2">
                       <span className="text-sm text-slate-400 truncate block">
                         {dept.description || (
                           <span className="text-slate-600">--</span>
                         )}
+                      </span>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-sm text-slate-400 truncate block">
+                        {dept.head_name || <span className="text-slate-600">--</span>}
                       </span>
                     </div>
                     <div className="col-span-1 text-right">
