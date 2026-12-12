@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
 import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { DEPARTMENT_SELECT } from '@/lib/departments'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -9,6 +10,8 @@ const updateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   code: z.string().max(20).optional().nullable(),
   description: z.string().max(1000).optional().nullable(),
+  /** Who heads the department: a current contact of this organization, or null. */
+  head_contact_id: z.string().uuid().optional().nullable(),
 })
 
 export async function PATCH(
@@ -62,6 +65,21 @@ export async function PATCH(
       paramIndex++
     }
 
+    if (parsed.data.head_contact_id !== undefined) {
+      if (parsed.data.head_contact_id !== null) {
+        const head = await pool.query(
+          `SELECT 1 FROM contacts WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+          [parsed.data.head_contact_id, orgId]
+        )
+        if (head.rows.length === 0) {
+          return NextResponse.json({ error: 'Choose a current person as the head' }, { status: 400 })
+        }
+      }
+      updates.push(`head_contact_id = $${paramIndex}`)
+      values.push(parsed.data.head_contact_id)
+      paramIndex++
+    }
+
     if (updates.length === 0) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
     }
@@ -71,7 +89,7 @@ export async function PATCH(
     const result = await pool.query(
       `UPDATE departments SET ${updates.join(', ')}
        WHERE id = $1 AND organization_id = $2
-       RETURNING id, name, code, description, parent_id, employee_count`,
+       RETURNING id`,
       [id, orgId, ...values]
     )
 
@@ -79,7 +97,8 @@ export async function PATCH(
       return NextResponse.json({ error: 'Department not found' }, { status: 404 })
     }
 
-    return NextResponse.json(result.rows[0])
+    const saved = await pool.query(`${DEPARTMENT_SELECT} WHERE d.id = $1`, [id])
+    return NextResponse.json(saved.rows[0])
   } catch (error: any) {
     if (error?.code === '23505') {
       return NextResponse.json(
