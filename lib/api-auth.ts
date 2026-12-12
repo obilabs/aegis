@@ -71,29 +71,51 @@ export function logApiKeyCall(opts: {
   actingUserEmail?: string | null
   actionTicketRef?: string | null
 }): void {
-  pool.query(
-    `INSERT INTO api_key_usage_logs
-       (api_key_id, organization_id, user_id, method, path, status_code,
-        required_scope, scope_granted, request_ip, user_agent,
-        acting_user_email, action_ticket_ref)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-    [
-      opts.apiKeyId,
-      opts.organizationId,
-      opts.userId,
-      opts.method,
-      opts.path,
-      opts.statusCode ?? null,
-      opts.requiredScope,
-      opts.scopeGranted,
-      opts.requestIp,
-      opts.userAgent,
-      opts.actingUserEmail ?? null,
-      opts.actionTicketRef ?? null,
-    ],
-  ).catch((err) => {
-    console.error('[api-auth] api_key_usage_logs insert failed:', err.message)
-  })
+  const insert = () =>
+    pool.query(
+      `INSERT INTO api_key_usage_logs
+         (api_key_id, organization_id, user_id, method, path, status_code,
+          required_scope, scope_granted, request_ip, user_agent,
+          acting_user_email, action_ticket_ref)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        opts.apiKeyId,
+        opts.organizationId,
+        opts.userId,
+        opts.method,
+        opts.path,
+        opts.statusCode ?? null,
+        opts.requiredScope,
+        opts.scopeGranted,
+        opts.requestIp,
+        opts.userAgent,
+        opts.actingUserEmail ?? null,
+        opts.actionTicketRef ?? null,
+      ],
+    )
+  insert()
+    .catch(async (err) => {
+      // The table is partitioned by month. When the current month has no
+      // partition yet the insert fails; create it and try once more so the
+      // row is not lost.
+      if (!isMissingPartition(err)) throw err
+      await pool.query(
+        `SELECT _ensure_api_key_usage_partition(date_trunc('month', now())::date)`,
+      )
+      await insert()
+    })
+    .catch((err) => {
+      console.error('[api-auth] api_key_usage_logs insert failed:', err.message)
+    })
+}
+
+function isMissingPartition(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null
+  return (
+    e?.code === '23514' &&
+    typeof e.message === 'string' &&
+    e.message.includes('no partition of relation')
+  )
 }
 
 /**
