@@ -221,7 +221,13 @@ export async function validateApiRequest(
       authMethod: 'session',
     }
   } catch (error) {
+    // A fault while checking (database unreachable, and so on) is not an answer
+    // about the credential. 401 would tell a caller its key is bad; connected
+    // MTP installs act on that by suspending the pairing. 503 says "try again".
     console.error('API auth error:', error)
-    return NextResponse.json({ error: 'Authentication failed' }, { status: 401 })
+    return NextResponse.json(
+      { error: 'Authentication is temporarily unavailable. Try again shortly.' },
+      { status: 503, headers: { 'Retry-After': '30' } },
+    )
   }
 }
