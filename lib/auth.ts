@@ -7,6 +7,8 @@ import { createAuthMiddleware, APIError } from 'better-auth/api'
 import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
 import { isSessionBlocked } from '@/lib/account-status'
+import { recordSignIn } from '@/lib/last-sign-in'
+import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
 import { resolveSecret } from '@/lib/secret-bootstrap'
 import { setupTokenFromHeaders, verifySetupToken } from '@/lib/first-run-token'
 import {
@@ -70,8 +72,10 @@ export const auth = betterAuth({
   // (spec: zero-config-secret-bootstrap).
   secret: resolveSecret('BETTER_AUTH_SECRET'),
 
-  // No new session for an account an administrator deactivated or a cascade
-  // revoke disabled (lib/account-status.ts). Runs for every sign-in method.
+  // Every sign-in method creates a session, so both rules live here:
+  // before: no new session for an account an administrator deactivated or a
+  // cascade revoke disabled (lib/account-status.ts);
+  // after: Settings > Users "Last login" (lib/last-sign-in.ts).
   databaseHooks: {
     session: {
       create: {
@@ -81,6 +85,9 @@ export const auth = betterAuth({
               message: 'This account is disabled. Ask an administrator to restore it.',
             })
           }
+        },
+        after: async (session) => {
+          await recordSignIn(pool, session as { userId?: string; impersonatedBy?: string | null })
         },
       },
     },
@@ -152,18 +159,18 @@ export const auth = betterAuth({
     emailOTP({
       sendVerificationOTP: async ({ email, otp, type }) => {
         const { queueEmail } = await import('@/lib/email-queue')
-        // Fail-loud for user-facing flows (design D7): password reset
-        // requires a working email path. Signup verification and OTP
-        // sign-in are queued unconditionally — the user has already
+        // Fail-loud for user-facing flows (design D7): password reset and
+        // sign-in by email code require a working email path. Signup
+        // verification is queued unconditionally — the user has already
         // proven control via password/session, so the email is a nicety
         // not a gate. Worker logs unsendable attempts to email_attempts.
-        if (type === 'forget-password') {
+        // Password reset and sign-in by code cannot work without email
+        // (lib/email-otp-policy.ts): say so now rather than "Code sent".
+        if (type === 'forget-password' || type === 'sign-in') {
           const { isEmailConfigured } = await import('@/lib/email-settings')
-          if (!(await isEmailConfigured())) {
-            throw new Error(
-              'email-not-configured: Password reset is currently unavailable. ' +
-                'Your administrator needs to configure email at Settings → Email.',
-            )
+          const unavailable = emailOtpUnavailableMessage(type, await isEmailConfigured())
+          if (unavailable) {
+            throw new APIError('BAD_REQUEST', { message: unavailable, code: 'EMAIL_NOT_CONFIGURED' })
           }
         }
         const subjects: Record<string, string> = {

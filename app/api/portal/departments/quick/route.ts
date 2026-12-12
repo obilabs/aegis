@@ -7,6 +7,10 @@ import { z } from 'zod'
 
 const quickCreateSchema = z.object({
   name: z.string().min(1).max(200),
+  // Settings > Departments sends these too; the inline "Create Department" in a
+  // contact form sends only the name.
+  code: z.string().max(20).optional().nullable(),
+  description: z.string().max(1000).optional().nullable(),
 })
 
 export async function POST(request: NextRequest) {
@@ -27,10 +31,10 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await pool.query(`
-      INSERT INTO departments (organization_id, name, is_active)
-      VALUES ($1, $2, true)
-      RETURNING id, name
-    `, [orgId, parsed.data.name.trim()])
+      INSERT INTO departments (organization_id, name, code, description, is_active)
+      VALUES ($1, $2, $3, $4, true)
+      RETURNING id, name, code, description
+    `, [orgId, parsed.data.name.trim(), parsed.data.code?.trim() || null, parsed.data.description?.trim() || null])
 
     return NextResponse.json(result.rows[0], { status: 201 })
   } catch (error: any) {

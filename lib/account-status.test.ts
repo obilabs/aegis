@@ -33,3 +33,11 @@ describe('lib/auth.ts', () => {
     expect(src).toContain('isSessionBlocked(pool, session.userId)')
   })
 })
+
+describe('lib/auth.ts session hooks', () => {
+  it('has one databaseHooks block, so no rule silently replaces another', () => {
+    const src = readFileSync(join(__dirname, 'auth.ts'), 'utf8')
+    expect(src.match(/databaseHooks:/g)?.length).toBe(1)
+    expect(src).toContain('recordSignIn(pool, session')
+  })
+})

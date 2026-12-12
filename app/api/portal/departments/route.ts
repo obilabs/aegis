@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { DEPARTMENT_SELECT } from '@/lib/departments'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -16,10 +17,9 @@ export async function GET(request: NextRequest) {
     const orgId = await getOrgId()
 
     const result = await pool.query(`
-      SELECT id, name, code, description, parent_id, employee_count
-      FROM departments
-      WHERE organization_id = $1 AND is_active = true
-      ORDER BY name ASC
+      ${DEPARTMENT_SELECT}
+      WHERE d.organization_id = $1 AND d.is_active = true
+      ORDER BY d.name ASC
     `, [orgId])
 
     return NextResponse.json({ items: result.rows })
