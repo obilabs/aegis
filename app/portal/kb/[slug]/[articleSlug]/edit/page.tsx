@@ -43,8 +43,7 @@ export default async function EditKBArticlePage({
             visible_to_departments, visible_to_job_titles, visible_to_employment_types,
             required_for_audience_kind,
             required_for_roles, required_for_companies, required_for_locations,
-            required_for_departments, required_for_job_titles, required_for_employment_types,
-            required_for_contact_groups
+            required_for_departments, required_for_job_titles, required_for_employment_types
        FROM kb_articles
       WHERE organization_id = $1 AND slug = $2 AND is_deleted = false
       LIMIT 1`,
@@ -87,7 +86,6 @@ export default async function EditKBArticlePage({
     required_for_departments: row.required_for_departments,
     required_for_job_titles: row.required_for_job_titles,
     required_for_employment_types: row.required_for_employment_types,
-    required_for_contact_groups: row.required_for_contact_groups,
   }
 
   return <ArticleEditorForm mode="edit" initial={initial} detailSlug={slug} />

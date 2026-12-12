@@ -134,14 +134,13 @@ export function kbVisibilityPredicate(
   const authenticatedOk = viewer.userId !== null || viewer.contactId !== null;
   const internalOk = isKbStaff(viewer);
 
-  // Private-tier bound params (contactId reused in the group check → bind once).
+  // Private-tier bound params: one per audience array the article can carry.
   const roleId = p(viewer.userRoleId);
   const companyId = p(viewer.companyId);
   const locationId = p(viewer.locationId);
   const departmentId = p(viewer.departmentId);
   const jobTitleId = p(viewer.jobTitleId);
   const employmentTypeId = p(viewer.employmentTypeId);
-  const contactId = p(viewer.contactId);
 
   const sql = `(
     ${a}.visibility = 'public'
@@ -154,15 +153,6 @@ export function kbVisibilityPredicate(
         OR ${departmentId} = ANY(${a}.visible_to_departments)
         OR ${jobTitleId} = ANY(${a}.visible_to_job_titles)
         OR ${employmentTypeId} = ANY(${a}.visible_to_employment_types)
-        OR (
-          ${contactId} IS NOT NULL
-          AND array_length(${a}.visible_to_contact_groups, 1) IS NOT NULL
-          AND EXISTS (
-            SELECT 1 FROM contact_group_members cgm
-             WHERE cgm.contact_id = ${contactId}
-               AND cgm.group_id = ANY(${a}.visible_to_contact_groups)
-          )
-        )
     ))
   )`;
 

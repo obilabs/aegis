@@ -32,7 +32,6 @@ const updateArticleSchema = z.object({
   visible_to_departments: z.array(z.string().uuid()).optional(),
   visible_to_job_titles: z.array(z.string().uuid()).optional(),
   visible_to_employment_types: z.array(z.string().uuid()).optional(),
-  visible_to_contact_groups: z.array(z.string().uuid()).optional(),
   required_for_audience_kind: z.enum(['none', 'internal', 'targeted']).optional(),
   required_for_roles: z.array(z.string().uuid()).optional(),
   required_for_companies: z.array(z.string().uuid()).optional(),
@@ -40,7 +39,6 @@ const updateArticleSchema = z.object({
   required_for_departments: z.array(z.string().uuid()).optional(),
   required_for_job_titles: z.array(z.string().uuid()).optional(),
   required_for_employment_types: z.array(z.string().uuid()).optional(),
-  required_for_contact_groups: z.array(z.string().uuid()).optional(),
 })
 
 // kb-quiz D37 RBAC: author OR `settings` capability.
@@ -167,8 +165,7 @@ export async function PUT(
         (data.required_for_locations?.length || 0) > 0 ||
         (data.required_for_departments?.length || 0) > 0 ||
         (data.required_for_job_titles?.length || 0) > 0 ||
-        (data.required_for_employment_types?.length || 0) > 0 ||
-        (data.required_for_contact_groups?.length || 0) > 0
+        (data.required_for_employment_types?.length || 0) > 0
       if (!hasTarget) {
         return NextResponse.json(
           { error: 'Targeted audience requires at least one axis' },
@@ -184,8 +181,7 @@ export async function PUT(
         (data.visible_to_locations?.length || 0) > 0 ||
         (data.visible_to_departments?.length || 0) > 0 ||
         (data.visible_to_job_titles?.length || 0) > 0 ||
-        (data.visible_to_employment_types?.length || 0) > 0 ||
-        (data.visible_to_contact_groups?.length || 0) > 0
+        (data.visible_to_employment_types?.length || 0) > 0
       if (!hasAudience) {
         return NextResponse.json(
           { error: 'Private articles must have at least one audience rule' },
@@ -272,10 +268,8 @@ export async function PUT(
     const arrayFields = [
       'visible_to_roles', 'visible_to_companies', 'visible_to_locations',
       'visible_to_departments', 'visible_to_job_titles', 'visible_to_employment_types',
-      'visible_to_contact_groups',
       'required_for_roles', 'required_for_companies', 'required_for_locations',
       'required_for_departments', 'required_for_job_titles', 'required_for_employment_types',
-      'required_for_contact_groups',
     ] as const
     for (const f of arrayFields) {
       if (data[f] !== undefined) set(f, data[f])

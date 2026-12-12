@@ -53,7 +53,6 @@ export async function GET(
         a.visible_to_departments,
         a.visible_to_job_titles,
         a.visible_to_employment_types,
-        a.visible_to_contact_groups,
         c.name as category_name,
         c.slug as category_slug,
         a.view_count,
@@ -132,10 +131,10 @@ export async function GET(
     // Strip audience fields + author_id from response (internal metadata)
     const { visible_to_roles, visible_to_companies, visible_to_locations,
             visible_to_departments, visible_to_job_titles, visible_to_employment_types,
-            visible_to_contact_groups, author_id, ...articleResponse } = article
+            author_id, ...articleResponse } = article
     void visible_to_roles; void visible_to_companies; void visible_to_locations
     void visible_to_departments; void visible_to_job_titles; void visible_to_employment_types
-    void visible_to_contact_groups; void author_id
+    void author_id
 
     // Sanitize server-side so the client's dangerouslySetInnerHTML is defensible
     // (design §10.4). Never return raw kb_articles.content.

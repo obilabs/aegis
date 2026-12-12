@@ -17,7 +17,6 @@ interface AudienceTargetingPanelProps {
   requiredForDepartments: string[]
   requiredForJobTitles: string[]
   requiredForEmploymentTypes: string[]
-  requiredForContactGroups: string[]
   onAudienceKindChange: (kind: AudienceKind) => void
   onRequiredForRolesChange: (ids: string[]) => void
   onRequiredForCompaniesChange: (ids: string[]) => void
@@ -25,7 +24,6 @@ interface AudienceTargetingPanelProps {
   onRequiredForDepartmentsChange: (ids: string[]) => void
   onRequiredForJobTitlesChange: (ids: string[]) => void
   onRequiredForEmploymentTypesChange: (ids: string[]) => void
-  onRequiredForContactGroupsChange: (ids: string[]) => void
   validationError?: string | null
 }
 
@@ -120,11 +118,9 @@ export default function AudienceTargetingPanel({
   audienceKind,
   requiredForRoles, requiredForCompanies, requiredForLocations,
   requiredForDepartments, requiredForJobTitles, requiredForEmploymentTypes,
-  requiredForContactGroups,
   onAudienceKindChange,
   onRequiredForRolesChange, onRequiredForCompaniesChange, onRequiredForLocationsChange,
   onRequiredForDepartmentsChange, onRequiredForJobTitlesChange, onRequiredForEmploymentTypesChange,
-  onRequiredForContactGroupsChange,
   validationError,
 }: AudienceTargetingPanelProps) {
   const [roles, setRoles] = useState<SelectOption[]>([])
@@ -133,20 +129,18 @@ export default function AudienceTargetingPanel({
   const [departments, setDepartments] = useState<SelectOption[]>([])
   const [jobTitles, setJobTitles] = useState<SelectOption[]>([])
   const [employmentTypes, setEmploymentTypes] = useState<SelectOption[]>([])
-  const [contactGroups, setContactGroups] = useState<SelectOption[]>([])
   const [loading, setLoading] = useState(true)
 
   const fetchOptions = useCallback(async () => {
     setLoading(true)
     try {
-      const [rolesRes, companiesRes, locationsRes, deptsRes, jtRes, etRes, cgRes] = await Promise.all([
+      const [rolesRes, companiesRes, locationsRes, deptsRes, jtRes, etRes] = await Promise.all([
         fetch('/api/settings/roles').then(r => r.json()).catch(() => ({ roles: [] })),
         fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
         fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/job-titles').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/employment-types').then(r => r.json()).catch(() => ({ items: [] })),
-        fetch('/api/portal/contact-groups').then(r => r.json()).catch(() => ({ items: [] })),
       ])
       setRoles((rolesRes.roles || []).map((r: any) => ({ id: r.id, name: r.name })))
       setCompanies((companiesRes.companies || []).map((c: any) => ({ id: c.id, name: c.name })))
@@ -154,7 +148,6 @@ export default function AudienceTargetingPanel({
       setDepartments((deptsRes.items || []).map((d: any) => ({ id: d.id, name: d.name })))
       setJobTitles((jtRes.items || []).map((j: any) => ({ id: j.id, name: j.name })))
       setEmploymentTypes((etRes.items || []).map((e: any) => ({ id: e.id, name: e.name })))
-      setContactGroups((cgRes.items || cgRes.groups || []).map((g: any) => ({ id: g.id, name: g.name })))
     } catch (error) {
       console.error('Failed to fetch audience options:', error)
     } finally {
@@ -169,7 +162,7 @@ export default function AudienceTargetingPanel({
   const totalSelected =
     requiredForRoles.length + requiredForCompanies.length + requiredForLocations.length +
     requiredForDepartments.length + requiredForJobTitles.length +
-    requiredForEmploymentTypes.length + requiredForContactGroups.length
+    requiredForEmploymentTypes.length
 
   return (
     <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 space-y-4">
@@ -241,7 +234,6 @@ export default function AudienceTargetingPanel({
             <MultiSelect label="Employment Types" options={employmentTypes} selected={requiredForEmploymentTypes} onChange={onRequiredForEmploymentTypesChange} loading={loading} />
             <MultiSelect label="Companies" options={companies} selected={requiredForCompanies} onChange={onRequiredForCompaniesChange} loading={loading} />
             <MultiSelect label="Locations" options={locations} selected={requiredForLocations} onChange={onRequiredForLocationsChange} loading={loading} />
-            <MultiSelect label="Contact Groups" options={contactGroups} selected={requiredForContactGroups} onChange={onRequiredForContactGroupsChange} loading={loading} />
           </div>
         </>
       )}
