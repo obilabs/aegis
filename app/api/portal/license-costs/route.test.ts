@@ -130,11 +130,12 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     const hit = audit.some(a => a.userId === params[1] && a.action === 'license_costs_viewed_all')
     return { rows: hit ? [{}] : [], rowCount: hit ? 1 : 0 }
   }
-  if (/FROM "user"/.test(s)) return { rows: [{ name: 'Someone' }], rowCount: 1 }
+  // Before the "user" lookup: the audit INSERT names the actor with a sub-select on "user".
   if (/INSERT INTO audit_log/.test(s)) {
     audit.push({ userId: params[1] as string, action: params[5] as string })
     return { rows: [], rowCount: 1 }
   }
+  if (/FROM "user"/.test(s)) return { rows: [{ name: 'Someone' }], rowCount: 1 }
   throw new Error(`unexpected query: ${s.slice(0, 120)}`)
 }
 

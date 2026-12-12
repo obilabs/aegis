@@ -341,7 +341,11 @@ export async function logAuditOnClient(
        old_values, new_values, changed_fields,
        success, error_message
      ) VALUES (
-       $1, 'user', $2, $3, $4,
+       $1, 'user', $2,
+       -- Name the person as logAudit() does: given, else their account name,
+       -- else the email (a NULL name shows as "System" in the Activity Log).
+       COALESCE($3::text, (SELECT au.name FROM "user" au WHERE lower(au.email) = lower($4::text) LIMIT 1), $4::text),
+       $4,
        $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
      )`,
     [

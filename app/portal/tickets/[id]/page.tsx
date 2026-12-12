@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge'
 import dynamic from 'next/dynamic'
 import { useFeature } from '@/lib/hooks/useFeatures'
 import { LinkItems } from '@/components/LinkItems'
+import { isStaffViewer } from '@/lib/access-policy'
 import {
   TicketIcon,
   UserIcon,
@@ -421,6 +422,10 @@ export default function TicketDetailPage() {
   const [loading, setLoading] = useState(true)
   const [replyContent, setReplyContent] = useState('')
   const [replyType, setReplyType] = useState<'reply' | 'internal_note'>('reply')
+  const [replyError, setReplyError] = useState<string | null>(null)
+  // Staff controls (claim, status, edit, internal notes, tasks, links) are
+  // shown only to staff; the APIs refuse end users (lib/ticket-edit-policy.ts).
+  const [viewerIsStaff, setViewerIsStaff] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   // Ticket attachments (stored in object storage, listed from ticket_attachments)
   const [attachments, setAttachments] = useState<TicketAttachment[]>([])
@@ -475,6 +480,19 @@ export default function TicketDetailPage() {
   useEffect(() => {
     fetchTicketData()
     fetchAttachments()
+    fetchSla()
+  }, [params.id])
+
+  useEffect(() => {
+    fetch('/api/portal/permissions')
+      .then(res => (res.ok ? res.json() : null))
+      .then(perms => setViewerIsStaff(isStaffViewer(perms)))
+      .catch(() => setViewerIsStaff(false))
+  }, [])
+
+  // Staff-only data and the view record (each of these refuses an end user).
+  useEffect(() => {
+    if (!viewerIsStaff) return
     fetchTasks()
     fetchTemplates()
     fetchQueueContext()
@@ -488,24 +506,31 @@ export default function TicketDetailPage() {
         }
       })
       .catch(() => { /* non-critical */ })
-  }, [params.id])
+  }, [params.id, viewerIsStaff])
+
+  const fetchSla = async () => {
+    try {
+      const res = await fetch(`/api/portal/tickets/${params.id}/sla`)
+      if (res.ok) {
+        const data = await res.json()
+        setSlaInfo(data.sla || null)
+        setSlaHistory(data.history || [])
+      }
+    } catch {
+      /* non-critical */
+    }
+  }
 
   const fetchQueueContext = async () => {
-    // Fetch queue score, SLA data, and next ticket in parallel (all non-critical)
-    const [scoreRes, slaRes, nextRes] = await Promise.allSettled([
+    // Fetch queue score and next ticket in parallel (all non-critical; SLA is fetchSla)
+    const [scoreRes, nextRes] = await Promise.allSettled([
       fetch(`/api/portal/tickets/${params.id}/triage`),
-      fetch(`/api/portal/tickets/${params.id}/sla`),
       fetch(`/api/portal/queue?limit=1&exclude=${params.id}`),
     ])
 
     if (scoreRes.status === 'fulfilled' && scoreRes.value.ok) {
       const data = await scoreRes.value.json()
       setQueueScore(data.score || null)
-    }
-    if (slaRes.status === 'fulfilled' && slaRes.value.ok) {
-      const data = await slaRes.value.json()
-      setSlaInfo(data.sla || null)
-      setSlaHistory(data.history || [])
     }
     if (nextRes.status === 'fulfilled' && nextRes.value.ok) {
       const data = await nextRes.value.json()
@@ -582,6 +607,7 @@ export default function TicketDetailPage() {
     if (!replyContent.trim()) return
     
     setSubmitting(true)
+    setReplyError(null)
     try {
       const response = await fetch(`/api/portal/tickets/${params.id}/replies`, {
         method: 'POST',
@@ -596,9 +622,13 @@ export default function TicketDetailPage() {
         const newReply = await response.json()
         setReplies([...replies, newReply])
         setReplyContent('')
+      } else {
+        const data = await response.json().catch(() => ({}))
+        setReplyError(data.error || 'Could not send. Try again.')
       }
     } catch (error) {
       console.error('Error submitting reply:', error)
+      setReplyError('Could not send. Try again.')
     } finally {
       setSubmitting(false)
     }
@@ -986,8 +1016,8 @@ export default function TicketDetailPage() {
               </Button>
             </Link>
           )}
-          {/* Claim Button — only when unassigned */}
-          {!ticket.assigned_to && (
+          {/* Claim Button — staff only, when unassigned */}
+          {viewerIsStaff && !ticket.assigned_to && (
             <Button
               onClick={handleClaimTicket}
               variant="primary"
@@ -997,7 +1027,8 @@ export default function TicketDetailPage() {
               Claim
             </Button>
           )}
-          {/* Status Dropdown */}
+          {/* Status Dropdown and Edit — staff only */}
+          {viewerIsStaff && (<>
           <div className="relative">
             <Button
               onClick={() => setShowStatusMenu(!showStatusMenu)}
@@ -1043,6 +1074,7 @@ export default function TicketDetailPage() {
           >
             Edit
           </Button>
+          </>)}
         </div>
       </div>
 
@@ -1289,7 +1321,8 @@ export default function TicketDetailPage() {
             )
           })()}
 
-          {/* Ticket Tasks (Checklist) */}
+          {/* Ticket Tasks (Checklist) — staff only */}
+          {viewerIsStaff && (
           <div className="bg-slate-800 rounded-lg border border-slate-700">
             <div className="p-4 border-b border-slate-700 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-slate-100 flex items-center gap-2">
@@ -1404,6 +1437,7 @@ export default function TicketDetailPage() {
               </div>
             </div>
           </div>
+          )}
 
           {/* Resolution Notes (shown when ticket has resolution data) */}
           {(ticket.root_cause || ticket.resolution_steps) && (
@@ -1591,6 +1625,7 @@ export default function TicketDetailPage() {
                   <PaperAirplaneIcon className="h-4 w-4" />
                   Reply
                 </button>
+                {viewerIsStaff && (
                 <button
                   onClick={() => setReplyType('internal_note')}
                   className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
@@ -1602,6 +1637,7 @@ export default function TicketDetailPage() {
                   <DocumentTextIcon className="h-4 w-4" />
                   Internal Note
                 </button>
+                )}
               </div>
             </div>
             <div className="p-4">
@@ -1641,6 +1677,9 @@ export default function TicketDetailPage() {
               </div>
               {uploadError && (
                 <p className="mt-3 text-sm text-red-400" role="alert">{uploadError}</p>
+              )}
+              {replyError && (
+                <p className="mt-3 text-sm text-red-400" role="alert">{replyError}</p>
               )}
               {attachments.length > 0 && (
                 <div className="mt-4 border-t border-slate-700 pt-4" data-testid="ticket-attachments">
@@ -2004,6 +2043,7 @@ export default function TicketDetailPage() {
                 ticketId={ticket.id}
                 allowedTypes={['asset', 'ticket', 'kb_article', 'document']}
                 compact
+                readOnly={!viewerIsStaff}
               />
             </div>
           </div>

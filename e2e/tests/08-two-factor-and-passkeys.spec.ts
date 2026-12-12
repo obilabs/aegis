@@ -230,7 +230,8 @@ test('a passkey added in My Account signs in without a password, and a removed o
   await page.waitForURL(/\/portal\/(?!login)/, { timeout: 45_000 })
   await expectPortalRendered(page)
   await openMyAccount(page)
-  await expect(page.getByText(ADMIN.email)).toBeVisible()
+  // exact: the Stand-in list also names second-admin@…, which contains this address.
+  await expect(page.getByText(ADMIN.email, { exact: true })).toBeVisible()
 
   // Removed, it no longer signs anyone in.
   await page.getByRole('button', { name: 'Remove E2E key' }).click()
