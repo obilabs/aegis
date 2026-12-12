@@ -6,6 +6,7 @@ import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
 import { createAuthMiddleware, APIError } from 'better-auth/api'
 import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
+import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
 import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
 import { resolveSecret } from '@/lib/secret-bootstrap'
@@ -70,6 +71,27 @@ export const auth = betterAuth({
   // every boot when BETTER_AUTH_SECRET is unset, invalidating all sessions
   // (spec: zero-config-secret-bootstrap).
   secret: resolveSecret('BETTER_AUTH_SECRET'),
+
+  // Every sign-in method creates a session, so both rules live here:
+  // before: no new session for an account an administrator deactivated or a
+  // cascade revoke disabled (lib/account-status.ts);
+  // after: Settings > Users "Last login" (lib/last-sign-in.ts).
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session) => {
+          if (await isSessionBlocked(pool, session.userId)) {
+            throw new APIError('FORBIDDEN', {
+              message: 'This account is disabled. Ask an administrator to restore it.',
+            })
+          }
+        },
+        after: async (session) => {
+          await recordSignIn(pool, session as { userId?: string; impersonatedBy?: string | null })
+        },
+      },
+    },
+  },
 
   emailAndPassword: {
     enabled: true,
@@ -448,18 +470,6 @@ export const auth = betterAuth({
         console.error('[auth.hooks.after] audit log failed:', err)
       }
     }),
-  },
-
-  // Settings > Users "Last login" (lib/last-sign-in.ts): every completed
-  // sign-in creates a session, whatever the method.
-  databaseHooks: {
-    session: {
-      create: {
-        after: async (session) => {
-          await recordSignIn(pool, session as { userId?: string; impersonatedBy?: string | null })
-        },
-      },
-    },
   },
 
   session: {

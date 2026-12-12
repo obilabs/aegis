@@ -32,6 +32,6 @@ describe('recordSignIn', () => {
 
   it('is called from the Better Auth session-create hook', () => {
     const src = readFileSync(join(__dirname, 'auth.ts'), 'utf8')
-    expect(src).toMatch(/databaseHooks:\s*\{\s*session:\s*\{\s*create:\s*\{\s*after:[\s\S]{0,200}recordSignIn\(/)
+    expect(src).toMatch(/databaseHooks:\s*\{\s*session:\s*\{\s*create:\s*\{[\s\S]{0,800}after:[\s\S]{0,200}recordSignIn\(/)
   })
 })
