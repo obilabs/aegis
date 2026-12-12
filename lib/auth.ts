@@ -6,6 +6,7 @@ import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
 import { createAuthMiddleware, APIError } from 'better-auth/api'
 import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
+import { isSessionBlocked } from '@/lib/account-status'
 import { resolveSecret } from '@/lib/secret-bootstrap'
 import { setupTokenFromHeaders, verifySetupToken } from '@/lib/first-run-token'
 import {
@@ -68,6 +69,22 @@ export const auth = betterAuth({
   // every boot when BETTER_AUTH_SECRET is unset, invalidating all sessions
   // (spec: zero-config-secret-bootstrap).
   secret: resolveSecret('BETTER_AUTH_SECRET'),
+
+  // No new session for an account an administrator deactivated or a cascade
+  // revoke disabled (lib/account-status.ts). Runs for every sign-in method.
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session) => {
+          if (await isSessionBlocked(pool, session.userId)) {
+            throw new APIError('FORBIDDEN', {
+              message: 'This account is disabled. Ask an administrator to restore it.',
+            })
+          }
+        },
+      },
+    },
+  },
 
   emailAndPassword: {
     enabled: true,
