@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api, apiAll } from '@/lib/api-client'
 import {
   ArrowLeftIcon,
   PlusIcon,
@@ -290,16 +291,8 @@ function DisclaimerSettings() {
     setSavedMessage(false)
     try {
       await Promise.all([
-        fetch('/api/admin/settings', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: 'ai_chat_disclaimer_enabled', value: String(newEnabled) }),
-        }),
-        fetch('/api/admin/settings', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: 'ai_chat_disclaimer_text', value: newText }),
-        }),
+        api('/api/v1/admin/settings', { method: 'PUT', json: { key: 'ai_chat_disclaimer_enabled', value: String(newEnabled) } }),
+        api('/api/v1/admin/settings', { method: 'PUT', json: { key: 'ai_chat_disclaimer_text', value: newText } }),
       ])
       setSavedMessage(true)
       setTimeout(() => setSavedMessage(false), 2000)
@@ -387,13 +380,9 @@ function TriageSettings({ providers }: { providers: AIProvider[] }) {
   useEffect(() => {
     async function fetchFlags() {
       try {
-        const res = await fetch('/api/features')
-        if (res.ok) {
-          const data = await res.json()
-          const features = data.features || []
-          setAiTriageEnabled(features.some((f: { key: string; enabled: boolean }) => f.key === 'ai_triage' && f.enabled))
-          setAutoStatusEnabled(features.some((f: { key: string; enabled: boolean }) => f.key === 'ai_auto_status' && f.enabled))
-        }
+        const features = await apiAll<{ feature_key: string; is_enabled: boolean }>('/api/v1/features')
+        setAiTriageEnabled(features.some(f => f.feature_key === 'ai_triage' && f.is_enabled))
+        setAutoStatusEnabled(features.some(f => f.feature_key === 'ai_auto_status' && f.is_enabled))
       } catch {
         // Features API may not be fully available
       } finally {
@@ -406,16 +395,7 @@ function TriageSettings({ providers }: { providers: AIProvider[] }) {
   const toggleFeature = async (featureKey: string, enable: boolean) => {
     setSaving(true)
     try {
-      const endpoint = enable ? '/api/features/enable' : '/api/features/disable'
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featureKey, acknowledgeBeta: true }),
-      })
-      const data = await res.json()
-      if (!data.success) {
-        throw new Error(data.error || 'Failed to toggle feature')
-      }
+      await api(`/api/v1/features/${encodeURIComponent(featureKey)}`, { method: 'PATCH', json: { is_enabled: enable } })
       if (featureKey === 'ai_triage') setAiTriageEnabled(enable)
       if (featureKey === 'ai_auto_status') setAutoStatusEnabled(enable)
     } catch {

@@ -15,8 +15,9 @@ export function getOpenApiSpec() {
       version: '1.0.0',
       description:
         'REST API for Aegis — a self-hosted IT Service Management platform. ' +
-        'External integrations use the `/api/v1/*` endpoints with API key auth. ' +
-        'The portal API (`/api/portal/*`) is session-authenticated and powers the web UI.',
+        'Every endpoint is under `/api/v1/*` and takes an API key or a session; ' +
+        'the portal and settings endpoints are moving there and are still at `/api/portal/*` and `/api/settings/*`. ' +
+        'Endpoints on the @obilabs/core shapes reply `{ data }`, lists `{ data, next_cursor }`, errors `{ error: { code, message } }`.',
       contact: {
         name: 'ObiLabs',
         url: 'https://obilabs.dev',
@@ -38,6 +39,7 @@ export function getOpenApiSpec() {
       { name: 'Portal — People', description: 'Contacts and companies' },
       { name: 'Portal — Queue', description: 'Triage queue and scoring' },
       { name: 'AI', description: 'AI chat and suggestions' },
+      { name: 'Features', description: 'Feature flags (core shapes)' },
     ],
   })
 }

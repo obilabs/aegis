@@ -16,7 +16,7 @@ const ADMIN_ONLY_APIS = [
   '/api/settings/domains',
   '/api/settings/ai/config',
   '/api/settings/users',
-  '/api/admin/settings',
+  '/api/v1/admin/settings',
   '/api/portal/admin/contacts/trash',
 ]
 

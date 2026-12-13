@@ -14,6 +14,15 @@ export const ErrorSchema = z.object({
   error: z.string(),
 }).openapi('Error')
 
+/** The error reply of every route moved onto the @obilabs/core shapes. */
+export const CoreErrorSchema = z.object({
+  error: z.object({
+    code: z.string().openapi({ description: 'Stable snake_case word' }),
+    message: z.string(),
+    details: z.unknown().optional(),
+  }),
+}).openapi('CoreError')
+
 export const PaginationMeta = z.object({
   page: z.number().int(),
   per_page: z.number().int(),

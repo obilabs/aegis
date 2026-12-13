@@ -49,8 +49,8 @@ test('AI features are off by default and the product works without them', async 
   const page = await ctx.newPage()
   const w = watchPage(page, '06 ai off')
 
-  const features = (await (await page.request.get('/api/features')).json()).features as Array<{ key: string; enabled: boolean }>
-  const aiOn = features.filter((f) => /^ai_/.test(f.key) && f.enabled).map((f) => f.key)
+  const features = (await (await page.request.get('/api/v1/features')).json()).data as Array<{ feature_key: string; is_enabled: boolean }>
+  const aiOn = features.filter((f) => /^ai_/.test(f.feature_key) && f.is_enabled).map((f) => f.feature_key)
   expect(aiOn).toEqual([])
 
   await page.goto('/portal/chat')

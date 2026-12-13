@@ -249,7 +249,7 @@ export async function runImport(runId: string, connIn: BookStackConnection, opts
     // 5. Images already brought over by an earlier run.
     const images = new Map<string, string>(
       (await pool.query(`SELECT id, source_url FROM kb_images WHERE organization_id = $1 AND source_url IS NOT NULL`, [opts.orgId]))
-        .rows.map((r) => [r.source_url, `/api/kb/images/${r.id}`]),
+        .rows.map((r) => [r.source_url, `/api/v1/kb/images/${r.id}`]),
     )
 
     // 6. Pages.
@@ -369,7 +369,7 @@ async function importImage(conn: BookStackConnection, url: string, opts: ImportO
       throw err
     }
     await pool.query(`UPDATE kb_images SET storage_key = $2 WHERE id = $1`, [id, key])
-    return `/api/kb/images/${id}`
+    return `/api/v1/kb/images/${id}`
   } catch {
     return null
   }

@@ -13,12 +13,12 @@ is `aegis-kb-import-bookstack` in `lib/seed-articles.ts`.
 | Chapter | Category under its book |
 | Page | Published article; Markdown pages stay Markdown, the rest HTML; drafts skipped |
 | Tags | Article tags (`name` or `name: value`) |
-| Images under `/uploads/images/` | Copied to object storage (`kb_images`), served by `/api/kb/images/{id}` only to a viewer who may read an article that shows the image: an image has its article's permission, and an image in a draft or archived article is for knowledge-base staff only |
+| Images under `/uploads/images/` | Copied to object storage (`kb_images`), served by `/api/v1/kb/images/{id}` only to a viewer who may read an article that shows the image: an image has its article's permission, and an image in a draft or archived article is for knowledge-base staff only |
 | Links between pages (`/books/{book}/page/{page}`, `/link/{id}`) | Pointed at the imported articles; others left as they are and listed in the run's notes |
 
 Code: `lib/bookstack-import.ts` (pure mapping and rewriting, unit tested),
 `lib/bookstack-import-db.ts` (API calls and writes),
-`app/api/admin/kb/import/bookstack/route.ts`, migration `103_kb_import.sql`.
+`app/api/v1/admin/kb/import/bookstack/route.ts`, migration `103_kb_import.sql`.
 
 ## Rules
 

@@ -1,6 +1,7 @@
 'use client'
 
 import { SafeHtml } from '@/components/SafeHtml'
+import { api } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -55,12 +56,9 @@ export default function PublicArticlePage() {
 
   const fetchArticle = async () => {
     try {
-      const res = await fetch(`/api/kb/public/article/${slug}`)
-      if (res.ok) {
-        const data = await res.json()
-        setArticle(data.article)
-        setRelatedArticles(data.relatedArticles || [])
-      }
+      const data = await api<{ article: KBArticle; relatedArticles?: RelatedArticle[] }>(`/api/v1/kb/public/article/${slug}`)
+      setArticle(data.article)
+      setRelatedArticles(data.relatedArticles || [])
     } catch (error) {
       console.error('Failed to fetch article:', error)
     } finally {
@@ -75,11 +73,7 @@ export default function PublicArticlePage() {
     setFeedbackSubmitted(true)
 
     try {
-      await fetch(`/api/kb/public/article/${slug}/feedback`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_helpful: isHelpful }),
-      })
+      await api(`/api/v1/kb/public/article/${slug}/feedback`, { method: 'POST', json: { is_helpful: isHelpful } })
     } catch (error) {
       console.error('Failed to submit feedback:', error)
     }

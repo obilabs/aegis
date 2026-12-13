@@ -634,7 +634,7 @@ export type SignupState = 'open' | 'closed' | 'domain-gated'
 
 // Live signup posture for the operator tier (unified-auth-bootstrap D4).
 // Drives BOTH the server-side gate (hooks.before) and the login page's
-// create-account link (via GET /api/auth/signup-status). The gate is the
+// create-account link (via GET /api/v1/auth/signup-status). The gate is the
 // enforcement point; the status endpoint is UX only.
 //   - open:        first-run (no users yet) or ALLOW_REGISTRATION override
 //   - domain-gated: closed to the public, but allowlisted domains may register

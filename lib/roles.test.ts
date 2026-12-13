@@ -5,7 +5,7 @@
  *   name in core (a static scan of the checks in app/, lib/, mcp/ and
  *   components/).
  * - The starting roles are core's built-in roles, plus HR as an ordinary role.
- * - Roles are seeded in one place: setup (app/api/setup/complete).
+ * - Roles are seeded in one place: setup (app/api/v1/setup/complete).
  * - "Sees own, team or all tickets" is a role setting, never a permission.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -139,7 +139,7 @@ describe('starting roles', () => {
     // roles route creates an admin's own roles.
     expect(seeding).toEqual(['app/api/settings/roles/route.ts', 'lib/role-store.ts'])
     // Setup creates them through lib/setup-complete.ts (claimSetup).
-    expect(readFileSync(join(ROOT, 'app/api/setup/complete/route.ts'), 'utf8')).toMatch(/claimSetup\(/)
+    expect(readFileSync(join(ROOT, 'app/api/v1/setup/complete/route.ts'), 'utf8')).toMatch(/claimSetup\(/)
     expect(readFileSync(join(ROOT, 'lib/setup-complete.ts'), 'utf8')).toMatch(/createStartingRoles\(/)
   })
 })

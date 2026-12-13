@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { api, apiPage } from '@/lib/api-client'
 import Link from 'next/link'
 import { ChatAnswer } from '@/components/ChatAnswer'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -160,13 +161,7 @@ export default function AIChatPage() {
   const fetchSessions = useCallback(async () => {
     setLoadingSessions(true)
     try {
-      const res = await fetch('/api/ai/sessions')
-      if (res.ok) {
-        const data = await res.json()
-        if (data.success) {
-          setSessions(data.data)
-        }
-      }
+      setSessions((await apiPage<ChatSessionSummary>('/api/v1/ai/sessions')).data)
     } catch {
       // Silently fail — sidebar is non-critical
     } finally {
@@ -187,13 +182,9 @@ export default function AIChatPage() {
     setTicketCreated(null)
 
     try {
-      const res = await fetch(`/api/ai/sessions/${sid}/messages`)
-      if (!res.ok) return false
+      const data = await api<{ messages: any[]; session: { resolution_status: string | null; created_ticket_id: string | null } }>(`/api/v1/ai/sessions/${sid}/messages`)
 
-      const data = await res.json()
-      if (!data.success) return false
-
-      const loadedMessages: Message[] = data.data.messages.map((m: any) => ({
+      const loadedMessages: Message[] = data.messages.map((m: any) => ({
         id: m.id,
         role: m.role as 'user' | 'assistant',
         content: m.content,
@@ -204,8 +195,8 @@ export default function AIChatPage() {
 
       setMessages(loadedMessages)
       setSessionId(sid)
-      setSessionResolutionStatus(data.data.session.resolution_status)
-      setCreatedTicketId(data.data.session.created_ticket_id)
+      setSessionResolutionStatus(data.session.resolution_status)
+      setCreatedTicketId(data.session.created_ticket_id)
       return true
     } catch {
       return false
@@ -222,8 +213,7 @@ export default function AIChatPage() {
     fetchSessions()
 
     // Load contextual suggestions
-    fetch('/api/ai/chat/suggestions')
-      .then(res => res.ok ? res.json() : null)
+    api<{ suggestions: string[] }>('/api/v1/ai/chat/suggestions')
       .then(data => {
         if (data?.suggestions?.length > 0) {
           setSuggestions(data.suggestions)
@@ -273,28 +263,21 @@ export default function AIChatPage() {
     setError(null)
 
     try {
-      const response = await fetch('/api/ai/chat', {
+      const data = await api<{ response: string; session_id: string; sources?: Message['sources']; kb_gap?: boolean }>('/api/v1/ai/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           message: userMessage.content,
           history: messages.map(m => ({
             role: m.role,
             content: m.content,
           })),
           session_id: sessionId,
-        }),
+        },
       })
 
-      const data = await response.json()
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'Failed to get response')
-      }
-
       // Track session ID from server
-      if (data.data.session_id && !sessionId) {
-        setSessionId(data.data.session_id)
+      if (data.session_id && !sessionId) {
+        setSessionId(data.session_id)
         // Refresh sidebar to show the new session
         fetchSessions()
       }
@@ -302,10 +285,10 @@ export default function AIChatPage() {
       const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: data.data.response,
+        content: data.response,
         timestamp: new Date(),
-        sources: data.data.sources || [],
-        kb_gap: data.data.kb_gap || false,
+        sources: data.sources || [],
+        kb_gap: data.kb_gap || false,
       }
 
       setMessages(prev => [...prev, assistantMessage])
@@ -357,38 +340,14 @@ export default function AIChatPage() {
     if (!sessionId || resolving) return
     setResolving(true)
     try {
-      const res = await fetch(`/api/ai/sessions/${sessionId}/messages`)
-      if (res.ok) {
-        // Update session status via a simple PATCH-like approach
-        // We'll directly update via the chat messages endpoint won't work here,
-        // so we use a direct query approach through a small inline endpoint.
-        // For now, use a POST to the escalation API with a special mode or
-        // update session status directly.
-        // Actually, let's just call the sessions endpoint with a PATCH-style.
-        // Since we don't have a PATCH endpoint for sessions yet, let's create
-        // the simplest approach: call a dedicated resolve endpoint.
-        // We'll use the existing pattern and add a PATCH to sessions.
-      }
-    } catch {
-      // Ignore
-    }
-
-    // Use a simpler approach: call a generic update
-    try {
-      const res = await fetch('/api/ai/sessions/resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId }),
-      })
-      if (res.ok) {
-        setSessionResolutionStatus('resolved')
-        // Update the session in the sidebar
-        setSessions(prev =>
-          prev.map(s =>
-            s.id === sessionId ? { ...s, resolution_status: 'resolved' } : s
-          )
+      await api('/api/v1/ai/sessions/resolve', { method: 'POST', json: { session_id: sessionId } })
+      setSessionResolutionStatus('resolved')
+      // Update the session in the sidebar
+      setSessions(prev =>
+        prev.map(s =>
+          s.id === sessionId ? { ...s, resolution_status: 'resolved' } : s
         )
-      }
+      )
     } catch {
       // Ignore errors silently
     } finally {
@@ -405,19 +364,10 @@ export default function AIChatPage() {
     setEscalating(true)
 
     try {
-      const res = await fetch('/api/ai/escalate', {
+      const preview = await api<EscalationPreview>('/api/v1/ai/escalate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, preview: true }),
+        json: { session_id: sessionId, preview: true },
       })
-
-      const data = await res.json()
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to generate preview')
-      }
-
-      const preview = data.data as EscalationPreview
       setEscalationPreview(preview)
       setEditedSubject(preview.subject)
       setEditedDescription(preview.raw_summary)
@@ -434,40 +384,33 @@ export default function AIChatPage() {
     setCreatingTicket(true)
 
     try {
-      const res = await fetch('/api/ai/escalate', {
+      const created = await api<{ ticket_id: string; ticket_number: string; subject: string }>('/api/v1/ai/escalate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           session_id: sessionId,
           preview: false,
           user_edits: {
             subject: editedSubject,
             description: editedDescription,
           },
-        }),
+        },
       })
 
-      const data = await res.json()
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to create ticket')
-      }
-
       setTicketCreated({
-        ticket_id: data.data.ticket_id,
-        ticket_number: data.data.ticket_number,
-        subject: data.data.subject,
+        ticket_id: created.ticket_id,
+        ticket_number: created.ticket_number,
+        subject: created.subject,
       })
       setShowEscalationModal(false)
       setEscalationPreview(null)
       setSessionResolutionStatus('ticket_created')
-      setCreatedTicketId(data.data.ticket_id)
+      setCreatedTicketId(created.ticket_id)
 
       // Update sidebar
       setSessions(prev =>
         prev.map(s =>
           s.id === sessionId
-            ? { ...s, resolution_status: 'ticket_created', created_ticket_id: data.data.ticket_id }
+            ? { ...s, resolution_status: 'ticket_created', created_ticket_id: created.ticket_id }
             : s
         )
       )

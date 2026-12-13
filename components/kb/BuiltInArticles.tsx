@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowDownTrayIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import { hasPending, type BuiltInCounts, type BuiltInSummary } from '@/lib/kb-builtin'
 
 /**
@@ -34,12 +35,9 @@ export function BuiltInArticles() {
   const load = useCallback(async () => {
     setError(null)
     try {
-      const res = await fetch('/api/admin/kb/reseed')
-      const body = await res.json()
-      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`)
-      setStatus(body.status)
+      setStatus((await api<{ status: BuiltInSummary }>('/api/v1/admin/kb/reseed')).status)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'failed')
+      setError(messageOf(err, 'failed'))
     }
   }, [])
 
@@ -52,13 +50,10 @@ export function BuiltInArticles() {
     setMessage(null)
     setError(null)
     try {
-      const res = await fetch('/api/admin/kb/reseed', {
+      const body = await api<{ before: BuiltInSummary; after: BuiltInSummary }>('/api/v1/admin/kb/reseed', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ what }),
+        json: { what },
       })
-      const body = await res.json()
-      if (!res.ok) throw new Error(body.error || Object.values(body.results ?? {}).join('; ') || `HTTP ${res.status}`)
       setStatus(body.after)
       const before: BuiltInCounts = what === 'guide' ? body.before.guide : body.before.templates
       const added = before.missing
@@ -71,7 +66,8 @@ export function BuiltInArticles() {
               .join(', ') + '.',
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'failed')
+      const results = err instanceof ApiError ? (err.details as { results?: Record<string, string> } | undefined)?.results : undefined
+      setError(results ? Object.values(results).filter((r) => r !== 'ok').join('; ') || messageOf(err) : messageOf(err, 'failed'))
     } finally {
       setBusy(null)
     }

@@ -25,7 +25,7 @@ test('data, attachments, secrets and sessions survive a stack restart', async ({
 
   // Setup is still closed: no new token is printed and the claim form is gone.
   expect(setupTokenFromLogs()).toBeNull()
-  const status = await (await request.get('/api/setup/status')).json()
+  const status = (await (await request.get('/api/v1/setup/status')).json()).data
   expect(status).toMatchObject({ setupRequired: false, wizardRequired: false })
 
   expect({

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api } from '@/lib/api-client'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { CategoryPath, SubcategoryTiles } from '@/components/kb/CategoryBrowse'
@@ -42,14 +43,11 @@ export default function PublicCategoryPage() {
   const fetchCategoryArticles = async () => {
     try {
       // Articles filed here, plus the category's name, path and sub-categories.
-      const res = await fetch(`/api/kb/public/search?category=${encodeURIComponent(slug)}`)
-      if (res.ok) {
-        const data = await res.json()
-        setArticles(data.articles || [])
-        setPath(data.path || [])
-        setSubcategories(data.subcategories || [])
-        setCategoryName(data.category?.name || data.articles?.[0]?.category_name || '')
-      }
+      const data = await api<any>(`/api/v1/kb/public/search?category=${encodeURIComponent(slug)}`)
+      setArticles(data.articles || [])
+      setPath(data.path || [])
+      setSubcategories(data.subcategories || [])
+      setCategoryName(data.category?.name || data.articles?.[0]?.category_name || '')
     } catch (error) {
       console.error('Failed to fetch category:', error)
     } finally {

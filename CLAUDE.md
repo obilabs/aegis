@@ -232,19 +232,46 @@ confirmations use `LinkedItemsSummary`. Never add a second count.
 
 ## API Routes
 
-Two API layers:
+**Every API route is under `/api/v1`**: the portal's own, settings, setup,
+KB, AI, admin, features, support, files, health and the OpenAPI document
+alike. One versioned surface, so a later `/api/v2` can be served and tested
+beside it. The only exception is Better Auth at `/api/auth/*` (its catch-all
+handler, nothing else). `lib/api-route-location.test.ts` fails on a route
+anywhere else; its `NOT_YET_MOVED` list (`portal`, `settings`, still being
+moved) only shrinks and is empty when the move is done. No old-path
+redirects or aliases.
 
-| Layer | Routes | Auth | Versioned |
-|-------|--------|------|-----------|
-| **Internal** (portal frontend) | `/api/portal/*`, `/api/admin/*`, `/api/settings/*`, `/api/kb/*`, `/api/ai/*`, `/api/features/*` | Session cookie | No |
-| **External** (integrations) | `/api/v1/*` | API key or Bearer token (a session is checked like a key) | Yes |
+| Routes | Auth |
+|--------|------|
+| `/api/v1/*` | Session cookie, API key or Bearer token, per handler |
+| `/api/auth/*` | Better Auth |
+| `/api/portal/*`, `/api/settings/*` | Session cookie (moving to `/api/v1`) |
 
-Internal routes serve the Next.js frontend. External routes serve third-party integrations, RMM/MDM agents, and automation scripts.
-Every v1 handler calls `requireScope`, which checks a session's role
-permissions exactly like a key's scopes; a session or personal key sees only
-the tickets its role's ticket access allows, and a session never reaches
-`/api/v1/mtp/*`. `lib/v1-session-access.test.ts` calls every v1 handler as a
-member and fails if one answers with data.
+**Reply shapes are core's** (`@obilabs/core`): success `{ data }`, lists
+`{ data, next_cursor }` honouring `limit` (1..500) and `cursor`, errors
+`{ error: { code, message, details? } }` (core `errorReply`). Reply only
+through `lib/api-reply.ts` (`ok`, `listReply` / `pageOf` after
+`readListQuery`, `fail` and its shorthands); a core endpoint reads its body
+with `readCoreBody` (core `parseCoreBody`) and answers the `CORE_ENDPOINTS`
+shape, checked by a contract test with `parseCoreReply`
+(`app/api/v1/features/features.contract.test.ts`). The shared guards
+(`lib/access.ts`, `lib/require-admin.ts`, `lib/first-run-guard.ts`) refuse
+with `guardRefusal`, which keeps the old `{ error: '<message>' }` only for
+routes not yet moved. `lib/api-v1-replies.test.ts` fails on a bare
+`NextResponse.json` in a v1 route and calls every handler to check the
+shapes; the MTP endpoints keep their own shape (wire contract) and
+`v1/tickets`, `v1/contacts`, `v1/assets` are listed until they move onto
+core shapes. Pages read replies with `lib/api-client.ts` (`api`, `apiPage`,
+`apiAll`, `ApiError`), which returns `data` and throws the error shape.
+
+**Access.** Every handler checks access (`lib/route-guards.test.ts`; the
+handlers that need no guard are in `lib/route-access-allowed.ts` with the
+reason). Integration endpoints call `requireScope`, which checks a session's
+role permissions exactly like a key's scopes; a session or personal key sees
+only the tickets its role's ticket access allows, and a session never
+reaches `/api/v1/mtp/*`. `lib/v1-session-access.test.ts` calls every v1
+handler as a member and fails if one answers, unless it is public, limited
+to the caller's own rows, or listed there as a member's (with the reason).
 
 ## Feature Flags (Already Built)
 
@@ -255,7 +282,10 @@ System in `lib/features.ts`. Categories: core, standard, advanced, enterprise, e
   `feature_flags` rows (`is_enabled`, `updated_by`). No row = the feature's
   default. Read with `isFeatureOn()`, write with `setFeature()`; there is no
   registry table.
-- API: `/api/features`, `/api/features/enable`, `/api/features/disable`
+- API: core's `features.list` (`GET /api/v1/features`) and
+  `features.update` (`PATCH /api/v1/features/{feature_key}`,
+  `{ is_enabled }`, administrators only). The settings page asks for the
+  preview / experimental acknowledgement before it sends the change.
 - Single-tenant: flags apply to the one organization in this install
 
 ## AI Chat Security (Already Built)
@@ -453,7 +483,9 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | `lib/email-settings.ts` | Email provider config (encrypted), `sendViaConfiguredProvider`, audit |
 | `lib/support-prompt.ts` | AI support prompt templates |
 | `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + `permissions: AegisPermission[]` (a session's role permissions; a personal key's scopes cut to its owner's role) |
-| `lib/require-scope.ts` | THE chokepoint for every `/api/v1/*` handler; enforces core's `hasPermission()` AND the actor headers for vendor and MTP pairing keys |
+| `lib/require-scope.ts` | THE chokepoint for every key-authenticated `/api/v1/*` handler; enforces core's `hasPermission()` AND the actor headers for vendor and MTP pairing keys |
+| `lib/api-reply.ts` | Every v1 reply in core's shapes (`ok`, `listReply`, `fail`, `readListQuery`, `readCoreBody`, `guardRefusal`) |
+| `lib/api-client.ts` | The pages' side: `api()` returns `data`, throws `ApiError` from the error shape; `apiAll()` follows `next_cursor` |
 | `lib/api-key-scopes.ts` | `userMaxScopes()`, `personalKeysForUser()`, `intersectScopes()`; `PERSONAL_KEY_QUOTA=5` |
 | `components/ui/Button.tsx` | THE button primitive. Variants: primary / secondary / danger / ghost. `whitespace-nowrap` + `flex-shrink-0` baked in — text can't wrap. |
 | `components/ui/Modal.tsx` | THE modal primitive. Top-anchored scroll pattern baked in (no `items-center` escape hatch — that's the cut-off bug). Sub-components: `Modal.Header` / `Modal.Body` / `Modal.Footer`. |
@@ -711,10 +743,10 @@ The pre-2026-06-14 default was a security hazard and is gone.
 **First-run setup token (added 2026-09-13).** While setup is not complete,
 claiming the instance needs a one-time token (`lib/first-run-token.ts`):
 generated at startup by `instrumentation.ts` (or on the first
-`/api/setup/status` call), logged as `setup token: …`, saved to
+`/api/v1/setup/status` call), logged as `setup token: …`, saved to
 `${AEGIS_SECRETS_DIR}/setup-token`, pre-settable via `AEGIS_SETUP_TOKEN`.
 The first `/sign-up/email` (hooks.before, zero accounts) and
-`/api/setup/complete` require it in the `x-aegis-setup-token` header
+`/api/v1/setup/complete` require it in the `x-aegis-setup-token` header
 (constant-time compare); `complete` deletes it once every default is in
 place. Setup stays open until then, so a failed `complete` can be sent again
 (`lib/setup-complete.ts`). The first sign-up creates the
@@ -863,8 +895,10 @@ pattern cannot recur.
 - Roll your own `<button>` with the `bg-brand-600 hover:bg-brand-700` class string — use `<Button>` from `components/ui/Button.tsx`
 - Roll your own `<div className="fixed inset-0 bg-black/50 ...">` modal wrapper — use `<Modal>` from `components/ui/Modal.tsx`
 - Use `tenant` terminology
-- Put external API routes outside `/api/v1/` (they must be versioned)
-- Put internal portal routes under `/api/v1/` (they stay at `/api/portal/` etc.)
+- Put an API route outside `/api/v1/` — every route is versioned; only Better Auth's catch-all stays at `/api/auth/*` (`lib/api-route-location.test.ts`)
+- Add an old-path redirect or alias for a moved route
+- Build a JSON reply by hand in a v1 route — use `lib/api-reply.ts` (core shapes; `lib/api-v1-replies.test.ts`)
+- Rename or remove a field of an `/api/v1/mtp/*` reply (wire contract with MTP installs)
 - Assume `lib/ai/` directory exists (it does not)
 - Create dependencies to aegis-mtp or other apps
 - Use `dangerouslySetInnerHTML` or assign `innerHTML` directly — render rich text with `<SafeHtml>` (`components/SafeHtml.tsx`), which applies `toSafeHtml` from `lib/article-render.ts`; `lib/safe-html-usage.test.ts` enforces it
@@ -895,10 +929,10 @@ existing installs load new and changed guide articles by
 themselves at the next startup (`instrumentation.ts` →
 `lib/kb-builtin-db.ts`). Policy, procedure and training templates
 are insert-only and are added only from the Built-in articles
-section of Settings > Knowledge Base (`POST /api/admin/kb/reseed`,
+section of Settings > Knowledge Base (`POST /api/v1/admin/kb/reseed`,
 `what: templates`),
 because a new policy asks staff to acknowledge it. Fresh installs
-get everything on `/api/setup/complete`. An admin who edits a
+get everything on `/api/v1/setup/complete`. An admin who edits a
 built-in article's title, summary or text takes it over
 (`is_system` becomes false) and no seed overwrites it again.
 

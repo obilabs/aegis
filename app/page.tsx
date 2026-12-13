@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api } from '@/lib/api-client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { signIn } from '@/lib/auth-client'
@@ -27,8 +28,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     // Check if setup is needed (no users or no organization)
-    fetch('/api/setup/status')
-      .then(res => res.json())
+    api<{ setupRequired: boolean }>('/api/v1/setup/status')
       .then(data => {
         if (data.setupRequired) {
           router.replace('/portal/setup')

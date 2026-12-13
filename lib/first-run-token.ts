@@ -15,7 +15,7 @@
  *      the volume is not writable)
  *
  * It is required by the first-user sign-up and
- * /api/setup/complete, compared in constant time, and destroyed when setup
+ * /api/v1/setup/complete, compared in constant time, and destroyed when setup
  * completes. Distinct from `lib/setup-tokens.ts` (per-user set-password links).
  */
 

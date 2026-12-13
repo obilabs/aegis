@@ -7,7 +7,7 @@
  * changed it in `updated_by`). A feature with no stored choice uses its
  * default; a key the registry does not define is off.
  */
-import { defineFeatures, type FeatureDefinition } from '@obilabs/core'
+import { defineFeatures, type Feature as CoreFeature, type FeatureDefinition } from '@obilabs/core'
 import { pool } from '@/lib/db'
 import { FEATURES } from '@/lib/features'
 
@@ -61,4 +61,15 @@ export async function setFeature(
      DO UPDATE SET is_enabled = EXCLUDED.is_enabled, updated_by = EXCLUDED.updated_by`,
     [orgId, featureKey, enabled, actorId],
   )
+}
+
+/** Every feature in core's reply shape (features.list): the registry with the choices applied. */
+export function featureList(choices: Map<string, boolean> = new Map()): CoreFeature[] {
+  return Object.values(FEATURES).map(f => ({
+    feature_key: f.key,
+    name: f.name,
+    description: f.description ?? null,
+    maturity: f.maturity,
+    is_enabled: choices.get(f.key) ?? f.defaultEnabled,
+  }))
 }

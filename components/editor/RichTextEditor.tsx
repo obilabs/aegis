@@ -1,6 +1,7 @@
 'use client'
 
 import { toSafeHtml } from '@/lib/article-render'
+import { api } from '@/lib/api-client'
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { 
   Bold, Italic, Underline, Strikethrough, 
@@ -147,21 +148,16 @@ export function RichTextEditor({
     setShowAIMenu(false)
 
     try {
-      const response = await fetch('/api/ai/process', {
+      const data = await api<{ result: string }>('/api/v1/ai/process', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           action: action.id,
           text: textToProcess,
           prompt: action.prompt,
           context: aiContext,
-        }),
+        },
       })
 
-      if (!response.ok) throw new Error('AI request failed')
-
-      const data = await response.json()
-      
       if (data.result) {
         // If text was selected, replace selection; otherwise replace all content
         if (selectedText) {
