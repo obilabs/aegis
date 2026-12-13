@@ -396,7 +396,7 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 |------|---------|
 | `lib/auth.ts` | Better Auth config on core's tables (email, Google SSO, 2FA, passkeys, bearer, email OTP; no admin plugin). New accounts go through `lib/new-account.ts`. API keys are CUSTOM, see `lib/api-keys.ts` / `lib/api-auth.ts` |
 | `lib/roles.ts` | Roles: `STARTING_ROLES` (core built-in roles + HR), shape `{ permissions, ticket_access }`, `permits()`, `canTriage()`, the SQL helpers (`roleShapeSql`, `accountIsAdminSql`, `accountCanTriageSql`). Client-safe (no DB) |
-| `lib/role-store.ts` | Every write to roles and grants: `saveRolePermissions`, `syncBuiltInRoles` (setup and every startup), `grantBootstrapOwner`, `setAccountRoles` |
+| `lib/role-store.ts` | Every write to roles and grants: `saveRolePermissions`, `syncBuiltInRoles` (setup and every startup), `grantBootstrapOwner`, `grantSignupMember`, `setAccountRoles` |
 | `lib/person-erasure.ts` | Erasing a person (`aegis_erase_person`) and its refusals |
 | `lib/permissions.ts` | RBAC checks against the database: `hasPermission(userId, 'thing:verb')`, ticket access levels |
 | `lib/sla.ts` | SLA clock computation (read-only, works with DB trigger) |
@@ -536,7 +536,12 @@ Administrator = holds `admin:full`. The starting roles (core's built-in
 owner, admin, technician, reader, member, plus HR as an ordinary role) are
 defined once in `lib/roles.ts`; `syncBuiltInRoles` gives the built-ins those
 permissions at setup and every startup. The person who runs setup is the
-owner (core's one bootstrap grant). Built-in roles cannot be renamed,
+owner (core's one bootstrap grant). A self-signup gets the built-in
+`member` role and nothing more (`grantSignupMember`, from Better Auth's
+`user.create.after`; core allows member without a granter); its email
+domain decides the person: one of `organization_domains` = staff, any other
+(open signup only) = a contact with no company. `lib/signup-member.db.test.ts`
+covers it. Built-in roles cannot be renamed,
 deleted or changed. **Only an active owner or admin grants roles, only an
 owner grants owner, nobody grants themselves** (core triggers; a custom role
 holding `admin:full` does not count). Check a permission with

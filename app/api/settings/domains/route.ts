@@ -1,11 +1,11 @@
 /**
  * Organization Domains API
  * 
- * Manage email domains for automatic user classification
+ * The organization's email domains. Self-signup from one of them makes a
+ * staff person (lib/new-account.ts).
  */
 
 import { requireStaff, isAdminRequest } from '@/lib/access'
-import { personTypeFor } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     const result = await pool.query(`
       SELECT 
-        id, domain, domain_type, CASE auto_person_type WHEN 'staff' THEN 'employee' ELSE 'customer' END AS auto_contact_type,
+        id, domain, domain_type,
         is_verified, is_primary, allow_self_registration,
         require_email_verification, auto_approve_users,
         sso_enabled, sso_provider, description, created_at
@@ -64,7 +64,6 @@ export async function POST(request: NextRequest) {
     const {
       domain,
       domain_type,
-      auto_contact_type,
       description,
       allow_self_registration,
       require_email_verification,
@@ -93,16 +92,15 @@ export async function POST(request: NextRequest) {
 
     const result = await pool.query(`
       INSERT INTO organization_domains (
-        organization_id, domain, domain_type, auto_person_type,
+        organization_id, domain, domain_type,
         description, allow_self_registration, require_email_verification,
         auto_approve_users, is_primary
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      RETURNING *, CASE auto_person_type WHEN 'staff' THEN 'employee' ELSE 'customer' END AS auto_contact_type
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING *
     `, [
       organizationId,
       domain.toLowerCase(),
       domain_type || 'internal',
-      personTypeFor(auto_contact_type || 'employee'),
       description || null,
       allow_self_registration !== false,
       require_email_verification === true,

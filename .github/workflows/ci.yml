@@ -194,8 +194,9 @@ jobs:
       - name: Roles on the core tables
         # lib/role-store.db.test.ts: built-in roles get lib/roles.ts's
         # permissions and a second sync changes nothing; grants are checked
-        # by the database.
-        run: pnpm exec vitest run lib/role-store.db.test.ts
+        # by the database. lib/signup-member.db.test.ts: a self-signup gets
+        # member and nothing more; its domain decides staff or guest.
+        run: pnpm exec vitest run lib/role-store.db.test.ts lib/signup-member.db.test.ts
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 

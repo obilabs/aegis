@@ -8,10 +8,15 @@
  *     has already checked for the one-time setup token. The organization is
  *     created here with a placeholder name; /api/setup/complete names it and
  *     makes this account the owner.
- *   - Afterwards: only a sign-up the signup rules allow (an email domain an
- *     administrator opened in Settings > Domains), by any method, Google
- *     included. The person's type is the domain's auto_person_type; such an
- *     account starts with no role, which an administrator grants.
+ *   - Afterwards: only a sign-up the signup rules allow, by any method,
+ *     Google included. Closed: nobody. Domain-gated: an email at a domain an
+ *     administrator opened in Settings > Domains. Open: anyone.
+ *     The person's type comes from the email domain: one of the
+ *     organization's domains makes a staff person; any other address (only
+ *     possible when signup is open) makes a contact with no company, a guest.
+ *     After Better Auth inserts the account, user.create.after gives it the
+ *     built-in member role (grantSignupMember in lib/role-store.ts). No
+ *     signup gives any other role: admin and the rest are only ever granted.
  *
  * People an administrator invites are created by the users route, not here.
  */
@@ -45,25 +50,13 @@ export async function prepareNewAccount(
     await client.query("SELECT pg_advisory_xact_lock(hashtext('aegis.first_account'))")
     const anyAccount = await client.query('SELECT 1 FROM accounts LIMIT 1')
     const firstRun = anyAccount.rowCount === 0
-    let personType = 'staff'
-    if (firstRun) {
-      if (path !== '/sign-up/email') {
-        await client.query('ROLLBACK')
-        return { ok: false, message: 'Set up Aegis with the setup token first.' }
-      }
-    } else {
-      if (!(await isSelfSignupPermitted(email))) {
-        await client.query('ROLLBACK')
-        return { ok: false, message: 'Self-registration is closed. Ask an administrator for an invite.' }
-      }
-      const domain = email.split('@')[1]?.toLowerCase() ?? ''
-      const d = await client.query(
-        `SELECT auto_person_type FROM organization_domains
-          WHERE lower(domain) = $1 AND allow_self_registration = true LIMIT 1`,
-        [domain],
-      )
-      // A contact who signs up has no company yet; an administrator sets it.
-      personType = d.rows[0]?.auto_person_type === 'contact' ? 'contact' : 'staff'
+    if (firstRun && path !== '/sign-up/email') {
+      await client.query('ROLLBACK')
+      return { ok: false, message: 'Set up Aegis with the setup token first.' }
+    }
+    if (!firstRun && !(await isSelfSignupPermitted(email))) {
+      await client.query('ROLLBACK')
+      return { ok: false, message: 'Self-registration is closed. Ask an administrator for an invite.' }
     }
 
     let org = await client.query('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
@@ -71,6 +64,19 @@ export async function prepareNewAccount(
       org = await client.query(`INSERT INTO organizations (name) VALUES ('Aegis') RETURNING id`)
     }
     const orgId = org.rows[0].id as string
+
+    // The first account sets Aegis up, so it is staff. Afterwards an address at
+    // one of the organization's domains is staff; any other is a contact with
+    // no company (a guest), which an administrator can later place.
+    let personType: 'staff' | 'contact' = 'staff'
+    if (!firstRun) {
+      const domain = email.split('@')[1]?.toLowerCase() ?? ''
+      const d = await client.query(
+        'SELECT 1 FROM organization_domains WHERE organization_id = $1 AND lower(domain) = $2 LIMIT 1',
+        [orgId, domain],
+      )
+      personType = d.rowCount ? 'staff' : 'contact'
+    }
     const { first, last } = splitName(user.name)
     const person = await client.query(
       `INSERT INTO people (organization_id, person_type, first_name, last_name, email, photo_url)
