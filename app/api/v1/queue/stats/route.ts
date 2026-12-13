@@ -3,9 +3,10 @@ import { requireStaff } from '@/lib/access'
 import { query, queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 /**
- * GET /api/portal/queue/stats
+ * GET /api/v1/queue/stats
  *
  * Queue statistics: counts by action state, base status, SLA breach count, etc.
  */
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const orgId = await getOrgId()
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
       [orgId]
     )
 
-    return NextResponse.json({
+    return ok({
       actionStateCounts: actionStateCounts.reduce(
         (acc, r) => ({ ...acc, [r.action_state]: parseInt(r.count) }),
         {} as Record<string, number>
@@ -93,6 +94,6 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     console.error('Error fetching queue stats:', error)
-    return NextResponse.json({ error: 'Failed to fetch stats' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch stats')
   }
 }

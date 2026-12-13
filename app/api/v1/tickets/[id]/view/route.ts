@@ -2,9 +2,10 @@ import { auth } from '@/lib/auth'
 import { requireTicketAccess } from '@/lib/access'
 import { pool, queryOne } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 /**
- * POST /api/portal/tickets/[id]/view
+ * POST /api/v1/tickets/[id]/view
  *
  * Records that a user has viewed a ticket. On first view by any staff user:
  * - Sets first_viewed_at and first_viewed_by on the ticket
@@ -20,7 +21,7 @@ export async function POST(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -34,7 +35,7 @@ export async function POST(
     )
 
     if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return fail(404, 'not_found', 'User not found')
     }
 
     // Set first_viewed_at if not already set
@@ -61,7 +62,7 @@ export async function POST(
     )
 
     if (!ticket) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     // Auto-transition: New → Open
@@ -113,7 +114,7 @@ export async function POST(
           // Triage queue failure shouldn't block view recording
         }
 
-        return NextResponse.json({ viewed: true, transitioned: true, newStatus: 'Open' })
+        return ok({ viewed: true, transitioned: true, newStatus: 'Open' })
       }
     }
 
@@ -125,9 +126,9 @@ export async function POST(
       // Triage queue failure shouldn't block view recording
     }
 
-    return NextResponse.json({ viewed: true, transitioned: false })
+    return ok({ viewed: true, transitioned: false })
   } catch (error) {
     console.error('Error recording ticket view:', error)
-    return NextResponse.json({ error: 'Failed to record view' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to record view')
   }
 }

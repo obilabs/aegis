@@ -7,6 +7,7 @@ import { decideTicketEdit } from '@/lib/ticket-edit-policy'
 import { fetchTicketAssets, fetchTicketDocuments, fetchTicketKbArticles } from '@/lib/ticket-links'
 import { logTicketFieldChanges, diffTicketFields, TRACKED_TICKET_FIELDS } from '@/lib/ticket-audit'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 export async function GET(
   request: NextRequest,
@@ -14,7 +15,7 @@ export async function GET(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
 
     const { id } = await params
 
@@ -92,7 +93,7 @@ export async function GET(
     `, [id, ctx.orgId, ...access.params])
 
     if (ticketResult.rows.length === 0) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     const row = ticketResult.rows[0]
@@ -368,7 +369,7 @@ export async function GET(
       }
     }
 
-    return NextResponse.json({
+    return ok({
       ticket,
       replies,
       recentTickets,
@@ -382,7 +383,7 @@ export async function GET(
     })
   } catch (error) {
     console.error('Error fetching ticket:', error)
-    return NextResponse.json({ error: 'Failed to fetch ticket' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch ticket')
   }
 }
 
@@ -392,7 +393,7 @@ export async function PATCH(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { userId, orgId } = ctx
 
     const { id } = await params
@@ -420,7 +421,7 @@ export async function PATCH(
       changesAssignment: body?.assigned_to !== undefined,
     })
     if (!decision.ok) {
-      return NextResponse.json({ error: decision.error }, { status: decision.status })
+      return fail(decision.status, decision.status === 404 ? 'not_found' : 'forbidden', decision.error)
     }
 
     // Fetch current ticket values for audit trail diff. Scoped to the caller's
@@ -435,7 +436,7 @@ export async function PATCH(
       [id, orgId]
     )
     if (oldTicketResult.rows.length === 0) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
     const oldTicket = oldTicketResult.rows[0]
 
@@ -534,14 +535,14 @@ export async function PATCH(
     if (body.lead_time_days !== undefined) {
       const ltd = parseInt(body.lead_time_days, 10)
       if (isNaN(ltd) || ltd < 1 || ltd > 30) {
-        return NextResponse.json({ error: 'lead_time_days must be between 1 and 30' }, { status: 400 })
+        return fail(400, 'invalid_request', 'lead_time_days must be between 1 and 30')
       }
       updates.push(`lead_time_days = $${paramIndex++}`)
       values.push(ltd)
     }
 
     if (updates.length === 0) {
-      return NextResponse.json({ error: 'No updates provided' }, { status: 400 })
+      return fail(400, 'invalid_request', 'No updates provided')
     }
 
     updates.push(`updated_at = NOW()`)
@@ -614,10 +615,10 @@ export async function PATCH(
       actorIp: getClientIp(request.headers),
     })
 
-    return NextResponse.json({ success: true })
+    return ok({})
   } catch (error) {
     console.error('Error updating ticket:', error)
-    return NextResponse.json({ error: 'Failed to update ticket' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to update ticket')
   }
 }
 

@@ -2,19 +2,22 @@ import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getUserPermissions } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok, readListQuery, pageOf } from '@/lib/api-reply'
 
 /**
- * GET /api/portal/ticket-types
+ * GET /api/v1/ticket-types
  *
  * Returns active ticket types for the organization.
  * Role-filtered: end users only see Incident + Service Request.
  * Agents/admins see all 4 types.
  */
 export async function GET(request: NextRequest) {
+  const q = readListQuery(request)
+  if (q instanceof NextResponse) return q
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     // Get the ITSM user to find org + permissions
@@ -27,7 +30,7 @@ export async function GET(request: NextRequest) {
     )
 
     if (user.length === 0) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return fail(404, 'not_found', 'User not found')
     }
 
     const { id: userId, organization_id: orgId } = user[0]
@@ -66,9 +69,9 @@ export async function GET(request: NextRequest) {
         : true,
     }))
 
-    return NextResponse.json({ types: filtered })
+    return pageOf(filtered, q)
   } catch (error) {
     console.error('Error fetching ticket types:', error)
-    return NextResponse.json({ error: 'Failed to fetch ticket types' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch ticket types')
   }
 }

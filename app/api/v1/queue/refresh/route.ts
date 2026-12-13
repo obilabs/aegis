@@ -3,9 +3,10 @@ import { queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { hasTriage } from '@/lib/permissions'
 import { NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 /**
- * POST /api/portal/queue/refresh
+ * POST /api/v1/queue/refresh
  *
  * Triggers a full re-score of all open tickets. Requires triage access (lib/roles.ts canTriage).
  */
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const orgId = await getOrgId()
@@ -23,12 +24,12 @@ export async function POST(request: Request) {
       [session.user.email]
     )
     if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return fail(404, 'not_found', 'User not found')
     }
 
     const canTriage = await hasTriage(itsmUser.id)
     if (!canTriage) {
-      return NextResponse.json({ error: 'Requires triage access' }, { status: 403 })
+      return fail(403, 'forbidden', 'Requires triage access')
     }
 
     // Enqueue a sweep job
@@ -36,9 +37,9 @@ export async function POST(request: Request) {
     const queue = await getQueue()
     await queue.send('ticket.triage.sweep', { manual: true, triggeredBy: itsmUser.id })
 
-    return NextResponse.json({ success: true, message: 'Queue refresh triggered' })
+    return ok({ message: 'Queue refresh triggered' })
   } catch (error) {
     console.error('Error refreshing queue:', error)
-    return NextResponse.json({ error: 'Failed to refresh queue' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to refresh queue')
   }
 }

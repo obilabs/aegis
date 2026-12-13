@@ -1,6 +1,7 @@
 import { pool } from '@/lib/db'
 import { requireStaff } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 import { getAuthContext } from '@/lib/org'
 import { hasTriage } from '@/lib/permissions'
 
@@ -13,7 +14,7 @@ export async function GET(
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -23,17 +24,17 @@ export async function GET(
       SELECT
         b.*,
         su.name as submitted_by_name,
-        au.name as aborted_by_name,
+        au.name as dropped_by_name,
         t.name as team_name
       FROM team_backlog_items b
       LEFT JOIN accounts su ON b.submitted_by = su.id
-      LEFT JOIN accounts au ON b.aborted_by = au.id
+      LEFT JOIN accounts au ON b.dropped_by = au.id
       LEFT JOIN teams t ON b.team_id = t.id
       WHERE b.id = $1 AND b.organization_id = $2
     `, [id, orgId])
 
     if (itemResult.rows.length === 0) {
-      return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Item not found')
     }
 
     const commentsResult = await pool.query(`
@@ -48,15 +49,18 @@ export async function GET(
       ORDER BY bc.created_at ASC
     `, [id])
 
-    return NextResponse.json({
+    return ok({
       item: itemResult.rows[0],
       comments: commentsResult.rows,
     })
   } catch (error) {
     console.error('Error fetching backlog item:', error)
-    return NextResponse.json({ error: 'Failed to fetch item' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch item')
   }
 }
+
+/** The backlog item states; 'dropped' needs a reason. */
+const BACKLOG_STATUSES = ['backlog', 'planning', 'converted', 'done', 'dropped']
 
 export async function PATCH(
   request: NextRequest,
@@ -65,7 +69,7 @@ export async function PATCH(
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -73,7 +77,7 @@ export async function PATCH(
 
     // Authorization (audit 2026-07-23): editing a backlog item is a triage action.
     if (!(await hasTriage(userId))) {
-      return NextResponse.json({ error: 'Requires triage access' }, { status: 403 })
+      return fail(403, 'forbidden', 'Requires triage access')
     }
 
     const body = await request.json()
@@ -109,20 +113,24 @@ export async function PATCH(
 
     // Status transitions
     if (body.status !== undefined) {
+      if (!BACKLOG_STATUSES.includes(body.status)) {
+        return fail(400, 'invalid_request', `status must be one of: ${BACKLOG_STATUSES.join(', ')}`)
+      }
       updates.push(`status = $${paramIndex++}`)
       values.push(body.status)
 
-      if (body.status === 'aborted') {
-        if (!body.abort_reason) {
-          return NextResponse.json({ error: 'Abort reason is required' }, { status: 400 })
+      if (body.status === 'dropped') {
+        // Dropping an item needs a reason (also a CHECK on the table).
+        if (typeof body.drop_reason !== 'string' || !body.drop_reason.trim()) {
+          return fail(400, 'invalid_request', 'A reason is required to drop an item')
         }
-        updates.push(`abort_reason = $${paramIndex++}`)
-        values.push(body.abort_reason)
-        updates.push(`abort_notes = $${paramIndex++}`)
-        values.push(body.abort_notes || null)
-        updates.push(`aborted_by = $${paramIndex++}`)
+        updates.push(`drop_reason = $${paramIndex++}`)
+        values.push(body.drop_reason.trim())
+        updates.push(`drop_notes = $${paramIndex++}`)
+        values.push(body.drop_notes || null)
+        updates.push(`dropped_by = $${paramIndex++}`)
         values.push(userId)
-        updates.push(`aborted_at = NOW()`)
+        updates.push(`dropped_at = NOW()`)
       }
 
       if (body.status === 'converted' && body.converted_ticket_id) {
@@ -132,7 +140,7 @@ export async function PATCH(
     }
 
     if (updates.length === 0) {
-      return NextResponse.json({ error: 'No updates provided' }, { status: 400 })
+      return fail(400, 'invalid_request', 'No updates provided')
     }
 
     updates.push(`updated_at = NOW()`)
@@ -146,13 +154,13 @@ export async function PATCH(
     )
 
     if (result.rows.length === 0) {
-      return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Item not found')
     }
 
-    return NextResponse.json(result.rows[0])
+    return ok(result.rows[0])
   } catch (error) {
     console.error('Error updating backlog item:', error)
-    return NextResponse.json({ error: 'Failed to update item' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to update item')
   }
 }
 
@@ -163,7 +171,7 @@ export async function DELETE(
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -171,7 +179,7 @@ export async function DELETE(
 
     // Authorization (audit 2026-07-23): deleting a backlog item is a triage action.
     if (!(await hasTriage(ctx.userId))) {
-      return NextResponse.json({ error: 'Requires triage access' }, { status: 403 })
+      return fail(403, 'forbidden', 'Requires triage access')
     }
 
     const result = await pool.query(
@@ -180,12 +188,12 @@ export async function DELETE(
     )
 
     if (result.rows.length === 0) {
-      return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Item not found')
     }
 
-    return NextResponse.json({ success: true })
+    return ok({})
   } catch (error) {
     console.error('Error deleting backlog item:', error)
-    return NextResponse.json({ error: 'Failed to delete item' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to delete item')
   }
 }

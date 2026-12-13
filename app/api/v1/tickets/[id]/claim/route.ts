@@ -3,9 +3,10 @@ import { requireTicketAccess } from '@/lib/access'
 import { logTicketFieldChange } from '@/lib/ticket-audit'
 import { getAuthContext } from '@/lib/org'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 /**
- * POST /api/portal/tickets/[id]/claim
+ * POST /api/v1/tickets/[id]/claim
  *
  * One-click self-assignment. Assigns ticket to the current user.
  * Auto-transitions New -> Open.
@@ -16,7 +17,7 @@ export async function POST(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { session, userId, orgId } = ctx
     const { id: ticketId } = await params
     const guard = await requireTicketAccess(request, ticketId, { staffOnly: true })
@@ -30,7 +31,7 @@ export async function POST(
       [orgId, session.user.email]
     )
     if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return fail(404, 'not_found', 'User not found')
     }
 
     // Get current ticket state
@@ -50,11 +51,11 @@ export async function POST(
     )
 
     if (!ticket) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     if (ticket.assigned_to) {
-      return NextResponse.json({ error: 'Ticket is already assigned' }, { status: 409 })
+      return fail(409, 'conflict', 'Ticket is already assigned')
     }
 
     // Assign to current user
@@ -130,9 +131,7 @@ export async function POST(
       // Non-blocking
     }
 
-    return NextResponse.json({
-      success: true,
-      transitioned,
+    return ok({ transitioned,
       assigned_to: {
         id: itsmUser.id,
         name: `${itsmUser.first_name} ${itsmUser.last_name}`.trim(),
@@ -140,6 +139,6 @@ export async function POST(
     })
   } catch (error) {
     console.error('Error claiming ticket:', error)
-    return NextResponse.json({ error: 'Failed to claim ticket' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to claim ticket')
   }
 }

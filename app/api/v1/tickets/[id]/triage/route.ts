@@ -3,9 +3,10 @@ import { requireTicketAccess } from '@/lib/access'
 import { queryOne } from '@/lib/db'
 import { hasTriage } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 /**
- * GET /api/portal/tickets/[id]/triage
+ * GET /api/v1/tickets/[id]/triage
  *
  * Returns the current queue score for a ticket. Available to any authenticated user.
  */
@@ -16,7 +17,7 @@ export async function GET(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -43,10 +44,10 @@ export async function GET(
     )
 
     if (!currentScore) {
-      return NextResponse.json({ score: null })
+      return ok({ score: null })
     }
 
-    return NextResponse.json({
+    return ok({
       score: {
         actionState: currentScore.action_state,
         confidence: parseFloat(currentScore.confidence),
@@ -65,12 +66,12 @@ export async function GET(
     })
   } catch (error) {
     console.error('Error fetching triage score:', error)
-    return NextResponse.json({ error: 'Failed to fetch triage score' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch triage score')
   }
 }
 
 /**
- * POST /api/portal/tickets/[id]/triage
+ * POST /api/v1/tickets/[id]/triage
  *
  * Manually trigger triage scoring for a ticket. Requires triage access (lib/roles.ts canTriage).
  * Returns the current queue score immediately (job runs async).
@@ -82,7 +83,7 @@ export async function POST(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -94,12 +95,12 @@ export async function POST(
       [session.user.email]
     )
     if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return fail(404, 'not_found', 'User not found')
     }
 
     const canTriage = await hasTriage(itsmUser.id)
     if (!canTriage) {
-      return NextResponse.json({ error: 'Requires triage access' }, { status: 403 })
+      return fail(403, 'forbidden', 'Requires triage access')
     }
 
     // Get ticket org
@@ -108,7 +109,7 @@ export async function POST(
       [id]
     )
     if (!ticket) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     // Enqueue triage job
@@ -129,9 +130,7 @@ export async function POST(
       [id]
     )
 
-    return NextResponse.json({
-      success: true,
-      message: 'Triage job queued',
+    return ok({ message: 'Triage job queued',
       currentScore: currentScore
         ? {
             actionState: currentScore.action_state,
@@ -145,6 +144,6 @@ export async function POST(
     })
   } catch (error) {
     console.error('Error triggering triage:', error)
-    return NextResponse.json({ error: 'Failed to trigger triage' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to trigger triage')
   }
 }

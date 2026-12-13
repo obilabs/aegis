@@ -1,5 +1,6 @@
 import { pool } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, created, ok } from '@/lib/api-reply'
 import { getAuthContext } from '@/lib/org'
 
 const ACTIVE_LIMIT = 10
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest) {
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { userId, orgId } = ctx
@@ -24,14 +25,14 @@ export async function GET(request: NextRequest) {
 
     const activeCount = result.rows.filter(t => !t.is_archived).length
 
-    return NextResponse.json({
+    return ok({
       tasks: result.rows,
       activeCount,
       limit: ACTIVE_LIMIT,
     })
   } catch (error) {
     console.error('Error fetching tasks:', error)
-    return NextResponse.json({ error: 'Failed to fetch tasks' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch tasks')
   }
 }
 
@@ -39,14 +40,14 @@ export async function POST(request: NextRequest) {
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { userId, orgId } = ctx
     const body = await request.json()
 
     if (!body.title?.trim()) {
-      return NextResponse.json({ error: 'Title is required' }, { status: 400 })
+      return fail(400, 'invalid_request', 'Title is required')
     }
 
     // Check active count cap
@@ -57,9 +58,7 @@ export async function POST(request: NextRequest) {
     )
     const activeCount = parseInt(countResult.rows[0].active_count)
     if (activeCount >= ACTIVE_LIMIT) {
-      return NextResponse.json({
-        error: `You have ${ACTIVE_LIMIT} active tasks. Archive or move some before creating new ones.`,
-      }, { status: 400 })
+      return fail(400, 'invalid_request', `You have ${ACTIVE_LIMIT} active tasks. Archive or move some before creating new ones.`)
     }
 
     // Get next sort order
@@ -75,9 +74,9 @@ export async function POST(request: NextRequest) {
       RETURNING id, title, is_completed, is_archived, completed_at, sort_order, created_at
     `, [orgId, userId, body.title.trim(), maxSort.rows[0].next_order])
 
-    return NextResponse.json(result.rows[0], { status: 201 })
+    return created(result.rows[0])
   } catch (error) {
     console.error('Error creating task:', error)
-    return NextResponse.json({ error: 'Failed to create task' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to create task')
   }
 }

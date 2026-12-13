@@ -1,15 +1,18 @@
 import { pool } from '@/lib/db'
 import { requireTicketAccess } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, created, ok, readListQuery, pageOf } from '@/lib/api-reply'
 import { getAuthContext } from '@/lib/org'
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const q = readListQuery(request)
+  if (q instanceof NextResponse) return q
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { orgId } = ctx
 
     const { id } = await params
@@ -33,10 +36,10 @@ export async function GET(
       ORDER BY tt.sort_order ASC, tt.created_at ASC
     `, [id, orgId])
 
-    return NextResponse.json({ tasks: result.rows })
+    return pageOf(result.rows, q)
   } catch (error) {
     console.error('Error fetching ticket tasks:', error)
-    return NextResponse.json({ error: 'Failed to fetch tasks' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch tasks')
   }
 }
 
@@ -46,7 +49,7 @@ export async function POST(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { userId, orgId } = ctx
 
     const { id } = await params
@@ -55,7 +58,7 @@ export async function POST(
     const body = await request.json()
 
     if (!body.title?.trim()) {
-      return NextResponse.json({ error: 'Title is required' }, { status: 400 })
+      return fail(400, 'invalid_request', 'Title is required')
     }
 
     // Get next sort order
@@ -71,9 +74,9 @@ export async function POST(
       RETURNING id, title, is_completed, completed_at, sort_order, created_at
     `, [id, orgId, body.title.trim(), maxSort.rows[0].next_order, userId])
 
-    return NextResponse.json(result.rows[0], { status: 201 })
+    return created(result.rows[0])
   } catch (error) {
     console.error('Error creating ticket task:', error)
-    return NextResponse.json({ error: 'Failed to create task' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to create task')
   }
 }

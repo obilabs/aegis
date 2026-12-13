@@ -2,6 +2,7 @@ import { toSafeHtml } from '@/lib/article-render'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, created } from '@/lib/api-reply'
 import { getAuthContext } from '@/lib/org'
 
 export async function POST(
@@ -13,7 +14,7 @@ export async function POST(
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -21,7 +22,7 @@ export async function POST(
     const body = await request.json()
 
     if (!body.content?.trim()) {
-      return NextResponse.json({ error: 'Content is required' }, { status: 400 })
+      return fail(400, 'invalid_request', 'Content is required')
     }
 
     // Verify the backlog item belongs to the org
@@ -30,7 +31,7 @@ export async function POST(
       [id, orgId]
     )
     if (itemCheck.rows.length === 0) {
-      return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Item not found')
     }
 
     const result = await pool.query(`
@@ -42,9 +43,9 @@ export async function POST(
     const comment = result.rows[0]
     comment.user_name = session.user.name || session.user.email
 
-    return NextResponse.json(comment, { status: 201 })
+    return created(comment)
   } catch (error) {
     console.error('Error creating comment:', error)
-    return NextResponse.json({ error: 'Failed to create comment' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to create comment')
   }
 }

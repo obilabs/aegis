@@ -3,9 +3,10 @@ import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
 import { getTicketAccessFilter, getUserPermissions } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok, readListQuery, pageOf } from '@/lib/api-reply'
 
 /**
- * GET /api/portal/tickets/[id]/history
+ * GET /api/v1/tickets/[id]/history
  * Fetch the field-level change history for a ticket, merged with replies by timestamp.
  * Used for the "History" tab on the ticket detail page (SOC2 CC8.1 evidence).
  */
@@ -13,10 +14,12 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const q = readListQuery(request)
+  if (q instanceof NextResponse) return q
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id: ticketId } = await params
@@ -34,7 +37,7 @@ export async function GET(
     const perms = await getUserPermissions(userId)
     const viewerIsStaff = perms.adminAccess || perms.ticketAccess !== 'own'
     if (ticketCheck.rows.length === 0) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     // Fetch field changes with actor names
@@ -152,9 +155,9 @@ export async function GET(
       (a, b) => new Date(b.created_at as string).getTime() - new Date(a.created_at as string).getTime()
     )
 
-    return NextResponse.json({ events })
+    return pageOf(events, q)
   } catch (error) {
     console.error('Error fetching ticket history:', error)
-    return NextResponse.json({ error: 'Failed to fetch ticket history' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch ticket history')
   }
 }

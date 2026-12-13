@@ -5,9 +5,10 @@ import { getUserPermissions } from '@/lib/permissions'
 import { canTriage } from '@/lib/roles'
 import { computeAssignmentBoost } from '@/lib/triage'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 /**
- * GET /api/portal/queue
+ * GET /api/v1/queue
  *
  * Smart queue endpoint. Returns tickets organized by section:
  * - mine:       assigned to the current user
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const orgId = await getOrgId()
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
       [session.user.id, orgId]
     )
     if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return fail(404, 'not_found', 'User not found')
     }
 
     const perms = await getUserPermissions(itsmUser.id)
@@ -241,7 +242,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({
+    return ok({
       mine: mineResult.rows.map((r: any) => mapTicket(r, 'mine')),
       team: teamResult.rows.map((r: any) => mapTicket(r, 'team')),
       unassigned: unassignedResult.rows.map((r: any) => mapTicket(r, 'unassigned')),
@@ -254,6 +255,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     console.error('Error fetching queue:', error)
-    return NextResponse.json({ error: 'Failed to fetch queue' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch queue')
   }
 }

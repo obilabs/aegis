@@ -1,13 +1,16 @@
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok, readListQuery, pageOf } from '@/lib/api-reply'
 
 // My Tasks: all ticket tasks assigned to the current user across all tickets
 export async function GET(request: NextRequest) {
+  const q = readListQuery(request)
+  if (q instanceof NextResponse) return q
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { userId, orgId } = ctx
@@ -46,9 +49,9 @@ export async function GET(request: NextRequest) {
         tt.created_at ASC
     `, [userId, orgId])
 
-    return NextResponse.json({ tasks: result.rows })
+    return pageOf(result.rows, q)
   } catch (error) {
     console.error('Error fetching my tasks:', error)
-    return NextResponse.json({ error: 'Failed to fetch tasks' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch tasks')
   }
 }

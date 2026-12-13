@@ -3,6 +3,7 @@ import { requirePermission } from '@/lib/access'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { updateTicketStatusSchema } from '@/lib/ticket-status-schema'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 type Ctx = { params: Promise<{ id: string }> }
 const UUID = /^[0-9a-f-]{36}$/i
@@ -16,13 +17,13 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   const ctx = await requirePermission(request, 'settings:write')
   if (ctx instanceof NextResponse) return ctx
   const { id } = await params
-  if (!UUID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!UUID.test(id)) return fail(404, 'not_found', 'Not found')
   const parsed = updateTicketStatusSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 })
+    return fail(400, 'invalid_request', 'Validation failed', parsed.error.flatten())
   }
   const d = parsed.data
-  if (Object.keys(d).length === 0) return NextResponse.json({ error: 'Nothing to change' }, { status: 400 })
+  if (Object.keys(d).length === 0) return fail(400, 'invalid_request', 'Nothing to change')
 
   const client = await pool.connect()
   try {
@@ -31,12 +32,12 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       'SELECT * FROM ticket_statuses WHERE id = $1 AND organization_id = $2 FOR UPDATE', [id, ctx.orgId])).rows[0]
     if (!before) {
       await client.query('ROLLBACK')
-      return NextResponse.json({ error: 'Not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Not found')
     }
     const enabledAfter = d.is_enabled ?? before.is_enabled
     if ((d.is_default || before.is_default) && !enabledAfter) {
       await client.query('ROLLBACK')
-      return NextResponse.json({ error: 'The default status cannot be turned off. Make another status the default first.' }, { status: 409 })
+      return fail(409, 'conflict', 'The default status cannot be turned off. Make another status the default first.')
     }
     if (d.is_default) {
       await client.query('UPDATE ticket_statuses SET is_default = false WHERE organization_id = $1 AND id <> $2', [ctx.orgId, id])
@@ -58,14 +59,14 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       oldValues: Object.fromEntries(Object.keys(d).map(k => [k, before[k]])), newValues: d,
       actorIp: getClientIp(request.headers),
     })
-    return NextResponse.json({ status: after })
+    return ok({ status: after })
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
     if ((error as { code?: string }).code === '23505') {
-      return NextResponse.json({ error: 'A status with that name already exists' }, { status: 409 })
+      return fail(409, 'conflict', 'A status with that name already exists')
     }
     console.error('Error updating ticket status:', error)
-    return NextResponse.json({ error: 'Failed to update ticket status' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to update ticket status')
   } finally {
     client.release()
   }
@@ -80,17 +81,17 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
   const ctx = await requirePermission(request, 'settings:write')
   if (ctx instanceof NextResponse) return ctx
   const { id } = await params
-  if (!UUID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!UUID.test(id)) return fail(404, 'not_found', 'Not found')
   const row = (await pool.query(
     `SELECT s.name, s.is_system, s.is_default,
        (SELECT COUNT(*)::int FROM tickets t WHERE t.status_id = s.id)
        + (SELECT COUNT(*)::int FROM ticket_status_history h WHERE h.from_status_id = s.id OR h.to_status_id = s.id) AS uses
      FROM ticket_statuses s WHERE s.id = $1 AND s.organization_id = $2`, [id, ctx.orgId])).rows[0]
-  if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (row.is_system) return NextResponse.json({ error: 'Built-in statuses cannot be deleted; turn it off instead.' }, { status: 409 })
-  if (row.is_default) return NextResponse.json({ error: 'The default status cannot be deleted.' }, { status: 409 })
+  if (!row) return fail(404, 'not_found', 'Not found')
+  if (row.is_system) return fail(409, 'conflict', 'Built-in statuses cannot be deleted; turn it off instead.')
+  if (row.is_default) return fail(409, 'conflict', 'The default status cannot be deleted.')
   if (row.uses > 0) {
-    return NextResponse.json({ error: 'Tickets have used this status, so it is kept for their history. Turn it off instead.' }, { status: 409 })
+    return fail(409, 'conflict', 'Tickets have used this status, so it is kept for their history. Turn it off instead.')
   }
   await pool.query(
     'DELETE FROM ticket_status_transitions WHERE from_status_id = $1 OR to_status_id = $1', [id])
@@ -99,5 +100,5 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status.delete', actionCategory: 'delete',
     entityType: 'ticket_statuses', entityId: id, entityName: row.name, actorIp: getClientIp(request.headers),
   })
-  return NextResponse.json({ ok: true })
+  return ok({})
 }

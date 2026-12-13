@@ -4,6 +4,7 @@ import { getAuthContext } from '@/lib/org'
 import { getTicketAccessFilter, getUserPermissions } from '@/lib/permissions'
 import { decideReply } from '@/lib/ticket-edit-policy'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, created } from '@/lib/api-reply'
 import { buildOutboundHeaders } from '@/lib/email/outbound-headers'
 import { resolveSigningKeysFromEnv } from '@/lib/email/signing'
 
@@ -13,14 +14,14 @@ export async function POST(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { session, userId, orgId } = ctx
     const { id: ticketId } = await params
     const body = await request.json()
     const { content, is_internal } = body
 
     if (!content?.trim()) {
-      return NextResponse.json({ error: 'Content is required' }, { status: 400 })
+      return fail(400, 'invalid_request', 'Content is required')
     }
 
     // Verify the ticket exists in this org AND is inside the caller's
@@ -43,10 +44,10 @@ export async function POST(
       isInternal: is_internal === true,
     })
     if (!decision.ok) {
-      return NextResponse.json({ error: decision.error }, { status: decision.status })
+      return fail(decision.status, decision.status === 404 ? 'not_found' : 'forbidden', decision.error)
     }
     if (ticketResult.rows.length === 0) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     const ticket = ticketResult.rows[0]
@@ -202,7 +203,7 @@ export async function POST(
     }
 
     // Return reply in the format the frontend expects
-    return NextResponse.json({
+    return created({
       id: reply.id,
       content: reply.content,
       is_internal: reply.is_internal,
@@ -213,10 +214,10 @@ export async function POST(
         name: `${itsmUser.first_name} ${itsmUser.last_name}`.trim(),
         email: itsmUser.email,
       } : null,
-    }, { status: 201 })
+    })
   } catch (error) {
     console.error('Error creating reply:', error)
-    return NextResponse.json({ error: 'Failed to create reply' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to create reply')
   }
 }
 

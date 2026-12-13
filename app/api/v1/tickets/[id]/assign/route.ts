@@ -3,6 +3,7 @@ import { pool, queryOne } from '@/lib/db'
 import { logTicketFieldChange } from '@/lib/ticket-audit'
 import { hasTriage } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 import { z } from 'zod'
 
 const AssignSchema = z.object({
@@ -10,7 +11,7 @@ const AssignSchema = z.object({
 })
 
 /**
- * PATCH /api/portal/tickets/[id]/assign
+ * PATCH /api/v1/tickets/[id]/assign
  *
  * Assign or reassign a ticket. Requires triage access (lib/roles.ts canTriage).
  * Auto-transitions New → Open on assignment.
@@ -22,7 +23,7 @@ export async function PATCH(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -32,18 +33,18 @@ export async function PATCH(
       [session.user.id]
     )
     if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return fail(404, 'not_found', 'User not found')
     }
 
     const canTriage = await hasTriage(itsmUser.id)
     if (!canTriage) {
-      return NextResponse.json({ error: 'Requires triage access' }, { status: 403 })
+      return fail(403, 'forbidden', 'Requires triage access')
     }
 
     const body = await request.json()
     const parsed = AssignSchema.safeParse(body)
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Invalid input', details: parsed.error.flatten() }, { status: 400 })
+      return fail(400, 'invalid_request', 'Invalid input', parsed.error.flatten())
     }
 
     const { assigned_to } = parsed.data
@@ -65,7 +66,7 @@ export async function PATCH(
     )
 
     if (!ticket) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     // Build updates
@@ -108,7 +109,7 @@ export async function PATCH(
     // Also record to ticket_field_changes — the table the History tab reads.
     //
     // This route already logged to `ticket_history` below, but NOTHING reads
-    // that table: /api/portal/tickets/[id]/history selects from
+    // that table: /api/v1/tickets/[id]/history selects from
     // ticket_field_changes and ticket_replies only. There are three history
     // tables in this schema (ticket_field_changes, ticket_history,
     // ticket_status_history) and the UI reads one of them, so an assignment was
@@ -151,9 +152,9 @@ export async function PATCH(
       // Non-blocking
     }
 
-    return NextResponse.json({ success: true, transitioned })
+    return ok({ transitioned })
   } catch (error) {
     console.error('Error assigning ticket:', error)
-    return NextResponse.json({ error: 'Failed to assign ticket' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to assign ticket')
   }
 }

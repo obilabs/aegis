@@ -2,6 +2,7 @@ import { pool } from '@/lib/db'
 import { requireTicketAccess } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, created as createdReply } from '@/lib/api-reply'
 
 // Apply a checklist template to a ticket — copies template items as ticket tasks
 export async function POST(
@@ -10,7 +11,7 @@ export async function POST(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { userId, orgId } = ctx
 
     const { id: ticketId } = await params
@@ -19,7 +20,7 @@ export async function POST(
     const body = await request.json()
 
     if (!body.template_id) {
-      return NextResponse.json({ error: 'template_id is required' }, { status: 400 })
+      return fail(400, 'invalid_request', 'template_id is required')
     }
 
     // Fetch template items
@@ -32,7 +33,7 @@ export async function POST(
     `, [body.template_id, orgId])
 
     if (itemsResult.rows.length === 0) {
-      return NextResponse.json({ error: 'Template has no items' }, { status: 400 })
+      return fail(400, 'invalid_request', 'Template has no items')
     }
 
     // Get ticket's assigned_to for 'ticket_assignee' type
@@ -74,9 +75,9 @@ export async function POST(
       created.push(result.rows[0])
     }
 
-    return NextResponse.json({ tasks: created, count: created.length }, { status: 201 })
+    return createdReply({ tasks: created, count: created.length })
   } catch (error) {
     console.error('Error applying template:', error)
-    return NextResponse.json({ error: 'Failed to apply template' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to apply template')
   }
 }

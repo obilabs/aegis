@@ -1,6 +1,7 @@
 import { pool } from '@/lib/db'
 import { requireStaff } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, created, ok } from '@/lib/api-reply'
 import { getAuthContext } from '@/lib/org'
 
 export async function GET(request: NextRequest) {
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest) {
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { orgId } = ctx
@@ -27,18 +28,18 @@ export async function GET(request: NextRequest) {
         b.priority,
         b.review_by,
         b.converted_ticket_id,
-        b.abort_reason,
-        b.abort_notes,
-        b.aborted_at,
+        b.drop_reason,
+        b.drop_notes,
+        b.dropped_at,
         b.created_at,
         b.updated_at,
         su.name as submitted_by_name,
-        au.name as aborted_by_name,
+        au.name as dropped_by_name,
         t.name as team_name,
         (SELECT COUNT(*) FROM backlog_comments bc WHERE bc.backlog_item_id = b.id) as comment_count
       FROM team_backlog_items b
       LEFT JOIN accounts su ON b.submitted_by = su.id
-      LEFT JOIN accounts au ON b.aborted_by = au.id
+      LEFT JOIN accounts au ON b.dropped_by = au.id
       LEFT JOIN teams t ON b.team_id = t.id
       WHERE b.organization_id = $1
     `
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
         AND review_by < NOW()
     `, [orgId])
 
-    return NextResponse.json({
+    return ok({
       items: result.rows,
       metrics: {
         byStatus: metricsResult.rows,
@@ -91,7 +92,7 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     console.error('Error fetching backlog:', error)
-    return NextResponse.json({ error: 'Failed to fetch backlog' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch backlog')
   }
 }
 
@@ -101,14 +102,14 @@ export async function POST(request: NextRequest) {
   try {
     const ctx = await getAuthContext(request)
     if (!ctx) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { userId, orgId } = ctx
     const body = await request.json()
 
     if (!body.title?.trim()) {
-      return NextResponse.json({ error: 'Title is required' }, { status: 400 })
+      return fail(400, 'invalid_request', 'Title is required')
     }
 
     const result = await pool.query(`
@@ -126,9 +127,9 @@ export async function POST(request: NextRequest) {
       userId,
     ])
 
-    return NextResponse.json(result.rows[0], { status: 201 })
+    return created(result.rows[0])
   } catch (error) {
     console.error('Error creating backlog item:', error)
-    return NextResponse.json({ error: 'Failed to create backlog item' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to create backlog item')
   }
 }

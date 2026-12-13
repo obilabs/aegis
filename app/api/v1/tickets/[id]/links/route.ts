@@ -6,9 +6,10 @@ import { getClientIp } from '@/lib/audit'
 import { addLink, removeLinks } from '@/lib/item-links'
 import { fetchTicketAssets, fetchTicketDocuments, fetchTicketKbArticles, DEFAULT_TICKET_LINK_TYPE } from '@/lib/ticket-links'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, created, ok } from '@/lib/api-reply'
 
 /**
- * GET /api/portal/tickets/[id]/links
+ * GET /api/v1/tickets/[id]/links
  * Fetch all linked entities for a ticket, grouped by type.
  */
 export async function GET(
@@ -18,7 +19,7 @@ export async function GET(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id: ticketId } = await params
@@ -32,7 +33,7 @@ export async function GET(
       [ticketId, orgId]
     )
     if (ticketCheck.rows.length === 0) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     // Fetch all linked entities in parallel
@@ -92,7 +93,7 @@ export async function GET(
       fetchTicketDocuments(orgId, ticketId),
     ])
 
-    return NextResponse.json({
+    return ok({
       assets: assetsResult,
       tickets: relationsResult.rows,
       kb_articles: kbResult,
@@ -100,12 +101,12 @@ export async function GET(
     })
   } catch (error) {
     console.error('Error fetching ticket links:', error)
-    return NextResponse.json({ error: 'Failed to fetch ticket links' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch ticket links')
   }
 }
 
 /**
- * POST /api/portal/tickets/[id]/links
+ * POST /api/v1/tickets/[id]/links
  * Add a link between a ticket and another entity.
  * Body: { targetType: 'asset'|'ticket'|'kb_article'|'document', targetId: string, linkType?: string }
  */
@@ -116,7 +117,7 @@ export async function POST(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id: ticketId } = await params
@@ -131,10 +132,7 @@ export async function POST(
     const { targetType, targetId, linkType } = body
 
     if (!targetType || !targetId) {
-      return NextResponse.json(
-        { error: 'targetType and targetId are required' },
-        { status: 400 }
-      )
+      return fail(400, 'invalid_request', 'targetType and targetId are required')
     }
 
     // Verify ticket exists and belongs to this org
@@ -143,7 +141,7 @@ export async function POST(
       [ticketId, orgId]
     )
     if (ticketCheck.rows.length === 0) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     switch (targetType) {
@@ -154,7 +152,7 @@ export async function POST(
           [targetId, orgId]
         )
         if (assetCheck.rows.length === 0) {
-          return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
+          return fail(404, 'not_found', 'Asset not found')
         }
         await addLink({ orgId, from: ticket, to: { type: 'asset', id: targetId }, actor, onePerPair: true })
         break
@@ -167,10 +165,10 @@ export async function POST(
           [targetId, orgId]
         )
         if (targetCheck.rows.length === 0) {
-          return NextResponse.json({ error: 'Target ticket not found' }, { status: 404 })
+          return fail(404, 'not_found', 'Target ticket not found')
         }
         if (targetId === ticketId) {
-          return NextResponse.json({ error: 'Cannot link a ticket to itself' }, { status: 400 })
+          return fail(400, 'invalid_request', 'Cannot link a ticket to itself')
         }
         const relationType = linkType || 'related'
         await pool.query(
@@ -189,7 +187,7 @@ export async function POST(
           [targetId, orgId]
         )
         if (kbCheck.rows.length === 0) {
-          return NextResponse.json({ error: 'KB article not found' }, { status: 404 })
+          return fail(404, 'not_found', 'KB article not found')
         }
         await addLink({
           orgId, from: ticket, to: { type: 'kb_article', id: targetId },
@@ -205,7 +203,7 @@ export async function POST(
           [targetId, orgId]
         )
         if (docCheck.rows.length === 0) {
-          return NextResponse.json({ error: 'Document not found' }, { status: 404 })
+          return fail(404, 'not_found', 'Document not found')
         }
         await addLink({
           orgId, from: ticket, to: { type: 'document', id: targetId },
@@ -215,21 +213,18 @@ export async function POST(
       }
 
       default:
-        return NextResponse.json(
-          { error: `Invalid targetType: ${targetType}. Must be one of: asset, ticket, kb_article, document` },
-          { status: 400 }
-        )
+        return fail(400, 'invalid_request', `Invalid targetType: ${targetType}. Must be one of: asset, ticket, kb_article, document`)
     }
 
-    return NextResponse.json({ success: true }, { status: 201 })
+    return created({ success: true })
   } catch (error) {
     console.error('Error adding ticket link:', error)
-    return NextResponse.json({ error: 'Failed to add link' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to add link')
   }
 }
 
 /**
- * DELETE /api/portal/tickets/[id]/links
+ * DELETE /api/v1/tickets/[id]/links
  * Remove a link between a ticket and another entity.
  * Body: { targetType: 'asset'|'ticket'|'kb_article'|'document', targetId: string }
  */
@@ -240,7 +235,7 @@ export async function DELETE(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id: ticketId } = await params
@@ -257,10 +252,7 @@ export async function DELETE(
     const { targetType, targetId } = body
 
     if (!targetType || !targetId) {
-      return NextResponse.json(
-        { error: 'targetType and targetId are required' },
-        { status: 400 }
-      )
+      return fail(400, 'invalid_request', 'targetType and targetId are required')
     }
 
     switch (targetType) {
@@ -288,15 +280,12 @@ export async function DELETE(
         break
 
       default:
-        return NextResponse.json(
-          { error: `Invalid targetType: ${targetType}. Must be one of: asset, ticket, kb_article, document` },
-          { status: 400 }
-        )
+        return fail(400, 'invalid_request', `Invalid targetType: ${targetType}. Must be one of: asset, ticket, kb_article, document`)
     }
 
-    return NextResponse.json({ success: true })
+    return ok({})
   } catch (error) {
     console.error('Error removing ticket link:', error)
-    return NextResponse.json({ error: 'Failed to remove link' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to remove link')
   }
 }

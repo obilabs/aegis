@@ -3,9 +3,10 @@ import { requireTicketAccess } from '@/lib/access'
 import { getSlaData, computeSlaActiveSeconds, getSlaRemaining, getSlaHistory } from '@/lib/sla'
 import { queryOne } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 
 /**
- * GET /api/portal/tickets/[id]/sla
+ * GET /api/v1/tickets/[id]/sla
  *
  * Returns full SLA details for a ticket:
  * - Active/paused seconds, target times, breach status
@@ -18,7 +19,7 @@ export async function GET(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return fail(401, 'unauthorized', 'Unauthorized')
     }
 
     const { id } = await params
@@ -31,12 +32,12 @@ export async function GET(
       [id]
     )
     if (!ticket) {
-      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Ticket not found')
     }
 
     const slaData = await getSlaData(id)
     if (!slaData) {
-      return NextResponse.json({ error: 'SLA data not available' }, { status: 404 })
+      return fail(404, 'not_found', 'SLA data not available')
     }
 
     const activeSeconds = await computeSlaActiveSeconds(id)
@@ -44,7 +45,7 @@ export async function GET(
     const resolutionRemaining = await getSlaRemaining(id, 'resolution')
     const history = await getSlaHistory(id)
 
-    return NextResponse.json({
+    return ok({
       sla: {
         isPaused: slaData.isPaused,
         pausedAt: slaData.pausedAt,
@@ -78,6 +79,6 @@ export async function GET(
     })
   } catch (error) {
     console.error('Error fetching SLA data:', error)
-    return NextResponse.json({ error: 'Failed to fetch SLA data' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to fetch SLA data')
   }
 }

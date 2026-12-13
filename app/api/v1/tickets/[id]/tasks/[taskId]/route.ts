@@ -1,6 +1,7 @@
 import { pool } from '@/lib/db'
 import { requireTicketAccess } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
+import { fail, ok } from '@/lib/api-reply'
 import { getAuthContext } from '@/lib/org'
 
 export async function PATCH(
@@ -9,7 +10,7 @@ export async function PATCH(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { userId, orgId } = ctx
 
     const { id, taskId } = await params
@@ -45,7 +46,7 @@ export async function PATCH(
     }
 
     if (updates.length === 0) {
-      return NextResponse.json({ error: 'No updates provided' }, { status: 400 })
+      return fail(400, 'invalid_request', 'No updates provided')
     }
 
     values.push(taskId, id, orgId)
@@ -57,13 +58,13 @@ export async function PATCH(
     )
 
     if (result.rows.length === 0) {
-      return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Task not found')
     }
 
-    return NextResponse.json(result.rows[0])
+    return ok(result.rows[0])
   } catch (error) {
     console.error('Error updating ticket task:', error)
-    return NextResponse.json({ error: 'Failed to update task' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to update task')
   }
 }
 
@@ -73,7 +74,7 @@ export async function DELETE(
 ) {
   try {
     const ctx = await getAuthContext(request)
-    if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!ctx) return fail(401, 'unauthorized', 'Unauthorized')
     const { orgId } = ctx
 
     const { id, taskId } = await params
@@ -86,12 +87,12 @@ export async function DELETE(
     )
 
     if (result.rows.length === 0) {
-      return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+      return fail(404, 'not_found', 'Task not found')
     }
 
-    return NextResponse.json({ success: true })
+    return ok({})
   } catch (error) {
     console.error('Error deleting ticket task:', error)
-    return NextResponse.json({ error: 'Failed to delete task' }, { status: 500 })
+    return fail(500, 'internal_error', 'Failed to delete task')
   }
 }
