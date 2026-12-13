@@ -29,6 +29,7 @@ import { accountIsAdminSql } from '@/lib/roles'
 import { findAccessibleTicket } from '@/lib/ticket-attachments'
 import { pool } from '@/lib/db'
 import { guardRefusal } from '@/lib/api-reply'
+import { isDatabaseUnavailable } from '@/lib/db-availability'
 
 export interface AccessContext {
   userId: string
@@ -45,16 +46,27 @@ import { allows } from '@/lib/access-policy'
 const unauthorized = (request: Request) => guardRefusal(request, 401, 'unauthorized', 'Unauthorized')
 const forbidden = (request: Request, message: string) => guardRefusal(request, 403, 'forbidden', message)
 
+/** No database connection could be had: a 503 the caller retries, not a verdict on them. */
+const busy = (request: Request) => guardRefusal(request, 503, 'unavailable', 'The service is busy. Try again shortly.')
+
 /** Any signed-in user with an application account in this organization. */
 export async function requireUser(request: Request): Promise<AccessContext | NextResponse> {
   let ctx
   try {
     ctx = await getAuthContext(request)
-  } catch {
+  } catch (err) {
+    if (isDatabaseUnavailable(err)) return busy(request)
     return forbidden(request, 'No application account for this session')
   }
   if (!ctx) return unauthorized(request)
-  const [perms, roleNames] = await Promise.all([getUserPermissions(ctx.userId), getAccountRoleNames(ctx.userId)])
+  let perms: UserPermissions
+  let roleNames: string[]
+  try {
+    ;[perms, roleNames] = await Promise.all([getUserPermissions(ctx.userId), getAccountRoleNames(ctx.userId)])
+  } catch (err) {
+    if (isDatabaseUnavailable(err)) return busy(request)
+    throw err
+  }
   return { userId: ctx.userId, orgId: ctx.orgId, email: ctx.session.user.email, perms, roleNames }
 }
 

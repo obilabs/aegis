@@ -12,6 +12,7 @@
  */
 
 import { PgBoss } from 'pg-boss'
+import { DB_CONNECT_TIMEOUT_MS } from '@/lib/db-availability'
 
 // Singleton instance
 let boss: PgBoss | null = null
@@ -31,6 +32,8 @@ export async function getQueue(): Promise<PgBoss> {
   boss = new PgBoss({
     connectionString,
     schema: 'pgboss',
+    // Same wait for a connection as the app's pool (lib/db-availability.ts).
+    connectionTimeoutMillis: DB_CONNECT_TIMEOUT_MS,
   })
 
   boss.on('error', (error: Error) => {
