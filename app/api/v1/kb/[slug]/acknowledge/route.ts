@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { kbVisibilityForAccount } from '@/lib/kb-visibility'
 import { ok, fail } from '@/lib/api-reply'
 
 /**
@@ -20,12 +21,15 @@ export async function POST(
   const { userId, orgId } = ctx
 
   try {
-    // Find the article and verify it requires acknowledgment
+    // Find the article (only if this person may read it) and verify it
+    // requires acknowledgment
+    const vis = await kbVisibilityForAccount(userId, { alias: 'a', startIndex: 3 })
     const article = await pool.query(
-      `SELECT id, content_version, requires_acknowledgment
-       FROM kb_articles
-       WHERE organization_id = $1 AND slug = $2 AND is_deleted = false`,
-      [orgId, slug]
+      `SELECT a.id, a.content_version, a.requires_acknowledgment
+       FROM kb_articles a
+       WHERE a.organization_id = $1 AND a.slug = $2 AND a.is_deleted = false
+         AND ${vis.sql}`,
+      [orgId, slug, ...vis.params]
     )
 
     if (article.rows.length === 0) {

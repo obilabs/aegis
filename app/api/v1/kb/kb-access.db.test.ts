@@ -19,7 +19,9 @@
  *     All staff reaches them and not the guest.
  *   - A technician (staff role) gets internal articles too.
  *   - Policy acknowledgement and training completion record what they did
- *     before; the policy list stays staff only.
+ *     before; the policy list stays staff only. A policy or training the
+ *     caller cannot read is not found on its own routes either: no
+ *     acknowledgement, no attempt, and never the answers.
  *   - A document in a restricted folder (and its attachments) is not found
  *     for a role without a grant.
  */
@@ -97,6 +99,7 @@ import * as publicArticle from './public/article/[slug]/route'
 import * as kbImage from './images/[id]/route'
 import * as policies from '../policies/route'
 import * as documents from '../documents/route'
+import * as policyOne from '../policies/[id]/route'
 import * as documentOne from '../documents/[id]/route'
 import * as attachments from '../documents/[id]/attachments/route'
 import * as attachmentOne from '../documents/[id]/attachments/[attachmentId]/route'
@@ -222,6 +225,29 @@ suite('KB and documents under /api/v1: who sees what (database)', () => {
                'training', $3, 80)`,
       [h.orgId, cat.rows[0].id, JSON.stringify(quiz.data)],
     )
+
+    // The same, but internal: staff only. In a category of their own so the
+    // counts above stay as they are.
+    const staffCat = await h.db.query(
+      `INSERT INTO kb_categories (organization_id, name, slug) VALUES ($1, 'Yak things', 'yak-things') RETURNING id`,
+      [h.orgId],
+    )
+    const ip = await h.db.query(
+      `INSERT INTO kb_articles (organization_id, title, slug, content, category_id, visibility, status, published_at,
+                                article_type, requires_acknowledgment, required_for_audience_kind)
+       VALUES ($1, 'Yak policy', 'yak-policy', '<p>sign</p>', $2, 'internal', 'published', now(),
+               'policy', true, 'internal') RETURNING id`,
+      [h.orgId, staffCat.rows[0].id],
+    )
+    articleIds['yak-policy'] = ip.rows[0].id
+    const training = await h.db.query(
+      `INSERT INTO kb_articles (organization_id, title, slug, content, category_id, visibility, status, published_at,
+                                article_type, assessment, passing_score)
+       VALUES ($1, 'Yak training', 'yak-training', '<p>learn</p>', $2, 'internal', 'published', now(),
+               'training', $3, 80) RETURNING id`,
+      [h.orgId, staffCat.rows[0].id, JSON.stringify(quiz.data)],
+    )
+    articleIds['yak-training'] = training.rows[0].id
 
     // A restricted folder only technicians may open, with a document and an attachment.
     const folder = await h.db.query(
@@ -372,6 +398,51 @@ suite('KB and documents under /api/v1: who sees what (database)', () => {
       as('technician')
       const other = await body(await trainingStatus.GET(req('/api/v1/kb/zebra-training/training-status'), params({ slug: 'zebra-training' })))
       expect(other.data).toMatchObject({ attempts: 0, best_passed: false })
+    })
+  })
+
+  describe('a policy or training the caller cannot read', () => {
+    for (const who of ['guest', 'member'] as const) {
+      it(`is not found for a ${who}, and nothing is recorded or answered`, async () => {
+        as(who)
+        const done = await completeTraining.POST(
+          req('/api/v1/kb/yak-training/complete-training', { method: 'POST', json: { answers: { 0: ['B'] } } }),
+          params({ slug: 'yak-training' }),
+        )
+        expect(done.status).toBe(404)
+        expect(JSON.stringify(await body(done))).not.toMatch(/correctAnswers|results/)
+        expect((await trainingStatus.GET(req('/api/v1/kb/yak-training/training-status'), params({ slug: 'yak-training' }))).status).toBe(404)
+
+        expect((await ackStatus.GET(req('/api/v1/kb/yak-policy/acknowledgment-status'), params({ slug: 'yak-policy' }))).status).toBe(404)
+        expect((await acknowledge.POST(req('/api/v1/kb/yak-policy/acknowledge', { method: 'POST' }), params({ slug: 'yak-policy' }))).status).toBe(404)
+        const id = articleIds['yak-policy']
+        expect((await policyOne.POST(req(`/api/v1/policies/${id}`, { method: 'POST' }), params({ id }))).status).toBe(404)
+
+        const recorded = await h.db.query(
+          `SELECT (SELECT count(*) FROM training_completions WHERE article_id = $1)::int AS attempts,
+                  (SELECT count(*) FROM kb_article_acknowledgments WHERE article_id = $2)::int AS acks`,
+          [articleIds['yak-training'], id],
+        )
+        expect(recorded.rows[0]).toEqual({ attempts: 0, acks: 0 })
+      })
+    }
+
+    it('works as before for a technician, who may read it', async () => {
+      as('technician')
+      const done = await completeTraining.POST(
+        req('/api/v1/kb/yak-training/complete-training', { method: 'POST', json: { answers: { 0: ['A'] } } }),
+        params({ slug: 'yak-training' }),
+      )
+      expect(done.status).toBe(200)
+      expect((await body(done)).data).toMatchObject({ score: 100, passed: true, attempt_number: 1 })
+      const status = await body(await trainingStatus.GET(req('/api/v1/kb/yak-training/training-status'), params({ slug: 'yak-training' })))
+      expect(status.data).toMatchObject({ is_training: true, attempts: 1 })
+      const owed = await body(await ackStatus.GET(req('/api/v1/kb/yak-policy/acknowledgment-status'), params({ slug: 'yak-policy' })))
+      expect(owed.data).toMatchObject({ requires_acknowledgment: true, acknowledged: false })
+      const id = articleIds['yak-policy']
+      const one = await body(await policyOne.GET(req(`/api/v1/policies/${id}`), params({ id })))
+      expect(one.data.policy).toMatchObject({ id, userAcknowledged: false })
+      expect((await acknowledge.POST(req('/api/v1/kb/yak-policy/acknowledge', { method: 'POST' }), params({ slug: 'yak-policy' }))).status).toBe(200)
     })
   })
 

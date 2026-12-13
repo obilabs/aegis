@@ -92,18 +92,14 @@ export async function POST(
           [id, ticket.status_id, openStatus.id, itsmUser.id]
         )
 
-        // Also log in ticket_history if that table exists
+        // Also log in ticket_history (columns as in database/init.sql)
         await pool.query(
-          `INSERT INTO ticket_history (ticket_id, user_id, action, details)
-           VALUES ($1, $2, 'status_change', $3)
-           ON CONFLICT DO NOTHING`,
-          [id, itsmUser.id, JSON.stringify({
-            from: 'New',
-            to: 'Open',
-            reason: 'Auto-transitioned on first view',
-          })]
-        ).catch(() => {
-          // ticket_history may not exist — non-critical
+          `INSERT INTO ticket_history (ticket_id, user_id, action, field_name, old_value, new_value, notes)
+           VALUES ($1, $2, 'status_change', 'status', 'New', 'Open', 'Auto-transitioned on first view')`,
+          [id, itsmUser.id]
+        ).catch((historyError) => {
+          // Non-critical: the view and the status change are already recorded.
+          console.error('Ticket view recorded but ticket_history write failed:', historyError)
         })
 
         // Queue triage re-score after status transition (non-blocking)

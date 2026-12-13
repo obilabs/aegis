@@ -162,3 +162,18 @@ export function kbVisibilityPredicate(
 
   return { sql, params };
 }
+
+/**
+ * The visibility predicate for a signed-in account, its contact looked up the
+ * way the article route does. Every route that finds one article by slug or id
+ * for a signed-in caller ANDs this in, so an article the caller cannot read is
+ * "not found" on every route, not only on the article page.
+ */
+export async function kbVisibilityForAccount(
+  userId: string,
+  opts: { alias?: string; startIndex?: number } = {},
+): Promise<{ sql: string; params: unknown[] }> {
+  const a = await pool.query('SELECT person_id AS contact_id FROM accounts WHERE id = $1', [userId]);
+  const viewer = await resolveKbViewer(userId, a.rows[0]?.contact_id ?? null);
+  return kbVisibilityPredicate(viewer, opts);
+}

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { countDelta, voteRefusal, type Vote } from '@/lib/kb-votes'
-import { kbVisibilityPredicate, resolveKbViewer } from '@/lib/kb-visibility'
+import { kbVisibilityForAccount } from '@/lib/kb-visibility'
 import { ok, fail } from '@/lib/api-reply'
 
 /**
@@ -18,11 +18,7 @@ const bodySchema = z.object({ is_helpful: z.boolean() }).strict()
 
 /** The article, if it is published and this person may read it. */
 async function findArticle(orgId: string, userId: string, slug: string) {
-  const contact = await pool.query<{ contact_id: string | null }>(
-    `SELECT person_id AS contact_id FROM accounts WHERE id = $1`, [userId],
-  )
-  const viewer = await resolveKbViewer(userId, contact.rows[0]?.contact_id ?? null)
-  const vis = kbVisibilityPredicate(viewer, { alias: 'a', startIndex: 3 })
+  const vis = await kbVisibilityForAccount(userId, { alias: 'a', startIndex: 3 })
   const r = await pool.query<{ id: string; author_id: string | null }>(
     `SELECT a.id, a.author_id FROM kb_articles a
       WHERE a.organization_id = $1 AND a.slug = $2 AND a.status = 'published'
