@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { kbVisibilityForAccount } from '@/lib/kb-visibility'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { scoreAssessment, ParsedAssessment } from '@/lib/assessment-parser'
 import { ok, fail } from '@/lib/api-reply'
@@ -29,7 +30,9 @@ export async function POST(
       return fail(400, 'invalid_request', 'answers required')
     }
 
-    // Find the article
+    // Find the article, only if this person may read it: an article they
+    // cannot see is not found, and its answers are never scored or returned.
+    const vis = await kbVisibilityForAccount(userId, { alias: 'a', startIndex: 3 })
     const article = await queryOne<{
       id: string
       title: string
@@ -38,10 +41,11 @@ export async function POST(
       assessment: ParsedAssessment | null
       passing_score: number
     }>(
-      `SELECT id, title, article_type, assessment, assessment_hash, passing_score
-       FROM kb_articles
-       WHERE organization_id = $1 AND slug = $2 AND status = 'published' AND is_deleted = false`,
-      [orgId, slug]
+      `SELECT a.id, a.title, a.article_type, a.assessment, a.assessment_hash, a.passing_score
+       FROM kb_articles a
+       WHERE a.organization_id = $1 AND a.slug = $2 AND a.status = 'published' AND a.is_deleted = false
+         AND ${vis.sql}`,
+      [orgId, slug, ...vis.params]
     )
 
     if (!article) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { kbVisibilityForAccount } from '@/lib/kb-visibility'
 import { ok, fail } from '@/lib/api-reply'
 
 /**
@@ -27,12 +28,15 @@ export async function GET(
     // outside the audience see the article (read-visibility) but don't
     // see the acknowledgment prompt — `requires_acknowledgment: false`
     // surfaces here as "no ack required FROM YOU."
+    // An article this person cannot read is not found.
+    const vis = await kbVisibilityForAccount(userId, { alias: 'a', startIndex: 4 })
     const article = await pool.query(
-      `SELECT id, content_version, requires_acknowledgment,
-              kb_article_owes(id, $3) AS owes
-       FROM kb_articles
-       WHERE organization_id = $1 AND slug = $2 AND is_deleted = false`,
-      [orgId, slug, userId]
+      `SELECT a.id, a.content_version, a.requires_acknowledgment,
+              kb_article_owes(a.id, $3) AS owes
+       FROM kb_articles a
+       WHERE a.organization_id = $1 AND a.slug = $2 AND a.is_deleted = false
+         AND ${vis.sql}`,
+      [orgId, slug, userId, ...vis.params]
     )
 
     if (article.rows.length === 0) {

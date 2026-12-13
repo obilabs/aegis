@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireStaff } from '@/lib/access'
 import { queryOne, query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { kbVisibilityForAccount } from '@/lib/kb-visibility'
 import { ok, created, fail } from '@/lib/api-reply'
 
 export async function GET(
@@ -19,6 +20,8 @@ export async function GET(
   const { id } = await params
 
   try {
+    // A policy this person cannot read is not found.
+    const vis = await kbVisibilityForAccount(userId, { alias: 'ka', startIndex: 3 })
     const policy = await queryOne(
       `SELECT
         ka.id,
@@ -39,8 +42,9 @@ export async function GET(
       WHERE ka.id = $1
         AND ka.organization_id = $2
         AND ka.article_type = 'policy'
-        AND ka.is_deleted = false`,
-      [id, orgId]
+        AND ka.is_deleted = false
+        AND ${vis.sql}`,
+      [id, orgId, ...vis.params]
     )
 
     if (!policy) {
@@ -81,12 +85,14 @@ export async function POST(
   const { id } = await params
 
   try {
-    // Verify policy exists and belongs to org
+    // Verify the policy exists, belongs to the org and this person may read it
+    const vis = await kbVisibilityForAccount(userId, { alias: 'ka', startIndex: 3 })
     const policy = await queryOne(
-      `SELECT id, content_version, requires_acknowledgment
-       FROM kb_articles
-       WHERE id = $1 AND organization_id = $2 AND article_type = 'policy' AND is_deleted = false`,
-      [id, orgId]
+      `SELECT ka.id, ka.content_version, ka.requires_acknowledgment
+       FROM kb_articles ka
+       WHERE ka.id = $1 AND ka.organization_id = $2 AND ka.article_type = 'policy' AND ka.is_deleted = false
+         AND ${vis.sql}`,
+      [id, orgId, ...vis.params]
     )
 
     if (!policy) {

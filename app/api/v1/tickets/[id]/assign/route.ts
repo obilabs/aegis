@@ -129,20 +129,14 @@ export async function PATCH(
       console.error('Assign succeeded but history write failed:', auditError)
     }
 
-    // Log assignment in ticket_history
+    // Log assignment in ticket_history (columns as in database/init.sql)
     await pool.query(
-      `INSERT INTO ticket_history (ticket_id, user_id, action, details)
-       VALUES ($1, $2, 'assignment', $3)
-       ON CONFLICT DO NOTHING`,
-      [
-        id,
-        itsmUser.id,
-        JSON.stringify({
-          from: ticket.assigned_to,
-          to: assigned_to,
-        }),
-      ]
-    ).catch(() => {})
+      `INSERT INTO ticket_history (ticket_id, user_id, action, field_name, old_value, new_value)
+       VALUES ($1, $2, 'assignment', 'assigned_to', $3, $4)`,
+      [id, itsmUser.id, ticket.assigned_to, assigned_to ?? null]
+    ).catch((historyError) => {
+      console.error('Assign succeeded but ticket_history write failed:', historyError)
+    })
 
     // Re-score after assignment change
     try {

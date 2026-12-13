@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { kbVisibilityForAccount } from '@/lib/kb-visibility'
 import { ok, fail } from '@/lib/api-reply'
 
 /**
@@ -20,17 +21,19 @@ export async function GET(
   const { userId, orgId } = ctx
 
   try {
-    // Find the article
+    // Find the article, only if this person may read it.
+    const vis = await kbVisibilityForAccount(userId, { alias: 'a', startIndex: 3 })
     const article = await queryOne<{
       id: string
       article_type: string
       assessment: unknown
       passing_score: number
     }>(
-      `SELECT id, article_type, assessment, passing_score
-       FROM kb_articles
-       WHERE organization_id = $1 AND slug = $2 AND is_deleted = false`,
-      [orgId, slug]
+      `SELECT a.id, a.article_type, a.assessment, a.passing_score
+       FROM kb_articles a
+       WHERE a.organization_id = $1 AND a.slug = $2 AND a.is_deleted = false
+         AND ${vis.sql}`,
+      [orgId, slug, ...vis.params]
     )
 
     if (!article) {
