@@ -105,7 +105,7 @@ export { getTicketAccessFilter }
  */
 export async function requestAllows(
   request: Request,
-  need: { level?: 'staff' | 'admin'; permission?: AegisPermission },
+  need: { level?: 'staff' | 'admin'; permission?: AegisPermission; triage?: boolean },
 ): Promise<boolean> {
   const ctx = await requireUser(request)
   return !(ctx instanceof NextResponse) && allows(ctx.perms, need)

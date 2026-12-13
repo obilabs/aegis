@@ -72,9 +72,9 @@ Their access is limited to the scope granted by the organization. Guide them wit
         '- Manage assets at /portal/assets',
         '- Access internal and public KB articles at /portal/kb',
       ]
-      if (can('tickets:write'))
+      if (ticketAccess === 'all')
         lines.push('- Triage incoming tickets (assign, categorize, set priority)')
-      if (can('tickets:delete'))
+      if (ticketAccess === 'all')
         lines.push('- Perform bulk operations on tickets')
       if (can('reports:read'))
         lines.push('- View reports at /portal/reports')

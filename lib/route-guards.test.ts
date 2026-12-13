@@ -30,6 +30,7 @@ const GUARDS = [
   /\brequireScope\(/,
   /\brequireSetupToken\(/,
   /\bhasPermission\(/,
+  /\bhasTriage\(/,
   /\bisAdmin\(/,
   /\bgetTicketAccessFilter\(/,
   /\bfindAccessibleTicket\(/,

@@ -22,7 +22,7 @@ import type { PoolClient } from 'pg'
 import { pool } from '@/lib/db'
 import { logAuditOnClient } from '@/lib/audit'
 import type { UserPermissions } from '@/lib/permissions'
-import { roleGrantsSql } from '@/lib/roles'
+import { roleCanTriageSql } from '@/lib/roles'
 import { addNotifications, emailNotifications, type NewNotification } from '@/lib/notifications'
 import {
   ROUTING_COLUMNS,
@@ -219,14 +219,14 @@ export async function standsInFor(db: Db, orgId: string, userId: string, approve
 
 /**
  * Everyone who decides an IT step of this request: active administrators
- * and roles with tickets:write, except the requester (any account of their contact).
+ * and roles that may triage, except the requester (any account of their contact).
  */
 async function itUserIds(db: Db, orgId: string, requester: Person): Promise<string[]> {
   const res = await db.query(
     `SELECT u.id, u.contact_id FROM users u
        JOIN user_roles r ON r.id = u.role_id
       WHERE u.organization_id = $1 AND u.status = 'active' AND u.disabled_at IS NULL
-        AND ${roleGrantsSql('r', 'tickets:write')}`,
+        AND ${roleCanTriageSql('r')}`,
     [orgId],
   )
   return res.rows

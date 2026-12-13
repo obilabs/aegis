@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth'
 import { pool, queryOne } from '@/lib/db'
 import { logTicketFieldChange } from '@/lib/ticket-audit'
-import { hasPermission } from '@/lib/permissions'
+import { hasTriage } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -13,7 +13,7 @@ const AssignSchema = z.object({
 /**
  * PATCH /api/portal/tickets/[id]/assign
  *
- * Assign or reassign a ticket. Requires the tickets:write permission.
+ * Assign or reassign a ticket. Requires triage access (lib/roles.ts canTriage).
  * Auto-transitions New → Open on assignment.
  */
 export async function PATCH(
@@ -36,9 +36,9 @@ export async function PATCH(
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    const canTriage = await hasPermission(itsmUser.id, 'tickets:write')
+    const canTriage = await hasTriage(itsmUser.id)
     if (!canTriage) {
-      return NextResponse.json({ error: 'Requires the tickets:write permission' }, { status: 403 })
+      return NextResponse.json({ error: 'Requires triage access' }, { status: 403 })
     }
 
     const body = await request.json()

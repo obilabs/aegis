@@ -31,7 +31,7 @@ export async function PATCH(
     const { id: gapId } = await params
 
     // Check admin or helpdesk role
-    if (!(await requestAllows(request, { permission: 'tickets:write' }))) {
+    if (!(await requestAllows(request, { triage: true }))) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 })
     }
 

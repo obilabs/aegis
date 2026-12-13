@@ -74,6 +74,20 @@ export function permits(perms: Pick<UserPermissions, 'permissions'>, permission:
  */
 export const roleIsAdminSql = (alias: string) => `((${alias}.permissions -> 'permissions') ? 'admin:full')`
 
+/**
+ * Triage: see the whole ticket pool, classify and reassign tickets, close in
+ * bulk, and act as IT on requests. Administrators and roles that see all
+ * tickets; a role limited to its team or its own tickets never triages, even
+ * with tickets:write. The one definition (lib/triage.test.ts).
+ */
+export function canTriage(perms: Pick<UserPermissions, 'adminAccess' | 'ticketAccess'>): boolean {
+  return perms.adminAccess || perms.ticketAccess === 'all'
+}
+
+/** SQL twin of canTriage for a user_roles row. */
+export const roleCanTriageSql = (alias: string) =>
+  `(${roleIsAdminSql(alias)} OR (${alias}.permissions ->> 'ticket_access') = 'all')`
+
 /** SQL: does this user_roles row grant the permission? (`admin:full` grants all.) */
 export const roleGrantsSql = (alias: string, permission: AegisPermission) =>
   `((${alias}.permissions -> 'permissions') ?| array['admin:full', '${permission}'])`

@@ -12,7 +12,7 @@
 import { cache } from 'react'
 import type { AegisPermission } from '@obilabs/core'
 import { queryOne } from './db'
-import { permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
+import { canTriage, permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
 
 export { permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
 
@@ -40,6 +40,11 @@ export const getUserPermissions = cache(
 )
 
 /** Does the user's role grant the permission? Admins (`admin:full`) always pass. */
+/** May this user triage? (lib/roles.ts canTriage) */
+export async function hasTriage(userId: string): Promise<boolean> {
+  return canTriage(await getUserPermissions(userId))
+}
+
 export async function hasPermission(userId: string, permission: AegisPermission): Promise<boolean> {
   return permits(await getUserPermissions(userId), permission)
 }

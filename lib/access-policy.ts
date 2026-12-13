@@ -3,7 +3,7 @@
  * See lib/access.ts for the levels.
  */
 import type { AegisPermission } from '@obilabs/core'
-import { permits, type UserPermissions } from '@/lib/roles'
+import { canTriage, permits, type UserPermissions } from '@/lib/roles'
 
 export type AccessLevel = 'admin' | 'staff' | 'end_user'
 
@@ -16,10 +16,11 @@ export function accessLevel(perms: UserPermissions): AccessLevel {
 /** Pure: does the permission set satisfy the requirement? */
 export function allows(
   perms: UserPermissions,
-  need: { level?: 'staff' | 'admin'; permission?: AegisPermission },
+  need: { level?: 'staff' | 'admin'; permission?: AegisPermission; triage?: boolean },
 ): boolean {
   const level = accessLevel(perms)
   if (level === 'admin') return true
+  if (need.triage && !canTriage(perms)) return false
   if (need.level === 'admin') return false
   if (need.level === 'staff' && level !== 'staff') return false
   if (need.permission && !permits(perms, need.permission)) return false

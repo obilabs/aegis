@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     const orgId = await getOrgId()
 
     // Check admin or helpdesk role
-    if (!(await requestAllows(request, { permission: 'tickets:write' }))) {
+    if (!(await requestAllows(request, { triage: true }))) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 })
     }
 
