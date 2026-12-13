@@ -48,6 +48,14 @@ export async function register() {
       console.error('[instrumentation] Built-in role sync failed:', err)
     }
 
+    // The built-in All staff group exists (idempotent). See lib/groups.ts.
+    try {
+      const { ensureBuiltInGroupsAtStartup } = await import('./lib/groups')
+      await ensureBuiltInGroupsAtStartup()
+    } catch (err) {
+      console.error('[instrumentation] Built-in group check failed:', err)
+    }
+
     // AI provider keys saved before they were sealed are sealed now (idempotent).
     try {
       const { sealStoredApiKeys } = await import('./lib/ai-provider-keys')
