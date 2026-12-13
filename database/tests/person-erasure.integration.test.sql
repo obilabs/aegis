@@ -18,6 +18,7 @@
 --        closed, and the audit row returned as audit_log_id exists
 --   T06  an erasure whose audit write fails erases nothing
 --   T07  a person is erased once
+--   T08  an owner's person is erased only by an owner
 --
 -- Every refusal is checked by its SQLSTATE and that nothing changed. Each
 -- check names what would make it fail if the behaviour were removed.
@@ -289,6 +290,33 @@ BEGIN
   ASSERT (SELECT count(*) FROM audit_logs WHERE action = 'person.erase' AND target_id = pg_temp.pe_v('p_carl')::text) = 1,
     'T07: a second erasure was audited';
   RAISE NOTICE 'T07 passed (a person is erased once)';
+END $$;
+
+-- ===========================================================================
+-- T08: an owner's person is erased only by an owner. Owen is a second owner
+--      (so the last-owner rule is not what refuses); admin Adam is refused,
+--      owner Olive succeeds.
+--      Fails if aegis_erase_person stops checking the actor against an
+--      owner's account (core would let any admin remove the owner role).
+-- ===========================================================================
+DO $$
+DECLARE v_state text := 'no error'; v_msg text; p uuid; a uuid;
+BEGIN
+  p := pg_temp.t_person(pg_temp.pe_v('org'), 'Owen', 'owen@pe.example');
+  a := pg_temp.t_account(p, 'owen@pe.example');
+  PERFORM pg_temp.t_grant(a, 'owner', pg_temp.pe_v('a_olive'));
+  UPDATE people SET deleted_at = now(), deleted_by = pg_temp.pe_v('a_olive') WHERE id = p;
+  BEGIN
+    PERFORM aegis_erase_person(p, pg_temp.pe_v('a_adam'));
+  EXCEPTION WHEN insufficient_privilege THEN v_state := 'insufficient_privilege'; v_msg := SQLERRM;
+  END;
+  ASSERT v_state = 'insufficient_privilege', format('T08: an admin erasing an owner gave %s', v_state);
+  ASSERT v_msg LIKE '%only an owner erases an owner%', format('T08: refused with %s', v_msg);
+  ASSERT EXISTS (SELECT 1 FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+                  WHERE ar.account_id = a AND r.name = 'owner'), 'T08: a refused erasure removed the owner role';
+  PERFORM aegis_erase_person(p, pg_temp.pe_v('a_olive'));
+  ASSERT (SELECT status FROM accounts WHERE id = a) = 'deleted', 'T08: an owner could not erase another owner';
+  RAISE NOTICE 'T08 passed (an owner''s person is erased only by an owner)';
 END $$;
 
 ROLLBACK;

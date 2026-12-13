@@ -72,6 +72,37 @@ export function erasureRefusal(error: unknown): { status: 403 | 404 | 409; messa
     return { status: 409, message: 'This person is the last owner. Make someone else an owner first.' }
   }
   if (/erases themselves/.test(msg)) return { status: 403, message: 'You cannot erase yourself.' }
+  if (/only an owner erases an owner/.test(msg)) return { status: 403, message: 'Only an owner can erase an owner.' }
   if (e?.code === '42501') return { status: 403, message: 'Only an active owner or admin can erase a person.' }
   return null
+}
+
+/**
+ * Put a person on legal hold, or take them off. The person row is locked
+ * first, as aegis_erase_person locks it before reading the hold, so an
+ * erasure running at the same moment waits for this and then sees the hold.
+ * Returns the person (id, first_name, last_name, legal_hold), or no row.
+ */
+export async function setLegalHold(
+  db: Db,
+  personId: string,
+  orgId: string,
+  hold: boolean,
+): Promise<Array<{ id: string; first_name: string | null; last_name: string | null; legal_hold: boolean }>> {
+  const res = await db.query(
+    `WITH p AS (
+       SELECT id, first_name, last_name FROM people
+        WHERE id = $1 AND organization_id = $2 AND erased_at IS NULL
+        FOR UPDATE
+     ), saved AS (
+       INSERT INTO aegis_person_details (person_id, legal_hold)
+       SELECT id, $3 FROM p
+       ON CONFLICT (person_id) DO UPDATE SET legal_hold = EXCLUDED.legal_hold, updated_at = NOW()
+       RETURNING person_id, legal_hold
+     )
+     SELECT p.id, p.first_name, p.last_name, saved.legal_hold
+       FROM p JOIN saved ON saved.person_id = p.id`,
+    [personId, orgId, hold],
+  )
+  return res.rows
 }

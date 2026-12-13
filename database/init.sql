@@ -364,11 +364,22 @@ DECLARE
   v_n       bigint;
   v_audit   uuid;
 BEGIN
+  -- Lock the person first, so a legal hold set at the same time is seen.
+  PERFORM 1 FROM people WHERE id = p_person_id FOR UPDATE;
   IF EXISTS (SELECT 1 FROM aegis_person_details WHERE person_id = p_person_id AND legal_hold) THEN
     RAISE EXCEPTION 'aegis_erase_person: person % is on legal hold', p_person_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'aegis_person_legal_hold';
   END IF;
   SELECT id INTO v_account FROM accounts WHERE person_id = p_person_id;
+  -- Erasing removes the account's roles: an owner's are removed only by an owner.
+  IF v_account IS NOT NULL
+     AND EXISTS (SELECT 1 FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+                  WHERE ar.account_id = v_account AND r.is_built_in AND r.name = 'owner')
+     AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = p_erased_by
+                        AND core_account_holds_built_in_role(a.id, a.organization_id, ARRAY['owner'])) THEN
+    RAISE EXCEPTION 'aegis_erase_person: only an owner erases an owner'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
 
   DELETE FROM item_links WHERE (a_type = 'contact' AND a_id = p_person_id) OR (b_type = 'contact' AND b_id = p_person_id);
   GET DIAGNOSTICS v_n = ROW_COUNT;  v_counts := v_counts || jsonb_build_object('item_links', v_n);
