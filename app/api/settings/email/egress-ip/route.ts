@@ -18,7 +18,7 @@
  * ipify request, which the operator is the one asking for.
  */
 
-import { requireCapability } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/org'
 
@@ -26,7 +26,7 @@ const IPIFY_URL = 'https://api.ipify.org'
 const FETCH_TIMEOUT_MS = 5_000
 
 export async function GET(request: Request) {
-  const guard = await requireCapability(request, 'settings')
+  const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
   const ctx = await getAuthContext(request as never)
   if (!ctx) {

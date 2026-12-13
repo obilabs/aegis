@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { queryOne, query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { decrypt } from '@/lib/encryption'
 
 export async function POST(
@@ -17,9 +17,9 @@ export async function POST(
 
   // Authorization (audit C1): revealing decrypts infrastructure secrets. Org
   // scope alone is NOT enough — a customer/vendor portal login has a users
-  // row too. Gate on admin OR the `credentials` role capability (granted to
-  // System Admin + Technician by default; admins can grant it to any role).
-  if (!(await hasCapabilityOrAdmin(userId, 'credentials'))) {
+  // row too. Gate on admin OR the credentials permissions (granted to
+  // admin and technician by default; admins can grant it to any custom role).
+  if (!(await hasPermission(userId, 'credentials:read'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })
   }
 

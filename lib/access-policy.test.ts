@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { accessLevel, allows } from '@/lib/access-policy'
 
-const endUser = { capabilities: [], ticketAccess: 'own' as const, adminAccess: false }
-const tech = { capabilities: ['credentials' as const], ticketAccess: 'team' as const, adminAccess: false }
-const helpdeskAdmin = { capabilities: ['triage' as const, 'reports' as const], ticketAccess: 'all' as const, adminAccess: false }
-const admin = { capabilities: [], ticketAccess: 'all' as const, adminAccess: true }
+import type { UserPermissions } from '@/lib/roles'
+
+const endUser: UserPermissions = { permissions: [], ticketAccess: 'own', adminAccess: false }
+const tech: UserPermissions = { permissions: ['credentials:read'], ticketAccess: 'team', adminAccess: false }
+const reader: UserPermissions = { permissions: ['tickets:write', 'reports:read'], ticketAccess: 'all', adminAccess: false }
+const admin: UserPermissions = { permissions: ['admin:full'], ticketAccess: 'all', adminAccess: true }
 
 describe('access levels', () => {
   it('maps roles to levels', () => {
     expect(accessLevel(endUser)).toBe('end_user')
     expect(accessLevel(tech)).toBe('staff')
-    expect(accessLevel(helpdeskAdmin)).toBe('staff')
+    expect(accessLevel(reader)).toBe('staff')
     expect(accessLevel(admin)).toBe('admin')
   })
 
@@ -21,13 +23,18 @@ describe('access levels', () => {
   })
 
   it('admin routes refuse everyone but admins', () => {
-    expect(allows(helpdeskAdmin, { level: 'admin' })).toBe(false)
+    expect(allows(reader, { level: 'admin' })).toBe(false)
     expect(allows(admin, { level: 'admin' })).toBe(true)
   })
 
-  it('capabilities are required unless admin', () => {
-    expect(allows(tech, { capability: 'settings' })).toBe(false)
-    expect(allows({ ...endUser, capabilities: ['settings'] }, { capability: 'settings' })).toBe(true)
-    expect(allows(admin, { capability: 'settings' })).toBe(true)
+  it('permissions are required unless admin', () => {
+    expect(allows(tech, { permission: 'settings:write' })).toBe(false)
+    expect(allows({ ...endUser, permissions: ['settings:write'] }, { permission: 'settings:write' })).toBe(true)
+    expect(allows(admin, { permission: 'settings:write' })).toBe(true)
+  })
+
+  it('a permission does not stand in for a neighbouring one', () => {
+    expect(allows({ ...endUser, permissions: ['settings:read'] }, { permission: 'settings:write' })).toBe(false)
+    expect(allows(tech, { permission: 'credentials:write' })).toBe(false)
   })
 })

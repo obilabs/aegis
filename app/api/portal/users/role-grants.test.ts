@@ -13,7 +13,7 @@ const TECH_ROLE = '10000000-0000-4000-8000-000000000002'
 const USER_MGR_ROLE = '10000000-0000-4000-8000-000000000003'
 const ADMIN = '20000000-0000-4000-8000-000000000001'
 const ADMIN2 = '20000000-0000-4000-8000-000000000004'
-const MANAGER = '20000000-0000-4000-8000-000000000002' // user_management, not admin
+const MANAGER = '20000000-0000-4000-8000-000000000002' // accounts:write, not admin
 const TECH = '20000000-0000-4000-8000-000000000003'
 
 type Role = { admin: boolean; caps: string[] }
@@ -29,9 +29,9 @@ let actor = ADMIN
 
 function reset() {
   db.roles = new Map([
-    [ADMIN_ROLE, { admin: true, caps: ['user_management'] }],
+    [ADMIN_ROLE, { admin: true, caps: ['accounts:write'] }],
     [TECH_ROLE, { admin: false, caps: [] }],
-    [USER_MGR_ROLE, { admin: false, caps: ['user_management'] }],
+    [USER_MGR_ROLE, { admin: false, caps: ['accounts:write'] }],
   ])
   db.users = new Map([
     [ADMIN, { email: 'admin@example.com', role_id: ADMIN_ROLE, status: 'active', contact_id: null }],
@@ -49,13 +49,13 @@ function roleOf(userId: string): Role | undefined {
 
 async function fakeQuery(sql: string, params: unknown[] = []) {
   const s = sql.replace(/\s+/g, ' ')
-  if (/FROM user_roles WHERE id = \$1 AND organization_id = \$2/.test(s)) {
+  if (/FROM user_roles r WHERE r.id = \$1 AND r.organization_id = \$2/.test(s)) {
     const r = db.roles.get(params[0] as string)
-    return { rows: r ? [{ admin_access: r.admin }] : [] }
+    return { rows: r ? [{ is_admin: r.admin }] : [] }
   }
   if (/FROM users u LEFT JOIN user_roles ur ON u.role_id = ur.id WHERE u.id = \$1/.test(s)) {
     const u = db.users.get(params[0] as string)
-    return { rows: u ? [{ admin_access: roleOf(params[0] as string)?.admin ?? null, status: u.status }] : [] }
+    return { rows: u ? [{ is_admin: roleOf(params[0] as string)?.admin ?? null, status: u.status }] : [] }
   }
   if (/COUNT\(\*\)::int AS n/.test(s)) {
     const n = [...db.users.entries()].filter(([id, u]) => u.status === 'active' && roleOf(id)?.admin).length
@@ -100,9 +100,9 @@ vi.mock('@/lib/org', () => ({
 }))
 vi.mock('@/lib/permissions', () => ({
   isAdmin: async (id: string) => roleOf(id)?.admin === true,
-  hasCapabilityOrAdmin: async (id: string, cap: string) => {
+  hasPermission: async (id: string, permission: string) => {
     const r = roleOf(id)
-    return !!r && (r.admin || r.caps.includes(cap))
+    return !!r && (r.admin || r.caps.includes(permission))
   },
 }))
 vi.mock('@/lib/audit', () => ({
@@ -141,7 +141,7 @@ beforeEach(() => {
 })
 
 describe('account creation never carries an admin role', () => {
-  it('rejects an admin role_id from a user_management (non-admin) caller', async () => {
+  it('rejects an admin role_id from a accounts:write (non-admin) caller', async () => {
     actor = MANAGER
     const res = await create({ role_id: ADMIN_ROLE })
     expect(res.status).toBe(403)
@@ -168,21 +168,21 @@ describe('account creation never carries an admin role', () => {
 })
 
 describe('admin role is only granted by an admin', () => {
-  it('user_management alone cannot grant an admin role to someone else', async () => {
+  it('accounts:write alone cannot grant an admin role to someone else', async () => {
     actor = MANAGER
     const res = await patch(TECH, { role_id: ADMIN_ROLE })
     expect(res.status).toBe(403)
     expect(db.users.get(TECH)!.role_id).toBe(TECH_ROLE)
   })
 
-  it('user_management alone cannot grant themselves an admin role', async () => {
+  it('accounts:write alone cannot grant themselves an admin role', async () => {
     actor = MANAGER
     const res = await patch(MANAGER, { role_id: ADMIN_ROLE })
     expect(res.status).toBe(403)
     expect(db.users.get(MANAGER)!.role_id).toBe(USER_MGR_ROLE)
   })
 
-  it('user_management alone cannot demote or suspend an admin', async () => {
+  it('accounts:write alone cannot demote or suspend an admin', async () => {
     db.users.set(ADMIN2, { email: 'a2@example.com', role_id: ADMIN_ROLE, status: 'active', contact_id: null })
     actor = MANAGER
     expect((await patch(ADMIN2, { role_id: TECH_ROLE })).status).toBe(403)
@@ -195,7 +195,7 @@ describe('admin role is only granted by an admin', () => {
     const res = await patch(TECH, { role_id: ADMIN_ROLE })
     expect(res.status).toBe(200)
     expect(db.users.get(TECH)!.role_id).toBe(ADMIN_ROLE)
-    expect(audit.map((a) => a.action)).toContain('user.admin_role_granted')
+    expect(audit.map((a) => a.action)).toContain('account.admin_role.grant')
   })
 
   it('nobody changes their own role — not even an admin', async () => {
@@ -205,7 +205,7 @@ describe('admin role is only granted by an admin', () => {
     expect(db.users.get(ADMIN)!.role_id).toBe(ADMIN_ROLE)
   })
 
-  it('user_management can still assign non-admin roles to non-admins', async () => {
+  it('accounts:write can still assign non-admin roles to non-admins', async () => {
     const other = '20000000-0000-4000-8000-000000000009'
     db.users.set(other, { email: 'o@example.com', role_id: null, status: 'active', contact_id: null })
     actor = MANAGER

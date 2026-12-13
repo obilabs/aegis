@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
     const typeName = type || 'incident'
 
     // Role check: Change Requests and Problems are staff only. Uses the
-    // application role (ticket_access/admin_access), not the Better Auth
+    // application role (ticket_access / admin:full), not the Better Auth
     // session role, which is only ever 'user' or 'admin' and so refused every
     // technician.
     if (typeName === 'change' || typeName === 'problem') {
@@ -389,7 +389,7 @@ export async function POST(request: NextRequest) {
     }
 
     logAudit({
-      orgId, userId, action: 'ticket_created', actionCategory: 'create',
+      orgId, userId, action: 'ticket.create', actionCategory: 'create',
       entityType: 'tickets', entityId: ticket.id,
       entityName: `${ticket.prefix || ''}${ticket.ticket_number} ${subject}`,
       newValues: { subject, priority: resolvedPriority, type: typeName, category },

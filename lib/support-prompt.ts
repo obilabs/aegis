@@ -5,20 +5,22 @@
  */
 
 import type { AccessContext } from '@/lib/access-context'
-import type { Capability, TicketAccess } from '@/lib/permissions'
+import { hasPermission as grants, type AegisPermission } from '@obilabs/core'
+import type { TicketAccess } from '@/lib/permissions'
 import { SUPPORT_CHAT_GUARDRAILS } from '@/lib/ai-prompts'
 
 /**
- * Generate a context block describing the user's role and capabilities.
+ * Generate a context block describing the user's role and permissions.
  * Injected into the system prompt so the AI tailors guidance to what
  * this user can actually do (distinct from getSecurityContextMessage,
  * which restricts data access).
  */
 export function getUserContextBlock(
   ac: AccessContext,
-  capabilities: Capability[],
+  permissions: AegisPermission[],
   ticketAccess: TicketAccess,
 ): string {
+  const can = (p: AegisPermission) => grants(permissions, p)
   if (ac.crossOrg) {
     return `
 ## User Context
@@ -42,15 +44,15 @@ Their access is limited to the scope granted by the organization. Guide them wit
         '- Create and manage KB articles at /portal/kb',
         '- Manage assets and credentials at /portal/assets',
       ]
-      if (capabilities.includes('settings'))
+      if (can('settings:write'))
         lines.push('- Configure organization settings at /portal/settings')
-      if (capabilities.includes('user_management'))
+      if (can('accounts:write'))
         lines.push('- Manage users and roles')
-      if (capabilities.includes('reports'))
+      if (can('reports:read'))
         lines.push('- View reports and analytics at /portal/reports')
-      if (capabilities.includes('triage'))
+      if (can('tickets:write'))
         lines.push('- Triage incoming tickets (assign, categorize, set priority)')
-      if (capabilities.includes('bulk_actions'))
+      if (can('tickets:delete'))
         lines.push('- Perform bulk operations on tickets')
       lines.push('')
       lines.push('Guide them to the relevant feature or page rather than suggesting they submit a ticket.')
@@ -70,11 +72,11 @@ Their access is limited to the scope granted by the organization. Guide them wit
         '- Manage assets at /portal/assets',
         '- Access internal and public KB articles at /portal/kb',
       ]
-      if (capabilities.includes('triage'))
+      if (ticketAccess === 'all')
         lines.push('- Triage incoming tickets (assign, categorize, set priority)')
-      if (capabilities.includes('bulk_actions'))
+      if (ticketAccess === 'all')
         lines.push('- Perform bulk operations on tickets')
-      if (capabilities.includes('reports'))
+      if (can('reports:read'))
         lines.push('- View reports at /portal/reports')
       lines.push('')
       lines.push('Offer operational guidance. They handle tickets directly — do not suggest they "submit a ticket" for issues they can resolve.')
@@ -163,13 +165,13 @@ Message: "${message.slice(0, 200)}"`
 export function buildSupportCorePrompt(opts: {
   instructions: string
   accessContext: AccessContext
-  capabilities: Capability[]
+  permissions: AegisPermission[]
   ticketAccess: TicketAccess
   responseMode: 'strict' | 'balanced' | 'open'
   /** getSecurityContextMessage(accessContext) from lib/ai-chat-security.ts */
   securityContext: string
 }): string {
-  const userContext = getUserContextBlock(opts.accessContext, opts.capabilities, opts.ticketAccess)
+  const userContext = getUserContextBlock(opts.accessContext, opts.permissions, opts.ticketAccess)
   const strictnessPrompt = getStrictnessPrompt(opts.responseMode, opts.accessContext)
   return opts.instructions + '\n' + userContext + '\n' + opts.securityContext + '\n' + strictnessPrompt +
     '\n\n' + SUPPORT_CHAT_GUARDRAILS

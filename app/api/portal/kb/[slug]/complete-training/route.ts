@@ -96,7 +96,7 @@ export async function POST(
     )
 
     logAudit({
-      orgId, userId, action: 'training_completed', actionCategory: 'create',
+      orgId, userId, action: 'training.complete', actionCategory: 'create',
       entityType: 'kb_articles', entityId: article.id, entityName: article.title,
       newValues: { attempt: attemptNumber, score: result.score, passed: result.passed, correct: result.correct, total: result.total },
       actorIp: getClientIp(request.headers),

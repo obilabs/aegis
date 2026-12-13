@@ -4,57 +4,62 @@ type ActionCategory = 'create' | 'update' | 'delete' | 'view' | 'login' | 'logou
 
 /**
  * Auth lifecycle events that Better Auth `hooks.after` propagates into the
- * audit log. Includes the legacy `login` / `logout` / `login_failed` set plus
- * the full credential-handling chain required by auth-foundations Phase 1
- * (D8).
+ * audit log: sign-in, sign-out and the credential-handling chain required by
+ * auth-foundations Phase 1 (D8). Names are `<thing>.<verb>` (core audit format).
  */
 export type AuthLifecycleAction =
-  | 'login'
-  | 'logout'
-  | 'login_failed'
-  | 'signup'
-  | 'otp_sent'
-  | 'otp_verified'
-  | 'password_reset_completed'
-  | 'api_key_created'
-  | 'api_key_revoked'
-  | 'api_key_rotated'
-  | 'two_factor_challenged'
-  | 'two_factor_setup_started'
-  | 'two_factor_enabled'
-  | 'two_factor_disabled'
-  | 'two_factor_failed'
-  | 'passkey_added'
-  | 'passkey_removed'
-  | 'passkey_failed'
-  | 'password_changed'
+  | 'auth.sign_in'
+  | 'auth.sign_out'
+  | 'auth.sign_in.failure'
+  | 'auth.sign_up'
+  | 'auth.otp.send'
+  | 'auth.otp.verify'
+  | 'auth.password.reset'
+  | 'api_key.create'
+  | 'api_key.revoke'
+  | 'api_key.rotate'
+  | 'auth.two_factor.challenge'
+  | 'auth.two_factor.setup'
+  | 'auth.two_factor.enable'
+  | 'auth.two_factor.disable'
+  | 'auth.two_factor.failure'
+  | 'auth.passkey.add'
+  | 'auth.passkey.remove'
+  | 'auth.passkey.failure'
+  | 'auth.password.change'
 
 const AUTH_ACTION_CATEGORY: Record<AuthLifecycleAction, ActionCategory> = {
-  login: 'login',
-  logout: 'logout',
-  login_failed: 'login',
-  signup: 'create',
-  otp_sent: 'login',
-  otp_verified: 'login',
-  password_reset_completed: 'update',
-  api_key_created: 'create',
-  api_key_revoked: 'delete',
-  api_key_rotated: 'update',
-  two_factor_challenged: 'login',
-  two_factor_setup_started: 'settings',
-  two_factor_enabled: 'settings',
-  two_factor_disabled: 'settings',
-  two_factor_failed: 'login',
-  passkey_added: 'create',
-  passkey_removed: 'delete',
-  passkey_failed: 'login',
-  password_changed: 'update',
+  'auth.sign_in': 'login',
+  'auth.sign_out': 'logout',
+  'auth.sign_in.failure': 'login',
+  'auth.sign_up': 'create',
+  'auth.otp.send': 'login',
+  'auth.otp.verify': 'login',
+  'auth.password.reset': 'update',
+  'api_key.create': 'create',
+  'api_key.revoke': 'delete',
+  'api_key.rotate': 'update',
+  'auth.two_factor.challenge': 'login',
+  'auth.two_factor.setup': 'settings',
+  'auth.two_factor.enable': 'settings',
+  'auth.two_factor.disable': 'settings',
+  'auth.two_factor.failure': 'login',
+  'auth.passkey.add': 'create',
+  'auth.passkey.remove': 'delete',
+  'auth.passkey.failure': 'login',
+  'auth.password.change': 'update',
 }
+
+/** Every sign-in lifecycle action, for the audit name check. */
+export const AUTH_ACTIONS = Object.keys(AUTH_ACTION_CATEGORY) as AuthLifecycleAction[]
+
+/** An audit action name: `<thing>.<verb>`, the format the core audit log accepts. */
+export type AuditAction = `${string}.${string}`
 
 interface AuditOptions {
   orgId: string
   userId: string
-  action: string
+  action: AuditAction
   actionCategory: ActionCategory
   entityType: string
   entityId?: string

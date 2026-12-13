@@ -20,9 +20,9 @@ const IT = '55555555-5555-4555-8555-555555555555'
 const STAND_IN = '66666666-6666-4666-8666-666666666666'
 const OTHER = '77777777-7777-4777-8777-777777777777'
 
-const admin: UserPermissions = { capabilities: [], ticketAccess: 'all', adminAccess: true }
-const helpdesk: UserPermissions = { capabilities: ['triage'], ticketAccess: 'all', adminAccess: false }
-const endUser: UserPermissions = { capabilities: [], ticketAccess: 'own', adminAccess: false }
+const admin: UserPermissions = { permissions: ['admin:full'], ticketAccess: 'all', adminAccess: true }
+const helpdesk: UserPermissions = { permissions: ['tickets:write'], ticketAccess: 'all', adminAccess: false }
+const endUser: UserPermissions = { permissions: [], ticketAccess: 'own', adminAccess: false }
 const actor = (userId: string, perms: UserPermissions) => ({ userId, orgId: ORG, email: 'x@x.example', perms })
 
 /** A request for an application of a manager_then_owner service. */
@@ -163,7 +163,7 @@ describe('decideRequest', () => {
     const r = await decideRequest({ actor: actor(STAND_IN, endUser), requestId: REQ, decision: 'approve' })
     expect(r).toMatchObject({ ok: true, decidedAs: 'stand_in' })
     expect(find('UPDATE request_approvals')[0].params).toEqual(['step-1', 'approved', null, 'stand_in', STAND_IN, MANAGER])
-    expect(auditValues()[0]).toContain('service_request_approved_stand_in')
+    expect(auditValues()[0]).toContain('request.approve.stand_in')
     expect(auditValues()[0]).toContain('approved as stand-in for Mia Manager')
   })
 
@@ -188,7 +188,7 @@ describe('decideRequest', () => {
     const r = await decideRequest({ actor: actor(IT, helpdesk), requestId: REQ, decision: 'approve', reason: ' Mia is on leave ' })
     expect(r).toMatchObject({ ok: true, decidedAs: 'it_override', outcome: 'waiting' })
     expect(find('UPDATE request_approvals')[0].params).toEqual(['step-1', 'approved', 'Mia is on leave', 'it_override', IT, null])
-    expect(auditValues()[0]).toContain('service_request_approved_it_override')
+    expect(auditValues()[0]).toContain('request.approve.it_override')
     expect(auditValues()[0]).toContain('approved by IT in place of Mia Manager')
   })
 
@@ -263,7 +263,7 @@ describe('cancelRequest', () => {
     expect(r).toEqual({ ok: true })
     expect(find("SET status = 'cancelled'")[0].params).toEqual([REQ, ORG, REQUESTER, 'No longer needed'])
     expect(find("SET decision = 'cancelled'")).toHaveLength(1)
-    expect(auditValues()[0]).toContain('service_request_cancelled')
+    expect(auditValues()[0]).toContain('request.cancel')
     // The requester cancelled it themselves: nobody to tell.
     expect(notices()).toHaveLength(0)
   })
@@ -285,7 +285,7 @@ describe('cancelRequest', () => {
     expect(await cancelRequest({ actor: actor(OTHER, endUser), requestId: REQ, reason: 'x' }))
       .toMatchObject({ ok: false, status: 404 })
     database()
-    expect(await cancelRequest({ actor: actor(OTHER, { capabilities: ['reports'], ticketAccess: 'team', adminAccess: false }), requestId: REQ, reason: 'x' }))
+    expect(await cancelRequest({ actor: actor(OTHER, { permissions: ['reports:read'], ticketAccess: 'team', adminAccess: false }), requestId: REQ, reason: 'x' }))
       .toMatchObject({ ok: false, status: 403 })
     expect(find("SET status = 'cancelled'")).toHaveLength(0)
   })

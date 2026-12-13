@@ -1,6 +1,6 @@
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasTriage } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(request: NextRequest) {
@@ -15,8 +15,8 @@ export async function POST(request: NextRequest) {
     // Authorization (audit 2026-07-23): batch-completing tickets is a
     // triage/bulk action. Without this any authenticated user could complete
     // arbitrary tickets by id.
-    if (!(await hasCapabilityOrAdmin(userId, 'triage'))) {
-      return NextResponse.json({ error: 'Requires triage capability' }, { status: 403 })
+    if (!(await hasTriage(userId))) {
+      return NextResponse.json({ error: 'Requires triage access' }, { status: 403 })
     }
 
     const body = await request.json()

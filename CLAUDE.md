@@ -208,7 +208,7 @@ remove; its links are never deleted. Routing ignores an untracked
 The **Related panel** (`components/items/RelatedPanel.tsx`, API
 `/api/portal/items/[type]/[id]/related`) shows an item's links grouped by type.
 Who may see and change each type is decided once, in `lib/related-items.ts`,
-with that type's own rule (KB visibility predicate, vault capability, folder
+with that type's own rule (KB visibility predicate, credentials permissions, folder
 access, ticket access, staff); a link to anything the viewer cannot open is only
 counted (`hidden`). People roles of items with a People section (asset,
 service, license, application, catalog item, location, company) stay out of Related. A credential's "Used on
@@ -228,7 +228,7 @@ Internal routes serve the Next.js frontend. External routes serve third-party in
 
 ## Feature Flags (Already Built)
 
-System in `lib/features.ts`. Categories: core, standard, advanced, enterprise, experimental. Statuses: stable, beta, alpha, coming_soon, deprecated.
+System in `lib/features.ts`. Categories: core, standard, advanced, enterprise, experimental. Maturity is `FeatureMaturity` from `@obilabs/core`: stable, preview, experimental (preview and experimental ask for an acknowledgement before they turn on). A feature that is not built is not in the list: there is no "coming soon".
 
 - DB tables: `feature_flags` + `organization_feature_flags` (per-org enable/disable
   state — there is no `feature_flag_overrides` table)
@@ -368,7 +368,8 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | File | Purpose |
 |------|---------|
 | `lib/auth.ts` | Better Auth config (email, Google SSO, 2FA, admin, bearer, email OTP) — API keys are CUSTOM, see `lib/api-keys.ts` / `lib/api-auth.ts` |
-| `lib/permissions.ts` | RBAC permission checks (capabilities, ticket access levels) |
+| `lib/roles.ts` | Roles: `STARTING_ROLES` (core built-in roles + HR, seeded only by setup), stored shape `{ permissions, ticket_access }`, `permits()`, `roleIsAdminSql()`. Client-safe (no DB) |
+| `lib/permissions.ts` | RBAC checks against the database: `hasPermission(userId, 'thing:verb')`, ticket access levels |
 | `lib/sla.ts` | SLA clock computation (read-only, works with DB trigger) |
 | `lib/db.ts` | Pool + query helpers (`pool`, `query`, `queryOne`) |
 | `lib/features.ts` | Feature flag registry and evaluation |
@@ -376,10 +377,9 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | `lib/email-queue.ts` | Email queue (pg-boss); worker dispatches via `@obilabs/email` |
 | `lib/email-settings.ts` | Email provider config (encrypted), `sendViaConfiguredProvider`, audit |
 | `lib/support-prompt.ts` | AI support prompt templates |
-| `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + canonical `permissions: ApiScope[]` |
-| `lib/require-scope.ts` | THE chokepoint for every `/api/v1/*` handler; enforces `hasScope()` AND delegated-write header validation |
+| `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + `permissions: AegisPermission[]` |
+| `lib/require-scope.ts` | THE chokepoint for every `/api/v1/*` handler; enforces core's `hasPermission()` AND delegated-write header validation |
 | `lib/api-key-scopes.ts` | `userMaxScopes()`, `personalKeysForUser()`, `intersectScopes()`; `PERSONAL_KEY_QUOTA=5` |
-| `lib/api-keys-migration.ts` | Legacy permission → canonical scope translation (kept as helper; primary path is migration 091) |
 | `components/ui/Button.tsx` | THE button primitive. Variants: primary / secondary / danger / ghost. `whitespace-nowrap` + `flex-shrink-0` baked in — text can't wrap. |
 | `components/ui/Modal.tsx` | THE modal primitive. Top-anchored scroll pattern baked in (no `items-center` escape hatch — that's the cut-off bug). Sub-components: `Modal.Header` / `Modal.Body` / `Modal.Footer`. |
 | `components/ui/Badge.tsx` | THE badge primitive. Semantic tones: brand / blue / amber / red / slate / purple / emerald. |
@@ -490,15 +490,27 @@ Every `api_keys` row has a `key_type` discriminator:
 | `delegated-write` | org-owned | Bearer auths the firm AND every write/delete REQUIRES `X-Aegis-Action-Ticket` + `X-Aegis-Acting-User-Email` per call |
 | `aegis-mtp-pairing` | org-owned | Bespoke handshake + single-use binding contract — see "MTP pairing model" section above. Used by apps/mtp to pair with this client install. **When granted write/delete scopes (per pairing-keys-actor-assertion, 2026-06-10), each write/delete call requires `X-Aegis-Action-Ticket` + `X-Aegis-Acting-User-Email` headers — same contract as `delegated-write`.** Reads are header-free. |
 
-Scope vocabulary is `@obilabs/api-scopes` (21 canonical scopes,
-`resource:action` shape). UI strings like `ai_chat`/`ticket_read` are
-**dead** — they only survive on legacy rows pre-migration 091, and
-were translated into the canonical `scopes` column at boot. Never
-reintroduce them.
+Scope vocabulary is the Aegis permission list in `@obilabs/core`
+(`AEGIS_PERMISSIONS`, `thing:verb` shape, e.g. `people:read`, `ai:write`):
+the same names a role holds, so a personal key is capped by its owner's
+role. Validate with `AegisPermissionSchema` (`lib/roles.ts`). Old names
+(`users:read`, `ai_chat`, `ticket_read`) are refused; never reintroduce them.
+
+**Roles.** A role stores `{ "permissions": [core names], "ticket_access":
+"own" | "team" | "all" }`. Administrator = holds `admin:full`. Ticket
+access is a role setting, not a permission. The starting roles (core's
+built-in owner, admin, technician, reader, member, plus HR as an ordinary
+role) are defined once in `lib/roles.ts` and seeded once, by
+`/api/setup/complete`; the person who runs setup is the owner. Built-in
+roles cannot be renamed, deleted or changed. Check a permission with
+`requirePermission(request, 'thing:verb')` (routes) or
+`hasPermission(userId, 'thing:verb')`; `lib/roles.test.ts` fails on a name
+core does not know. Audit actions are `thing.verb`
+(`lib/audit-action-names.test.ts`).
 
 **Don't:**
 - Inline-check `permissions.includes(...)` in a v1 handler. Use
-  `requireScope(req, 'tickets:read')` — `hasScope()` resolves the
+  `requireScope(req, 'tickets:read')` — `hasPermission()` resolves the
   `admin:full` wildcard there and nowhere else.
 - Add a write/delete scope to a `mtp-polling` key (recommended, not
   schema-enforced — the type is a contract with the integrator).

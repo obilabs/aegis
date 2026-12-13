@@ -1,5 +1,5 @@
 import { pool } from '@/lib/db'
-import { requireCapability } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { updateTicketStatusSchema } from '@/lib/ticket-status-schema'
 import { NextRequest, NextResponse } from 'next/server'
@@ -13,7 +13,7 @@ const UUID = /^[0-9a-f-]{36}$/i
  * and making one the default turns the flag off on every other status.
  */
 export async function PATCH(request: NextRequest, { params }: Ctx) {
-  const ctx = await requireCapability(request, 'settings')
+  const ctx = await requirePermission(request, 'settings:write')
   if (ctx instanceof NextResponse) return ctx
   const { id } = await params
   if (!UUID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -53,7 +53,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
        WHERE id = $1 AND organization_id = $2 RETURNING id, name`, values)).rows[0]
     await client.query('COMMIT')
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status_updated', actionCategory: 'update',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status.update', actionCategory: 'update',
       entityType: 'ticket_statuses', entityId: id, entityName: after.name,
       oldValues: Object.fromEntries(Object.keys(d).map(k => [k, before[k]])), newValues: d,
       actorIp: getClientIp(request.headers),
@@ -77,7 +77,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
  * those can be turned off instead.
  */
 export async function DELETE(request: NextRequest, { params }: Ctx) {
-  const ctx = await requireCapability(request, 'settings')
+  const ctx = await requirePermission(request, 'settings:write')
   if (ctx instanceof NextResponse) return ctx
   const { id } = await params
   if (!UUID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -96,7 +96,7 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     'DELETE FROM ticket_status_transitions WHERE from_status_id = $1 OR to_status_id = $1', [id])
   await pool.query('DELETE FROM ticket_statuses WHERE id = $1 AND organization_id = $2', [id, ctx.orgId])
   logAudit({
-    orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status_deleted', actionCategory: 'delete',
+    orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status.delete', actionCategory: 'delete',
     entityType: 'ticket_statuses', entityId: id, entityName: row.name, actorIp: getClientIp(request.headers),
   })
   return NextResponse.json({ ok: true })

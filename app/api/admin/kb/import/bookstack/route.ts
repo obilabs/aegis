@@ -7,11 +7,11 @@
  *      otherwise:  starts an import in the background and returns its run id.
  *
  * Only GET requests are sent to BookStack. The token is used for this run and
- * is not stored. Needs the settings capability, like other knowledge base imports.
+ * is not stored. Needs the kb:write permission, like other knowledge base imports.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { normalizeBaseUrl } from '@/lib/bookstack-import'
@@ -23,8 +23,8 @@ import {
 async function authorize(request: NextRequest) {
   const ctx = await getAuthContext(request)
   if (!ctx) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
-  if (!(await hasCapabilityOrAdmin(ctx.userId, 'settings'))) {
-    return { error: NextResponse.json({ error: 'Requires settings capability' }, { status: 403 }) }
+  if (!(await hasPermission(ctx.userId, 'kb:write'))) {
+    return { error: NextResponse.json({ error: 'Requires the kb:write permission' }, { status: 403 }) }
   }
   return { ctx }
 }

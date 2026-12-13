@@ -1,11 +1,11 @@
 import { pool } from '@/lib/db'
-import { requireCapability } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
-  const guard = await requireCapability(request, 'settings')
+  const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
   try {
     const ctx = await getAuthContext(request)
@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
     }))
 
     logAudit({
-      orgId, userId, action: 'providers_viewed', actionCategory: 'view',
+      orgId, userId, action: 'provider.view', actionCategory: 'view',
       entityType: 'providers', entityName: 'service_providers',
       newValues: { providerCount: providers.length },
       actorIp: getClientIp(request.headers),

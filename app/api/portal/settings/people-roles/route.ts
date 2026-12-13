@@ -58,7 +58,7 @@ export async function PUT(request: NextRequest) {
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
     const { before, after } = await setTrackedRoles(admin.orgId, parsed.value, pool)
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'people_roles_updated', actionCategory: 'settings',
+      orgId: admin.orgId, userId: admin.userId, action: 'people_roles.update', actionCategory: 'settings',
       entityType: 'organization', entityId: admin.orgId, entityName: 'People roles',
       oldValues: { [PEOPLE_ROLES_TRACKED_KEY]: optionalTracked(before) },
       newValues: { [PEOPLE_ROLES_TRACKED_KEY]: optionalTracked(after) },

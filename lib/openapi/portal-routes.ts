@@ -306,12 +306,12 @@ registry.registerPath({
   method: 'get',
   path: '/api/portal/queue',
   summary: 'Get triage queue',
-  description: 'Returns scored tickets for the triage queue. Requires triage capability.',
+  description: 'Returns scored tickets for the triage queue. Requires the tickets:write permission.',
   tags: ['Portal — Queue'],
   security: [{ BearerAuth: [] }],
   responses: {
     200: { description: 'Scored ticket list' },
-    403: { description: 'Forbidden — missing triage capability' },
+    403: { description: 'Forbidden — missing the tickets:write permission' },
   },
 })
 

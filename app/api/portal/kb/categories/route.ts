@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { pool } from '@/lib/db'
-import { requireStaff, requireCapability } from '@/lib/access'
+import { requireStaff, requirePermission } from '@/lib/access'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { CATEGORY_NAME_MAX, slugifyCategory, treeErrorMessage, uniqueSlug } from '@/lib/kb-categories'
 
@@ -9,7 +9,7 @@ import { CATEGORY_NAME_MAX, slugifyCategory, treeErrorMessage, uniqueSlug } from
  * Knowledge base categories, for staff.
  *   GET  — every category with its article counts (all statuses), in order.
  *   POST — create one, at the top level or under `parent_id` (up to three
- *          levels; the database refuses deeper). Needs the `settings` capability, as editing any
+ *          levels; the database refuses deeper). Needs the kb:write permission, as editing any
  *          article does. Recorded in the audit log.
  */
 
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const ctx = await requireCapability(request, 'settings')
+  const ctx = await requirePermission(request, 'kb:write')
   if (ctx instanceof NextResponse) return ctx
   const parsed = createSchema.safeParse(await request.json().catch(() => ({})))
   if (!parsed.success) {

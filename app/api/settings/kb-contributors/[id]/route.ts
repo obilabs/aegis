@@ -20,7 +20,7 @@ export async function PUT(
     }
 
     // Check if user is admin or manager
-    if (!(await requestAllows(request, { capability: 'reports' }))) {
+    if (!(await requestAllows(request, { permission: 'reports:read' }))) {
       return NextResponse.json({ error: 'Admin or manager access required' }, { status: 403 })
     }
 

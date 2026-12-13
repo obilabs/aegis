@@ -124,7 +124,7 @@ export async function PATCH(
 
     const company = result.rows[0]
     logAudit({
-      orgId, userId, action: 'company_updated', actionCategory: 'update',
+      orgId, userId, action: 'company.update', actionCategory: 'update',
       entityType: 'companies', entityId: id, entityName: company.name,
       newValues: parsed.data,
       actorIp: getClientIp(request.headers),

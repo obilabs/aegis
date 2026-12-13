@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
   logAudit({
     orgId,
     userId,
-    action: 'kb_reseed',
+    action: 'kb_article.reseed',
     actionCategory: 'settings',
     entityType: 'kb',
     entityName: 'built_in_articles',

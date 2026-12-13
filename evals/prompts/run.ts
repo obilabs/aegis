@@ -64,7 +64,7 @@ function buildCases(): Case[] {
     for (const s of CHAT_SCENARIOS) for (const p of PERSONAS) for (const mode of MODES) {
       const core = buildSupportCorePrompt({
         instructions: AI_PROMPTS.support_chat.defaultInstructions,
-        accessContext: p.access, capabilities: p.capabilities, ticketAccess: p.ticketAccess,
+        accessContext: p.access, permissions: p.permissions, ticketAccess: p.ticketAccess,
         responseMode: mode, securityContext: getSecurityContextMessage(p.access),
       })
       cases.push({

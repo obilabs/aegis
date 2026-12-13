@@ -313,7 +313,7 @@ async function purgeBatch(args: {
       `INSERT INTO audit_log (
          organization_id, actor_type, action, action_category,
          entity_type, new_values, success
-       ) VALUES ($1, 'system', 'retention_purge', 'delete', $2, $3::jsonb, true)`,
+       ) VALUES ($1, 'system', 'retention.purge', 'delete', $2, $3::jsonb, true)`,
       [
         orgId,
         entityType,
@@ -369,7 +369,7 @@ async function recordPurgeFailure(policy: RetentionPolicy, message: string): Pro
       `INSERT INTO audit_log (
          organization_id, actor_type, action, action_category,
          entity_type, new_values, success, error_message
-       ) VALUES ($1, 'system', 'retention_purge_failed', 'delete', $2, $3::jsonb, false, $4)`,
+       ) VALUES ($1, 'system', 'retention.purge.failure', 'delete', $2, $3::jsonb, false, $4)`,
       [
         policy.organization_id,
         policy.entity_type,

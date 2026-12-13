@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { isDoclingAvailable, validateFile, extractDocument, splitIntoSections } from '@/lib/docling'
 import { queueEmbeddingJob } from '@/lib/queue'
 import { estimateTokens } from '@/lib/chunking'
@@ -15,9 +15,9 @@ export async function POST(request: NextRequest) {
   const { userId, orgId } = ctx
 
   // Authorization (audit 2026-07-23): importing into the KB is content
-  // management — same capability as authoring (canEditArticle -> 'settings').
-  if (!(await hasCapabilityOrAdmin(userId, 'settings'))) {
-    return NextResponse.json({ error: 'Requires settings capability' }, { status: 403 })
+  // management — same permission as authoring (canEditArticle -> kb:write).
+  if (!(await hasPermission(userId, 'kb:write'))) {
+    return NextResponse.json({ error: 'Requires the kb:write permission' }, { status: 403 })
   }
 
   // Check if Docling is available

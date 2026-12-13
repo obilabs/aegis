@@ -20,24 +20,18 @@
  */
 
 import { pool } from '@/lib/db';
+import { allows } from '@/lib/access-policy';
+import { permissionsFromRole } from '@/lib/roles';
 
-// Staff roles that may see `internal` articles. Kept in exact sync with
-// search_kb_articles_for_user() (init.sql). If you change one, change both.
-export const KB_STAFF_ROLES = [
-  'System Admin',
-  'Helpdesk Admin',
-  'Technician',
-  'Manager',
-  'admin',
-  'technician',
-  'manager',
-] as const;
+// Staff may see `internal` articles: a role with admin:full or ticket access
+// team/all (allows(..., { level: 'staff' })). search_kb_articles_for_user()
+// (init.sql, migration 117) applies the same rule. If you change one, change both.
 
 /** Resolved viewer attributes the visibility predicate keys on. */
 export interface KbViewer {
   userId: string | null;
-  /** Role NAME (e.g. 'admin'); drives the `internal` staff gate. */
-  userRole: string | null;
+  /** The viewer's role makes them staff; drives the `internal` gate. */
+  isStaff: boolean;
   /** Role UUID; matched against visible_to_roles. */
   userRoleId: string | null;
   contactId: string | null;
@@ -49,7 +43,7 @@ export interface KbViewer {
 }
 
 const EMPTY_VIEWER: KbViewer = {
-  userId: null, userRole: null, userRoleId: null, contactId: null,
+  userId: null, isStaff: false, userRoleId: null, contactId: null,
   companyId: null, locationId: null, departmentId: null,
   jobTitleId: null, employmentTypeId: null,
 };
@@ -67,13 +61,15 @@ export async function resolveKbViewer(
 
   if (userId) {
     const r = await pool.query(
-      `SELECT ur.name AS role, u.role_id
+      `SELECT ur.permissions, u.role_id
          FROM users u
          LEFT JOIN user_roles ur ON ur.id = u.role_id
         WHERE u.id = $1`,
       [userId],
     );
-    viewer.userRole = r.rows[0]?.role ?? null;
+    viewer.isStaff = r.rows[0]?.permissions
+      ? allows(permissionsFromRole(r.rows[0].permissions), { level: 'staff' })
+      : false;
     viewer.userRoleId = r.rows[0]?.role_id ?? null;
   }
 
@@ -98,11 +94,7 @@ export async function resolveKbViewer(
 
 /** True iff this viewer is a signed-in staff member (may see `internal`). */
 export function isKbStaff(viewer: KbViewer): boolean {
-  return (
-    viewer.userId !== null &&
-    viewer.userRole !== null &&
-    (KB_STAFF_ROLES as readonly string[]).includes(viewer.userRole)
-  );
+  return viewer.userId !== null && viewer.isStaff;
 }
 
 /**

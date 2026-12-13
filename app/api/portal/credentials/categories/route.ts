@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { query, queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 
 export async function GET(request: NextRequest) {
   const session = await auth.api.getSession({ headers: request.headers })
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     'SELECT id FROM users WHERE email = $1 AND organization_id = $2 LIMIT 1',
     [session.user.email, orgId]
   )
-  if (!itsmUser || !(await hasCapabilityOrAdmin(itsmUser.id, 'credentials'))) {
+  if (!itsmUser || !(await hasPermission(itsmUser.id, 'credentials:read'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })
   }
 

@@ -75,7 +75,7 @@ const users: Record<string, { contact: string | null; admin: boolean; caps: stri
   ann: { contact: C.ann, admin: false, caps: [], ticket: 'own' },
   ben: { contact: C.ben, admin: false, caps: [], ticket: 'own' },
   hal: { contact: C.hal, admin: false, caps: [], ticket: 'team' },
-  hana: { contact: C.hana, admin: false, caps: ['license_costs'], ticket: 'own' },
+  hana: { contact: C.hana, admin: false, caps: ['licenses:read'], ticket: 'own' },
   ada: { contact: C.ada, admin: true, caps: [], ticket: 'all' },
   nocontact: { contact: null, admin: false, caps: [], ticket: 'own' },
 }
@@ -127,7 +127,7 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
   }
   if (/FROM departments WHERE organization_id/.test(s)) return { rows: departments }
   if (/FROM audit_log/.test(s)) {
-    const hit = audit.some(a => a.userId === params[1] && a.action === 'license_costs_viewed_all')
+    const hit = audit.some(a => a.userId === params[1] && a.action === 'license_costs.view_all')
     return { rows: hit ? [{}] : [], rowCount: hit ? 1 : 0 }
   }
   // Before the "user" lookup: the audit INSERT names the actor with a sub-select on "user".
@@ -152,7 +152,7 @@ vi.mock('@/lib/access', () => ({
     if (!u) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     return {
       userId: id(900 + Object.keys(users).indexOf(actor)), orgId: ORG, email: `${actor}@example.com`,
-      perms: { capabilities: u.caps, ticketAccess: u.ticket, adminAccess: u.admin },
+      perms: { permissions: u.admin ? ['admin:full', ...u.caps] : u.caps, ticketAccess: u.ticket, adminAccess: u.admin },
     }
   },
 }))
@@ -229,7 +229,7 @@ describe('GET /api/portal/license-costs: audit', () => {
     await view('hana')
     await view('hana')
     await view('hana', `?department=${D.sales}`)
-    expect(audit.filter(a => a.action === 'license_costs_viewed_all')).toHaveLength(1)
+    expect(audit.filter(a => a.action === 'license_costs.view_all')).toHaveLength(1)
   })
 
   it('writes nothing for an own or line view', async () => {

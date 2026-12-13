@@ -3,14 +3,14 @@
 /**
  * ScopePicker — grouped multi-select for canonical API scopes.
  *
- * Source of truth: `@obilabs/api-scopes`. Scopes are grouped by
- * resource (Tickets / Assets / Contacts / KB / Users / Groups / AI /
- * Sync / Audit / Admin) and color-coded by risk:
+ * Source of truth: the Aegis permission list in `@obilabs/core` (role
+ * permissions and API key scopes are the same list). Scopes are grouped by
+ * the thing they cover, in list order, and color-coded by risk:
  *
  *   - :delete       → red    (destructive)
  *   - :write        → amber  (mutating)
  *   - admin:full    → red    (wildcard)
- *   - everything else (read, ai:chat) → blue (safe)
+ *   - everything else (read, ai:write) → blue (safe)
  *
  * Optional `ceiling` prop caps what the user can pick — anything
  * outside the ceiling is shown disabled with a tooltip ("Outside your
@@ -23,33 +23,37 @@
  */
 
 import { useMemo } from 'react'
-import {
-  API_SCOPES,
-  type ApiScope,
-} from '@obilabs/api-scopes'
+import { AEGIS_PERMISSIONS, permissionList, type AegisPermission } from '@obilabs/core'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 
 // ---------------------------------------------------------------------------
 // Grouping + risk classification
 // ---------------------------------------------------------------------------
 
-// Display order. Admin sits at the bottom because picking it nullifies
-// every other pick — keeping it last reduces the chance of an admin
-// accidentally clicking it before realizing what it does.
-const GROUPS: Array<{ id: string; label: string; scopes: ApiScope[] }> = [
-  { id: 'tickets', label: 'Tickets', scopes: ['tickets:read', 'tickets:write', 'tickets:delete'] },
-  { id: 'assets', label: 'Assets', scopes: ['assets:read', 'assets:write'] },
-  { id: 'contacts', label: 'Contacts', scopes: ['contacts:read', 'contacts:write'] },
-  { id: 'kb', label: 'Knowledge Base', scopes: ['kb:read', 'kb:write', 'kb:delete'] },
-  { id: 'users', label: 'Users', scopes: ['users:read', 'users:write', 'users:delete'] },
-  { id: 'groups', label: 'Groups', scopes: ['groups:read', 'groups:write', 'groups:delete'] },
-  { id: 'ai', label: 'AI', scopes: ['ai:chat'] },
-  { id: 'sync', label: 'Sync', scopes: ['sync:read', 'sync:write'] },
-  { id: 'audit', label: 'Audit', scopes: ['audit:read'] },
-  { id: 'admin', label: 'Administrative', scopes: ['admin:full'] },
-]
+// Grouped by the thing before the colon, in list order. Admin sits at the
+// bottom because picking it nullifies every other pick — keeping it last
+// reduces the chance of an admin accidentally clicking it before realizing
+// what it does.
+const label = (thing: string) => {
+  const words = thing.replace(/_/g, ' ')
+  return thing === 'kb' ? 'Knowledge base' : thing === 'ai' ? 'AI' : words[0].toUpperCase() + words.slice(1)
+}
+const GROUPS: Array<{ id: string; label: string; scopes: AegisPermission[] }> = (() => {
+  const byThing = new Map<string, AegisPermission[]>()
+  for (const name of permissionList('aegis')) {
+    const thing = name.split(':')[0]
+    if (!byThing.has(thing)) byThing.set(thing, [])
+    byThing.get(thing)!.push(name)
+  }
+  const admin = byThing.get('admin') ?? []
+  byThing.delete('admin')
+  return [
+    ...[...byThing].map(([id, scopes]) => ({ id, label: label(id), scopes })),
+    { id: 'admin', label: 'Administrative', scopes: admin },
+  ]
+})()
 
-function riskClasses(scope: ApiScope, selected: boolean): string {
+function riskClasses(scope: AegisPermission, selected: boolean): string {
   const base = selected
     ? 'border-2'
     : 'border'
@@ -68,7 +72,7 @@ function riskClasses(scope: ApiScope, selected: boolean): string {
     : `${base} bg-slate-800/30 border-slate-700 hover:border-blue-500/40 text-slate-300`
 }
 
-function riskBadge(scope: ApiScope): { label: string; tone: string } {
+function riskBadge(scope: AegisPermission): { label: string; tone: string } {
   if (scope === 'admin:full') return { label: 'WILDCARD', tone: 'bg-red-500/20 text-red-300' }
   if (scope.endsWith(':delete')) return { label: 'DESTRUCTIVE', tone: 'bg-red-500/20 text-red-300' }
   if (scope.endsWith(':write')) return { label: 'WRITE', tone: 'bg-amber-500/20 text-amber-300' }
@@ -81,9 +85,9 @@ function riskBadge(scope: ApiScope): { label: string; tone: string } {
 
 export interface ScopePickerProps {
   /** Currently-selected scopes. */
-  value: ApiScope[]
+  value: AegisPermission[]
   /** Called whenever the selection changes. */
-  onChange: (next: ApiScope[]) => void
+  onChange: (next: AegisPermission[]) => void
   /**
    * Scopes the user / owner is allowed to grant. Anything outside this
    * set is rendered disabled. If undefined, no ceiling is enforced
@@ -92,7 +96,7 @@ export interface ScopePickerProps {
    * If the ceiling contains `admin:full`, the wildcard short-circuits
    * the cap — every scope becomes selectable.
    */
-  ceiling?: ApiScope[]
+  ceiling?: AegisPermission[]
   /**
    * Hint for which scopes are typical for this key type. Renders a
    * soft "recommended" pill — not enforced, purely advisory.
@@ -102,7 +106,7 @@ export interface ScopePickerProps {
   disabled?: boolean
 }
 
-const RECOMMENDED_BY_TYPE: Record<NonNullable<ScopePickerProps['typeHint']>, ApiScope[]> = {
+const RECOMMENDED_BY_TYPE: Record<NonNullable<ScopePickerProps['typeHint']>, AegisPermission[]> = {
   personal: [],
   // MTP polling — read-only ticket + audit pulls for non-Aegis tools.
   'mtp-polling': ['tickets:read', 'audit:read'],
@@ -126,13 +130,13 @@ export function ScopePicker({
 
   const hasAdmin = selectedSet.has('admin:full')
 
-  const isAllowed = (scope: ApiScope): boolean => {
+  const isAllowed = (scope: AegisPermission): boolean => {
     if (!ceilingSet) return true
     if (wildcardCeiling) return true
     return ceilingSet.has(scope)
   }
 
-  const toggle = (scope: ApiScope) => {
+  const toggle = (scope: AegisPermission) => {
     if (disabled) return
     if (!isAllowed(scope)) return
     const next = new Set(selectedSet)
@@ -141,7 +145,7 @@ export function ScopePicker({
     } else {
       next.add(scope)
     }
-    onChange(Array.from(next) as ApiScope[])
+    onChange(Array.from(next) as AegisPermission[])
   }
 
   return (
@@ -187,7 +191,7 @@ export function ScopePicker({
                     title={
                       !allowed
                         ? 'Outside your role permissions — ask an admin to widen your role to grant this scope.'
-                        : API_SCOPES[scope]
+                        : AEGIS_PERMISSIONS[scope]
                     }
                     className={`text-left px-3 py-2.5 rounded-lg transition-colors ${
                       allowed
@@ -206,7 +210,7 @@ export function ScopePicker({
                       </span>
                     </div>
                     <p className="text-[11px] mt-1 leading-tight opacity-80">
-                      {API_SCOPES[scope]}
+                      {AEGIS_PERMISSIONS[scope]}
                     </p>
                     {isRecommended && allowed && (
                       <span className="inline-block mt-1.5 text-[10px] text-emerald-400">

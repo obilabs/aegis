@@ -12,19 +12,19 @@ import { intersectScopes, PERSONAL_KEY_QUOTA } from './api-key-scopes'
 describe('intersectScopes', () => {
   it('returns only scopes the user has', () => {
     const result = intersectScopes(
-      ['tickets:read', 'users:write'],
+      ['tickets:read', 'people:write'],
       ['tickets:read'],
     )
     expect(result.granted).toEqual(['tickets:read'])
-    expect(result.dropped).toEqual(['users:write'])
+    expect(result.dropped).toEqual(['people:write'])
   })
 
   it('returns everything requested when user has admin:full', () => {
     const result = intersectScopes(
-      ['tickets:read', 'tickets:write', 'users:delete'],
+      ['tickets:read', 'tickets:write', 'people:delete'],
       ['admin:full'],
     )
-    expect(result.granted).toEqual(['tickets:read', 'tickets:write', 'users:delete'])
+    expect(result.granted).toEqual(['tickets:read', 'tickets:write', 'people:delete'])
     expect(result.dropped).toEqual([])
   })
 
@@ -51,11 +51,11 @@ describe('intersectScopes', () => {
 
   it('preserves order of requested scopes in granted output', () => {
     const result = intersectScopes(
-      ['users:write', 'tickets:read', 'kb:read'],
-      ['kb:read', 'tickets:read', 'users:write'],
+      ['people:write', 'tickets:read', 'kb:read'],
+      ['kb:read', 'tickets:read', 'people:write'],
     )
     // Order preserved from the requested array
-    expect(result.granted).toEqual(['users:write', 'tickets:read', 'kb:read'])
+    expect(result.granted).toEqual(['people:write', 'tickets:read', 'kb:read'])
   })
 
   it('does not deduplicate within granted (caller responsibility)', () => {

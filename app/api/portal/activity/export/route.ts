@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCapability } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { fetchActivity, clampDays, toCsv } from '@/lib/activity-log'
 
@@ -9,11 +9,11 @@ const EXPORT_LIMIT = 50000
 /**
  * GET /api/portal/activity/export?days=30
  * The activity log for the period as CSV. Same rows as the Activity page, not
- * capped at what the page shows. Requires the reports capability, and the
+ * capped at what the page shows. Requires the reports:read permission, and the
  * export itself is recorded in the audit log.
  */
 export async function GET(request: NextRequest) {
-  const ctx = await requireCapability(request, 'reports')
+  const ctx = await requirePermission(request, 'audit:read')
   if (ctx instanceof NextResponse) return ctx
   const days = clampDays(new URL(request.url).searchParams.get('days'))
   try {
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     const truncated = rows.length > EXPORT_LIMIT
     const csv = toCsv(rows.slice(0, EXPORT_LIMIT))
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'activity_log_exported', actionCategory: 'export',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'audit_log.export', actionCategory: 'export',
       entityType: 'audit_log', entityName: `last ${days} days`,
       newValues: { days, rows: Math.min(rows.length, EXPORT_LIMIT), truncated },
       actorIp: getClientIp(request.headers),

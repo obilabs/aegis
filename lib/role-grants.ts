@@ -5,9 +5,9 @@
  *   - Account creation never carries an administrator role, whatever the
  *     caller sends. The account is created, then an existing admin grants the
  *     role as a separate, audited action.
- *   - Granting a role with `admin_access` — or changing the role/status of an
- *     account that currently has admin access — requires the actor to be an
- *     admin. The `user_management` capability alone is not enough.
+ *   - Granting an administrator role (one holding `admin:full`) — or changing
+ *     the role/status of an account that currently has one — requires the
+ *     actor to be an admin. The `accounts:write` permission alone is not enough.
  *   - Nobody changes their own role.
  *   - The last active admin cannot be removed.
  *
@@ -17,6 +17,7 @@
  */
 
 import { pool } from '@/lib/db'
+import { roleIsAdminSql } from '@/lib/roles'
 
 /** 403 for a refused grant; 409 for the last-admin conflict. */
 export type GrantDecision = { ok: true } | { ok: false; status: 403 | 409; error: string }
@@ -41,9 +42,9 @@ export function decidePrivilegedUpdate(input: {
   targetUserId: string
   /** role_id is part of this update */
   changesRole: boolean
-  /** the role being assigned has admin_access */
+  /** the role being assigned holds admin:full */
   newRoleIsAdmin: boolean
-  /** the target currently holds a role with admin_access */
+  /** the target currently holds a role with admin:full */
   targetIsAdmin: boolean
   /** role_id / status / contact_id is part of this update */
   touchesPrivileged: boolean
@@ -77,15 +78,15 @@ export async function lookupRole(
   orgId: string,
 ): Promise<{ adminAccess: boolean } | null> {
   const res = await pool.query(
-    `SELECT (permissions->>'admin_access')::boolean AS admin_access
-       FROM user_roles WHERE id = $1 AND organization_id = $2`,
+    `SELECT ${roleIsAdminSql('r')} AS is_admin
+       FROM user_roles r WHERE r.id = $1 AND r.organization_id = $2`,
     [roleId, orgId],
   )
   if (res.rows.length === 0) return null
-  return { adminAccess: res.rows[0].admin_access === true }
+  return { adminAccess: res.rows[0].is_admin === true }
 }
 
-/** Does this user currently hold a role with admin_access? */
+/** Does this user currently hold an administrator role (admin:full)? */
 /**
  * Last-admin guard (PRINCIPLES.md: never lock out administration). Refuses an
  * update that would take admin access off the FINAL active administrator, by
@@ -103,7 +104,7 @@ export async function decideLastAdmin(
     willDeactivate: boolean
     /** role_id is part of this update */
     willChangeRole: boolean
-    /** the role being assigned has admin_access */
+    /** the role being assigned holds admin:full */
     newRoleIsAdmin: boolean
   },
   countActiveAdmins: () => Promise<number>,
@@ -122,10 +123,10 @@ export async function decideLastAdmin(
 
 export async function userHasAdminRole(userId: string, orgId: string): Promise<boolean> {
   const res = await pool.query(
-    `SELECT (ur.permissions->>'admin_access')::boolean AS admin_access
+    `SELECT ${roleIsAdminSql('ur')} AS is_admin
        FROM users u LEFT JOIN user_roles ur ON u.role_id = ur.id
       WHERE u.id = $1 AND u.organization_id = $2`,
     [userId, orgId],
   )
-  return res.rows[0]?.admin_access === true
+  return res.rows[0]?.is_admin === true
 }

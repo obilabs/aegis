@@ -16,16 +16,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAdminRequest } from '@/lib/access'
 import { z } from 'zod'
-import { API_SCOPE_LIST, type ApiScope } from '@obilabs/api-scopes'
+import { AegisPermissionSchema } from '@/lib/roles'
 import { auth } from '@/lib/auth'
 import { queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 
-const ApiScopeEnum = z.enum(API_SCOPE_LIST as [ApiScope, ...ApiScope[]])
-
 const UpdateKeySchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  scopes: z.array(ApiScopeEnum).min(1).optional(),
+  scopes: z.array(AegisPermissionSchema).min(1).optional(),
   ai_context_level: z.enum(['end_user', 'technician', 'admin']).optional(),
   rate_limit: z.number().int().min(0).max(100000).optional(),
   expires_at: z.string().datetime().optional().nullable(),

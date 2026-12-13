@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireStaff } from '@/lib/access'
 import { query } from '@/lib/db'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { OPERATIONS_RECORDS, recordSchema, toColumns, type RecordKind } from '@/lib/operations-records'
 
@@ -17,9 +17,9 @@ const UUID = /^[0-9a-f-]{36}$/i
 async function guard(request: NextRequest, kind: RecordKind) {
   const ctx = await requireStaff(request)
   if (ctx instanceof NextResponse) return ctx
-  const type = OPERATIONS_RECORDS[kind] as { capability?: 'settings' }
-  if (type.capability && !(await hasCapabilityOrAdmin(ctx.userId, type.capability))) {
-    return NextResponse.json({ error: `Requires ${type.capability} capability` }, { status: 403 })
+  const type = OPERATIONS_RECORDS[kind] as { permission?: 'settings:write' }
+  if (type.permission && !(await hasPermission(ctx.userId, type.permission))) {
+    return NextResponse.json({ error: `Requires the ${type.permission} permission` }, { status: 403 })
   }
   return ctx
 }
@@ -51,7 +51,7 @@ export async function createRecord(request: NextRequest, kind: RecordKind) {
       [ctx.orgId, ...cols.map(c => c[1])],
     )
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: `${noun}_created`, actionCategory: 'create',
+      orgId: ctx.orgId, userId: ctx.userId, action: `${noun}.create`, actionCategory: 'create',
       entityType: table, entityId: rows[0].id, entityName: rows[0].name,
       newValues: parsed.data, actorIp: getClientIp(request.headers),
     })
@@ -82,7 +82,7 @@ export async function updateRecord(request: NextRequest, kind: RecordKind, id: s
       [id, ctx.orgId, ...cols.map(c => c[1])],
     )
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: `${noun}_updated`, actionCategory: 'update',
+      orgId: ctx.orgId, userId: ctx.userId, action: `${noun}.update`, actionCategory: 'update',
       entityType: table, entityId: id, entityName: rows[0].name,
       oldValues: Object.fromEntries(cols.map(c => [c[0], before[0][c[0]]])),
       newValues: Object.fromEntries(cols),
@@ -106,7 +106,7 @@ export async function removeRecord(request: NextRequest, kind: RecordKind, id: s
   )
   if (!rows[0]) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   logAudit({
-    orgId: ctx.orgId, userId: ctx.userId, action: `${noun}_removed`, actionCategory: 'delete',
+    orgId: ctx.orgId, userId: ctx.userId, action: `${noun}.delete`, actionCategory: 'delete',
     entityType: table, entityId: id, entityName: rows[0].name, actorIp: getClientIp(request.headers),
   })
   return NextResponse.json({ ok: true })

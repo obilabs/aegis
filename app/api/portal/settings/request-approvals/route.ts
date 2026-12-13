@@ -55,7 +55,7 @@ export async function PUT(request: NextRequest) {
     )
     if (res.rows.length === 0) return NextResponse.json({ error: 'Organization not found' }, { status: 404 })
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'request_approval_default_updated', actionCategory: 'settings',
+      orgId: admin.orgId, userId: admin.userId, action: 'request_approval_default.update', actionCategory: 'settings',
       entityType: 'organization', entityId: admin.orgId, entityName: 'Who approves requests',
       oldValues: { [ORG_APPROVAL_CHAIN_KEY]: orgApprovalChain(res.rows[0].before) },
       newValues: { [ORG_APPROVAL_CHAIN_KEY]: body.chain },

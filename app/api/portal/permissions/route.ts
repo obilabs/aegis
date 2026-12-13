@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     if (!itsmUser) {
       // User exists in auth but not in ITSM users — treat as end user
       return NextResponse.json({
-        capabilities: [],
+        permissions: [],
         ticketAccess: 'own',
         adminAccess: false,
       })
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     const perms = await getUserPermissions(itsmUser.id)
 
     return NextResponse.json({
-      capabilities: perms.capabilities,
+      permissions: perms.permissions,
       ticketAccess: perms.ticketAccess,
       adminAccess: perms.adminAccess,
     })

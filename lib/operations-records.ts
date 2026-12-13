@@ -23,8 +23,8 @@ export interface RecordType {
   table: 'domains' | 'certificates' | 'networks'
   /** singular, lower case, for messages and audit actions */
   noun: string
-  /** capability needed to change records; undefined = any staff member */
-  capability?: 'settings'
+  /** permission needed to change records; undefined = any staff member */
+  permission?: 'settings:write'
   fields: RecordField[]
 }
 
@@ -32,7 +32,7 @@ export const OPERATIONS_RECORDS = {
   domains: {
     table: 'domains',
     noun: 'domain',
-    capability: 'settings',
+    permission: 'settings:write',
     fields: [
       { key: 'name', column: 'name', label: 'Domain name', kind: 'text', required: true, max: 255, placeholder: 'example.com' },
       { key: 'registrar', column: 'registrar', label: 'Registrar', kind: 'text', max: 255 },

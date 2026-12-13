@@ -22,6 +22,7 @@ import type { PoolClient } from 'pg'
 import { pool } from '@/lib/db'
 import { logAuditOnClient } from '@/lib/audit'
 import type { UserPermissions } from '@/lib/permissions'
+import { roleCanTriageSql } from '@/lib/roles'
 import { addNotifications, emailNotifications, type NewNotification } from '@/lib/notifications'
 import {
   ROUTING_COLUMNS,
@@ -218,14 +219,14 @@ export async function standsInFor(db: Db, orgId: string, userId: string, approve
 
 /**
  * Everyone who decides an IT step of this request: active administrators
- * and roles with triage, except the requester (any account of their contact).
+ * and roles that may triage, except the requester (any account of their contact).
  */
 async function itUserIds(db: Db, orgId: string, requester: Person): Promise<string[]> {
   const res = await db.query(
     `SELECT u.id, u.contact_id FROM users u
        JOIN user_roles r ON r.id = u.role_id
       WHERE u.organization_id = $1 AND u.status = 'active' AND u.disabled_at IS NULL
-        AND ((r.permissions ->> 'admin_access') = 'true' OR (r.permissions -> 'capabilities') ? 'triage')`,
+        AND ${roleCanTriageSql('r')}`,
     [orgId],
   )
   return res.rows
@@ -335,7 +336,7 @@ export async function submitRequest(input: {
     }
     await logAuditOnClient(client, {
       orgId: actor.orgId, userId: actor.userId, actorEmail: actor.email, actorIp: actor.ip ?? undefined,
-      action: 'service_request_submitted', actionCategory: 'create',
+      action: 'request.submit', actionCategory: 'create',
       entityType: 'service_request', entityId: row.id, entityName: requestLabel(row),
       newValues: {
         status: first ? 'pending_approval' : 'approved',
@@ -399,6 +400,21 @@ async function ensureWaitingStep(db: Db, orgId: string, row: RequestRow): Promis
     ?? { kind: 'it' as const, approverUserId: null, approverName: null, reason: 'it_setting' as const, stepOrder: (done?.stepOrder ?? 0) + 1 }
   const notices = await startStep(db, orgId, row, step)
   return { step: await waitingStep(db, row.id, true), notices }
+}
+
+/**
+ * The audit action of a decision. A decision in someone else's place (a stand-in,
+ * or IT overriding the waiting approver) carries that in its name.
+ */
+const DECISION_AUDIT_ACTION: Record<'approve' | 'reject', Record<DecidedAs, `${string}.${string}`>> = {
+  approve: {
+    manager: 'request.approve', owner: 'request.approve', it: 'request.approve',
+    stand_in: 'request.approve.stand_in', it_override: 'request.approve.it_override',
+  },
+  reject: {
+    manager: 'request.reject', owner: 'request.reject', it: 'request.reject',
+    stand_in: 'request.reject.stand_in', it_override: 'request.reject.it_override',
+  },
 }
 
 export async function decideRequest(input: {
@@ -487,9 +503,7 @@ export async function decideRequest(input: {
       userId: actor.userId,
       actorEmail: actor.email,
       actorIp: actor.ip ?? undefined,
-      action: d.as === 'it_override' || d.as === 'stand_in'
-        ? `service_request_${decision === 'approve' ? 'approved' : 'rejected'}_${d.as}`
-        : `service_request_${decision === 'approve' ? 'approved' : 'rejected'}`,
+      action: DECISION_AUDIT_ACTION[decision][d.as],
       actionCategory: 'update',
       entityType: 'service_request',
       entityId: requestId,
@@ -583,7 +597,7 @@ export async function cancelRequest(input: {
     }
     await logAuditOnClient(client, {
       orgId: actor.orgId, userId: actor.userId, actorEmail: actor.email, actorIp: actor.ip ?? undefined,
-      action: 'service_request_cancelled', actionCategory: 'update',
+      action: 'request.cancel', actionCategory: 'update',
       entityType: 'service_request', entityId: requestId, entityName: requestLabel(row),
       oldValues: { status: row.status },
       newValues: { status: 'cancelled', reason, waiting_step: waiting?.step_order ?? null },

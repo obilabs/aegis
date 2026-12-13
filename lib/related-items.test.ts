@@ -18,16 +18,16 @@ const K1 = '44444444-4444-4444-8444-444444444444'
 const P1 = '55555555-5555-4555-8555-555555555555'
 
 const kb: KbViewer = {
-  userId: USER, userRole: null, userRoleId: null, contactId: null, companyId: null,
+  userId: USER, isStaff: false, userRoleId: null, contactId: null, companyId: null,
   locationId: null, departmentId: null, jobTitleId: null, employmentTypeId: null,
 }
 const viewer = (perms: Partial<RelatedViewer['perms']>): RelatedViewer => ({
   userId: USER, orgId: ORG, sessionRole: 'user', kb,
-  perms: { capabilities: [], ticketAccess: 'own', adminAccess: false, ...perms },
+  perms: { permissions: [], ticketAccess: 'own', adminAccess: false, ...perms },
 })
 const endUser = viewer({})
 const tech = viewer({ ticketAccess: 'all' })
-const vaultTech = viewer({ ticketAccess: 'all', capabilities: ['credentials'] })
+const vaultTech = viewer({ ticketAccess: 'all', permissions: ['credentials:read', 'credentials:write'] })
 
 let n = 0
 const link = (type: ItemLink['other']['type'], id: string, role: string | null = null, note: string | null = null): ItemLink => ({
@@ -115,7 +115,7 @@ describe('seeItems: each type\'s own rule', () => {
     expect(query).not.toHaveBeenCalled()
   })
 
-  it('credentials need the vault capability, not just staff, and only the name is read', async () => {
+  it('credentials need the credentials permissions, not just staff, and only the name is read', async () => {
     expect((await seeItems(tech, 'credential', [C1])).size).toBe(0)
     expect(query).not.toHaveBeenCalled()
     query.mockResolvedValueOnce({ rows: [{ id: C1, name: 'root', former: false }] })
@@ -134,11 +134,11 @@ describe('seeItems: each type\'s own rule', () => {
     expect(sql).toContain("a.visibility = 'internal' AND FALSE")
   })
 
-  it('a KB editor (settings) may change an article; its author may too', async () => {
+  it('a KB editor (kb:write) may change an article; its author may too', async () => {
     query.mockResolvedValue({ rows: [{ id: K1, name: 'VPN', author_id: USER, url_part: 'a/b' }] })
     expect((await seeItems(endUser, 'kb_article', [K1])).get(K1)?.canEdit).toBe(true)
     query.mockResolvedValue({ rows: [{ id: K1, name: 'VPN', author_id: null, url_part: 'a/b' }] })
-    expect((await seeItems(viewer({ ticketAccess: 'all', capabilities: ['settings'] }), 'kb_article', [K1])).get(K1)?.canEdit).toBe(true)
+    expect((await seeItems(viewer({ ticketAccess: 'all', permissions: ['kb:write'] }), 'kb_article', [K1])).get(K1)?.canEdit).toBe(true)
     expect((await seeItems(tech, 'kb_article', [K1])).get(K1)?.canEdit).toBe(false)
   })
 

@@ -188,11 +188,11 @@ test('two-factor turns on from My Account, sign-in then asks for a code, and it 
   // Every step is in the activity log.
   const log = await auditActions(page)
   for (const action of [
-    'two_factor_setup_started',
-    'two_factor_enabled',
-    'two_factor_challenged',
-    'two_factor_failed',
-    'two_factor_disabled',
+    'auth.two_factor.setup',
+    'auth.two_factor.enable',
+    'auth.two_factor.challenge',
+    'auth.two_factor.failure',
+    'auth.two_factor.disable',
   ]) {
     expect(log, action).toContain(action)
   }
@@ -237,8 +237,8 @@ test('a passkey added in My Account signs in without a password, and a removed o
   await page.getByRole('button', { name: 'Remove E2E key' }).click()
   await expect(page.getByText('No passkeys yet.')).toBeVisible({ timeout: 30_000 })
   const log = await auditActions(page)
-  expect(log).toContain('passkey_added')
-  expect(log).toContain('passkey_removed')
+  expect(log).toContain('auth.passkey.add')
+  expect(log).toContain('auth.passkey.remove')
   await signOutHere(page)
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
@@ -278,6 +278,6 @@ test('changing your password signs out your other sessions and keeps this one', 
   await page.locator('#new').fill(ADMIN.password)
   await page.getByRole('button', { name: 'Update password' }).click()
   await expect(page.getByText('Password updated. Other sessions were signed out.')).toBeVisible({ timeout: 30_000 })
-  expect(await auditActions(page)).toContain('password_changed')
+  expect(await auditActions(page)).toContain('auth.password.change')
   await other.close()
 })

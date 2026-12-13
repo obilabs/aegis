@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
 import { getAuthContext } from '@/lib/org';
 import { isAdmin } from '@/lib/permissions';
-import { FEATURES, isFeatureAvailable } from '@/lib/features';
+import { FEATURES, needsAcknowledgement } from '@/lib/features';
 import { logAudit, getClientIp } from '@/lib/audit';
 
 // POST /api/features/enable - Enable a feature for the organization
@@ -46,32 +46,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check if feature is available
-    if (!isFeatureAvailable(featureKey)) {
-      if (feature.status === 'coming_soon') {
-        return NextResponse.json({
-          success: false,
-          error: 'This feature is coming soon and cannot be enabled yet',
-          stable_version: feature.stableVersion,
-        });
-      }
-      if (feature.status === 'deprecated') {
-        return NextResponse.json({
-          success: false,
-          error: 'This feature has been deprecated',
-        });
-      }
-    }
-
-    // Check if beta acknowledgment is required
-    if ((feature.status === 'beta' || feature.status === 'alpha') && !acknowledgeBeta) {
+    // A feature that is not stable asks for an acknowledgement first
+    if (needsAcknowledgement(feature.maturity) && !acknowledgeBeta) {
       return NextResponse.json({
         success: false,
-        error: 'Beta acknowledgment required',
+        error: 'Acknowledgement required',
         requiresAcknowledgment: true,
-        status: feature.status,
+        maturity: feature.maturity,
         stable_version: feature.stableVersion,
-        message: `This feature is in ${feature.status.toUpperCase()}. It may have bugs or change significantly. ` +
+        message: `This feature is ${feature.maturity}. It may have bugs or change significantly. ` +
           `It will become stable in version ${feature.stableVersion || 'a future release'}. ` +
           `Do you want to enable it anyway?`,
       });
@@ -87,9 +70,9 @@ export async function POST(request: NextRequest) {
       const dbResult = result.rows[0]?.result;
       if (dbResult?.success) {
         logAudit({
-          orgId: organizationId, userId, action: 'feature_enabled', actionCategory: 'settings',
+          orgId: organizationId, userId, action: 'feature.enable', actionCategory: 'settings',
           entityType: 'features', entityName: feature.name,
-          newValues: { featureKey, status: feature.status, acknowledgeBeta },
+          newValues: { featureKey, maturity: feature.maturity, acknowledgeBeta },
           actorIp: getClientIp(request.headers),
         })
         return NextResponse.json(dbResult);
@@ -124,9 +107,9 @@ export async function POST(request: NextRequest) {
           organizationId,
           featureKey,
           userId,
-          feature.status === 'beta' || feature.status === 'alpha',
-          (feature.status === 'beta' || feature.status === 'alpha') ? new Date() : null,
-          (feature.status === 'beta' || feature.status === 'alpha') ? userId : null,
+          needsAcknowledgement(feature.maturity),
+          needsAcknowledgement(feature.maturity) ? new Date() : null,
+          needsAcknowledgement(feature.maturity) ? userId : null,
         ]
       );
     } catch (err) {
@@ -143,20 +126,20 @@ export async function POST(request: NextRequest) {
     }
 
     logAudit({
-      orgId: organizationId, userId, action: 'feature_enabled', actionCategory: 'settings',
+      orgId: organizationId, userId, action: 'feature.enable', actionCategory: 'settings',
       entityType: 'features', entityName: feature.name,
-      newValues: { featureKey, status: feature.status, acknowledgeBeta },
+      newValues: { featureKey, maturity: feature.maturity, acknowledgeBeta },
       actorIp: getClientIp(request.headers),
     })
 
     return NextResponse.json({
       success: true,
       feature: featureKey,
-      status: feature.status,
-      message: feature.status === 'beta'
-        ? 'Feature enabled (Beta)'
-        : feature.status === 'alpha'
-        ? 'Feature enabled (Alpha - use with caution)'
+      maturity: feature.maturity,
+      message: feature.maturity === 'preview'
+        ? 'Feature enabled (preview)'
+        : feature.maturity === 'experimental'
+        ? 'Feature enabled (experimental - use with caution)'
         : 'Feature enabled',
     });
   } catch (error) {

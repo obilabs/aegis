@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
 
     for (const contact of result.rows) {
       logAudit({
-        orgId, userId, action: 'contact_restored', actionCategory: 'update',
+        orgId, userId, action: 'person.restore', actionCategory: 'update',
         entityType: 'contacts', entityId: contact.id,
         entityName: `${contact.first_name} ${contact.last_name}`,
         actorIp: getClientIp(request.headers),

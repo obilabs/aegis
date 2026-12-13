@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { mintToken, publicBaseUrl } from '@/lib/setup-tokens'
 import { z } from 'zod'
 
@@ -28,8 +28,8 @@ export async function POST(
   if (!ctx) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  if (!(await hasCapabilityOrAdmin(ctx.userId, 'user_management'))) {
-    return NextResponse.json({ error: 'Requires user_management capability' }, { status: 403 })
+  if (!(await hasPermission(ctx.userId, 'accounts:write'))) {
+    return NextResponse.json({ error: 'Requires the accounts:write permission' }, { status: 403 })
   }
 
   // Policy toggle (organizations.settings.admin_password_reset_enabled, default

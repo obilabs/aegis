@@ -61,7 +61,7 @@ export async function POST(
       logAudit({
         orgId,
         userId: actorUserId,
-        action: 'cascade_revoke_cancelled',
+        action: 'cascade_revoke.cancel',
         actionCategory: 'settings',
         entityType: 'api_key',
         entityId: pairingKeyId,

@@ -2,7 +2,7 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -95,10 +95,10 @@ export async function POST(request: NextRequest) {
     // Authorization (audit 2026-07-23): creating a user provisions a
     // loginable account with a caller-chosen role_id. Without this guard any
     // authenticated user could create an admin account (privilege
-    // escalation). Requires the user_management capability (or admin).
-    if (!(await hasCapabilityOrAdmin(ctx.userId, 'user_management'))) {
+    // escalation). Requires the accounts:write permission (or admin).
+    if (!(await hasPermission(ctx.userId, 'accounts:write'))) {
       return NextResponse.json(
-        { error: 'Requires user_management capability' },
+        { error: 'Requires the accounts:write permission' },
         { status: 403 },
       )
     }

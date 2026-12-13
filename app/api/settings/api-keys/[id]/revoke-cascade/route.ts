@@ -163,7 +163,7 @@ export async function POST(
     logAudit({
       orgId,
       userId: actorUserId,
-      action: 'cascade_revoke_immediate',
+      action: 'cascade_revoke.run',
       actionCategory: 'settings',
       entityType: 'api_key',
       entityId: pairingKeyId,
@@ -205,7 +205,7 @@ export async function POST(
   logAudit({
     orgId,
     userId: actorUserId,
-    action: 'cascade_revoke_queued',
+    action: 'cascade_revoke.queue',
     actionCategory: 'settings',
     entityType: 'api_key',
     entityId: pairingKeyId,

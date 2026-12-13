@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth'
 import { fetchActivity, clampDays } from '@/lib/activity-log'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -14,10 +14,10 @@ export async function GET(request: NextRequest) {
     const orgId = await getOrgId()
 
     // Authorization (audit 2026-07-23): the org-wide audit log is a reporting
-    // surface (actor IPs, changed fields) — reports capability required.
+    // surface (actor IPs, changed fields) — the reports:read permission required.
     const ctx = await getAuthContext(request)
-    if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'reports'))) {
-      return NextResponse.json({ error: 'Requires reports capability' }, { status: 403 })
+    if (!ctx || !(await hasPermission(ctx.userId, 'audit:read'))) {
+      return NextResponse.json({ error: 'Requires the audit:read permission' }, { status: 403 })
     }
 
     const { searchParams } = new URL(request.url)

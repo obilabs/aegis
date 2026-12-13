@@ -284,7 +284,7 @@ export async function POST(request: NextRequest) {
     const corePrompt = buildSupportCorePrompt({
       instructions: await getPromptInstructions('support_chat'),
       accessContext,
-      capabilities: permissions.capabilities,
+      permissions: permissions.permissions,
       ticketAccess: permissions.ticketAccess,
       responseMode,
       securityContext: getSecurityContextMessage(accessContext),

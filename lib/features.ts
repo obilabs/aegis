@@ -1,15 +1,17 @@
 /**
  * Feature Flag System
- * 
- * Features can be in different states:
- * - stable: Production ready, enabled by default
- * - beta: Working but may have bugs, requires acknowledgment
- * - alpha: Experimental, use with caution
- * - coming_soon: Not yet available
- * - deprecated: Being phased out
+ *
+ * Each feature has a maturity from @obilabs/core (FEATURE_MATURITIES):
+ * - stable: production ready
+ * - preview: working but may change; enabling it asks for an acknowledgement
+ * - experimental: early, use with caution; also asks for an acknowledgement
+ *
+ * A feature that is not built is not listed here at all.
  */
 
-export type FeatureStatus = 'stable' | 'beta' | 'alpha' | 'coming_soon' | 'deprecated';
+import type { FeatureMaturity } from '@obilabs/core';
+
+export type { FeatureMaturity };
 
 export type FeatureCategory = 'core' | 'standard' | 'advanced' | 'enterprise' | 'experimental';
 
@@ -18,7 +20,7 @@ export interface Feature {
   name: string;
   description: string;
   category: FeatureCategory;
-  status: FeatureStatus;
+  maturity: FeatureMaturity;
   icon: string;
   badgeText?: string;
   badgeColor?: 'gray' | 'blue' | 'yellow' | 'green' | 'red';
@@ -43,7 +45,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Ticket Management',
     description: 'Create, track, and resolve support tickets',
     category: 'core',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'Ticket',
     defaultEnabled: true,
     canDisable: false,
@@ -53,7 +55,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Contact Management',
     description: 'Manage employees, customers, vendors, and partners',
     category: 'core',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'Users',
     defaultEnabled: true,
     canDisable: false,
@@ -63,7 +65,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Authentication',
     description: 'User login and session management',
     category: 'core',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'Lock',
     defaultEnabled: true,
     canDisable: false,
@@ -75,7 +77,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Knowledge Base',
     description: 'Create and share documentation and help articles',
     category: 'standard',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'BookOpen',
     defaultEnabled: true,
     canDisable: true,
@@ -85,7 +87,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Asset Management',
     description: 'Track hardware, software, and other IT assets',
     category: 'standard',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'Monitor',
     defaultEnabled: true,
     canDisable: true,
@@ -95,7 +97,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Credential Vault',
     description: 'Securely store and share passwords and API keys',
     category: 'standard',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'Key',
     defaultEnabled: true,
     canDisable: true,
@@ -105,7 +107,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Company Management',
     description: 'Manage client companies and their contacts',
     category: 'standard',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'Building',
     defaultEnabled: true,
     canDisable: true,
@@ -115,7 +117,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Dashboard',
     description: 'Overview of tickets, assets, and activity',
     category: 'standard',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'LayoutDashboard',
     defaultEnabled: true,
     canDisable: false,
@@ -127,9 +129,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'SLA Management',
     description: 'Track response and resolution time targets',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Clock',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -140,9 +142,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Custom Ticket Statuses',
     description: 'Create custom statuses that map to open/pending/closed',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Tag',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -153,9 +155,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Workflow Automation',
     description: 'Automate ticket routing, assignments, and notifications',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'GitBranch',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -166,9 +168,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Vendor Management',
     description: 'Track vendors, contracts, and support contacts',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Briefcase',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -179,9 +181,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Service Catalog',
     description: 'Define services, costs, and access request workflows',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'ShoppingCart',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -192,9 +194,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Onboarding & Offboarding',
     description: 'Structured workflows for employee lifecycle',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'UserPlus',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -205,9 +207,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Organization Hierarchy',
     description: 'Org charts, reporting structure, and location hierarchy',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Network',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -218,9 +220,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Policies & Procedures',
     description: 'Company policies with acknowledgment tracking',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'FileText',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -233,9 +235,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Workspaces',
     description: 'Separate helpdesks for IT, HR, Facilities, etc.',
     category: 'enterprise',
-    status: 'alpha',
+    maturity: 'experimental',
     icon: 'Layers',
-    badgeText: 'ALPHA',
+    badgeText: 'EXPERIMENTAL',
     badgeColor: 'red',
     defaultEnabled: false,
     canDisable: true,
@@ -246,9 +248,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Teams & Routing',
     description: 'Team-based ticket assignment and load balancing',
     category: 'enterprise',
-    status: 'alpha',
+    maturity: 'experimental',
     icon: 'Users',
-    badgeText: 'ALPHA',
+    badgeText: 'EXPERIMENTAL',
     badgeColor: 'red',
     defaultEnabled: false,
     canDisable: true,
@@ -259,9 +261,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Approval Workflows',
     description: 'Multi-level approval for access requests and changes',
     category: 'enterprise',
-    status: 'alpha',
+    maturity: 'experimental',
     icon: 'CheckSquare',
-    badgeText: 'ALPHA',
+    badgeText: 'EXPERIMENTAL',
     badgeColor: 'red',
     defaultEnabled: false,
     canDisable: true,
@@ -272,9 +274,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Advanced RBAC',
     description: 'Granular role-based access control with custom permissions',
     category: 'enterprise',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Shield',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -285,7 +287,7 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Audit Logging',
     description: 'Complete audit trail of all system actions',
     category: 'enterprise',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'History',
     defaultEnabled: true,
     canDisable: false,
@@ -297,9 +299,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Email Integration',
     description: 'Create tickets from email, send notifications',
     category: 'standard',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Mail',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -310,38 +312,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'API Access',
     description: 'REST API for integrations and automation',
     category: 'standard',
-    status: 'stable',
+    maturity: 'stable',
     icon: 'Code',
     defaultEnabled: true,
-    canDisable: true,
-  },
-  webhooks: {
-    key: 'webhooks',
-    name: 'Webhooks',
-    description: 'Send events to external systems',
-    category: 'advanced',
-    status: 'coming_soon',
-    icon: 'Webhook',
-    badgeText: 'COMING SOON',
-    badgeColor: 'gray',
-    defaultEnabled: false,
-    canDisable: true,
-  },
-  sso: {
-    key: 'sso',
-    // Explicit "Enterprise" prefix so operators don't confuse this with
-    // the Google OAuth social login that Better Auth already ships
-    // (that's under Login, not a feature flag). This slot is for SAML +
-    // OIDC federation against an organisation's own IdP (Okta, Azure
-    // AD, Auth0, etc.) — genuinely not built.
-    name: 'Enterprise SSO (SAML / OIDC)',
-    description: 'Federate authentication with your identity provider',
-    category: 'enterprise',
-    status: 'coming_soon',
-    icon: 'Key',
-    badgeText: 'COMING SOON',
-    badgeColor: 'gray',
-    defaultEnabled: false,
     canDisable: true,
   },
 
@@ -351,9 +324,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'AI Support Chat',
     description: 'AI-powered support assistant for users',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Bot',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -364,9 +337,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'AI Ticket Triage',
     description: 'AI-powered ticket categorization, priority scoring, and smart routing',
     category: 'enterprise',
-    status: 'alpha',
+    maturity: 'experimental',
     icon: 'Sparkles',
-    badgeText: 'ALPHA',
+    badgeText: 'EXPERIMENTAL',
     badgeColor: 'red',
     defaultEnabled: false,
     canDisable: true,
@@ -377,9 +350,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'AI Auto Status',
     description: 'Automatically transition ticket statuses based on activity',
     category: 'enterprise',
-    status: 'alpha',
+    maturity: 'experimental',
     icon: 'Zap',
-    badgeText: 'ALPHA',
+    badgeText: 'EXPERIMENTAL',
     badgeColor: 'red',
     defaultEnabled: false,
     canDisable: true,
@@ -390,9 +363,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Smart Queue',
     description: 'Priority-scored ticket queue with SLA urgency and impact factors',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'ListOrdered',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -403,9 +376,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'AI Suggestions',
     description: 'Smart suggestions for ticket responses and KB articles',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Lightbulb',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -416,9 +389,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'AI Text Editor',
     description: 'AI-powered rich text editing with generation and rephrasing',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Wand2',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -431,9 +404,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Provider Access',
     description: 'Allow MSPs to access your data with granular permissions',
     category: 'enterprise',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Link',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -444,9 +417,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'Credential Sharing',
     description: 'Secure on-demand credential access for providers',
     category: 'enterprise',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Share2',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: false,
     canDisable: true,
@@ -459,9 +432,9 @@ export const FEATURES: Record<string, Feature> = {
     name: 'SSL Certificate Monitoring',
     description: 'Track SSL certificate expiration',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Shield',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: true,
     canDisable: true,
@@ -471,23 +444,11 @@ export const FEATURES: Record<string, Feature> = {
     name: 'DNS Monitoring',
     description: 'Monitor DNS records and changes',
     category: 'advanced',
-    status: 'beta',
+    maturity: 'preview',
     icon: 'Globe',
-    badgeText: 'BETA',
+    badgeText: 'PREVIEW',
     badgeColor: 'yellow',
     defaultEnabled: true,
-    canDisable: true,
-  },
-  uptime_monitoring: {
-    key: 'uptime_monitoring',
-    name: 'Uptime Monitoring',
-    description: 'Monitor service availability',
-    category: 'advanced',
-    status: 'coming_soon',
-    icon: 'Activity',
-    badgeText: 'COMING SOON',
-    badgeColor: 'gray',
-    defaultEnabled: false,
     canDisable: true,
   },
 };
@@ -638,26 +599,20 @@ export function getFeaturesByCategory(category: FeatureCategory): Feature[] {
   return Object.values(FEATURES).filter(f => f.category === category);
 }
 
-// Get features by status
-export function getFeaturesByStatus(status: FeatureStatus): Feature[] {
-  return Object.values(FEATURES).filter(f => f.status === status);
-}
-
 /**
- * Unbuilt ("coming soon") features are not listed in the product unless the
+ * Unbuilt master-data fields (settings/master-data) are shown only when the
  * build sets NEXT_PUBLIC_SHOW_UPCOMING_FEATURES=true (for development).
  */
 export const SHOW_UPCOMING_FEATURES = process.env.NEXT_PUBLIC_SHOW_UPCOMING_FEATURES === 'true'
 
-export function isListedFeature(feature: { status?: unknown }): boolean {
-  return SHOW_UPCOMING_FEATURES || feature.status !== 'coming_soon'
+/** A feature this build knows. Every listed feature can be turned on. */
+export function isFeatureAvailable(featureKey: string): boolean {
+  return Object.prototype.hasOwnProperty.call(FEATURES, featureKey);
 }
 
-// Check if feature is available (not coming_soon or deprecated)
-export function isFeatureAvailable(featureKey: string): boolean {
-  const feature = FEATURES[featureKey];
-  if (!feature) return false;
-  return feature.status !== 'coming_soon' && feature.status !== 'deprecated';
+/** Turning this feature on asks the admin to acknowledge it is not stable. */
+export function needsAcknowledgement(maturity: FeatureMaturity): boolean {
+  return maturity !== 'stable';
 }
 
 // Get badge color class
@@ -697,34 +652,5 @@ export const FEATURE_CATEGORIES: Record<FeatureCategory, { name: string; descrip
   experimental: {
     name: 'Experimental',
     description: 'Cutting-edge features in early development',
-  },
-};
-
-// Feature status with display info
-export const FEATURE_STATUSES: Record<FeatureStatus, { name: string; description: string; color: string }> = {
-  stable: {
-    name: 'Stable',
-    description: 'Production ready and fully supported',
-    color: 'green',
-  },
-  beta: {
-    name: 'Beta',
-    description: 'Working but may have bugs. Will be stable in a future version.',
-    color: 'yellow',
-  },
-  alpha: {
-    name: 'Alpha',
-    description: 'Experimental. Use with caution. May change significantly.',
-    color: 'red',
-  },
-  coming_soon: {
-    name: 'Coming Soon',
-    description: 'Not yet available. Stay tuned!',
-    color: 'gray',
-  },
-  deprecated: {
-    name: 'Deprecated',
-    description: 'Being phased out. Will be removed in a future version.',
-    color: 'gray',
   },
 };

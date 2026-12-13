@@ -46,7 +46,7 @@ export async function PATCH(
     const contact = result.rows[0]
     logAudit({
       orgId, userId,
-      action: parsed.data.legal_hold ? 'legal_hold_enabled' : 'legal_hold_disabled',
+      action: parsed.data.legal_hold ? 'person.legal_hold.enable' : 'person.legal_hold.disable',
       actionCategory: 'update',
       entityType: 'contacts', entityId: id,
       entityName: `${contact.first_name} ${contact.last_name}`,

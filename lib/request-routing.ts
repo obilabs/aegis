@@ -40,11 +40,11 @@
  *     of its approver, with a reason: it_override, audited.
  *
  * "IT" is what could approve before: an administrator or a role with the
- * triage capability (isIt). The database parts are in lib/request-approvals.ts;
+ * tickets:write permission (isIt). The database parts are in lib/request-approvals.ts;
  * this module has no database import, so client pages use its labels.
  */
 
-import type { UserPermissions } from '@/lib/permissions'
+import { canTriage, permits, type UserPermissions } from '@/lib/roles'
 import { roleTrackedSql } from '@/lib/people-role-settings'
 
 // ---------------------------------------------------------------------------
@@ -300,12 +300,12 @@ export function nextStep(
 // ---------------------------------------------------------------------------
 
 /**
- * "IT" for requests: an administrator or a role with the triage capability.
+ * "IT" for requests: a role that may triage (lib/roles.ts canTriage).
  * IT decides IT steps, may decide any step in an approver's place, and gives
  * seats when fulfilling.
  */
 export function isIt(perms: UserPermissions): boolean {
-  return perms.adminAccess || perms.capabilities.includes('triage')
+  return canTriage(perms)
 }
 
 export type DecidedAs = 'manager' | 'owner' | 'it' | 'stand_in' | 'it_override'

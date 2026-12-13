@@ -84,7 +84,7 @@ export async function PATCH(
     )
 
     logAudit({
-      orgId, userId, action: 'ai_provider_updated', actionCategory: 'settings',
+      orgId, userId, action: 'ai_provider.update', actionCategory: 'settings',
       entityType: 'ai_providers', entityId: id,
       newValues: Object.fromEntries(
         Object.entries(body).filter(([k]) => k !== 'api_key_encrypted')
@@ -154,7 +154,7 @@ export async function DELETE(
     await query('DELETE FROM ai_providers WHERE id = $1 AND organization_id = $2', [id, orgId])
 
     logAudit({
-      orgId, userId, action: 'ai_provider_deleted', actionCategory: 'delete',
+      orgId, userId, action: 'ai_provider.delete', actionCategory: 'delete',
       entityType: 'ai_providers', entityId: id,
       actorIp: getClientIp(request.headers),
     })

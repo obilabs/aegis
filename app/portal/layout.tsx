@@ -291,9 +291,8 @@ function getFeatureBadge(featureKey?: string): { text: string; color: string } |
   if (!featureKey) return null
   const feature = FEATURES[featureKey]
   if (!feature) return null
-  if (feature.status === 'beta') return { text: 'BETA', color: 'bg-amber-500/20 text-amber-400' }
-  if (feature.status === 'alpha') return { text: 'ALPHA', color: 'bg-purple-500/20 text-purple-400' }
-  if (feature.status === 'coming_soon') return { text: 'SOON', color: 'bg-slate-500/20 text-slate-400' }
+  if (feature.maturity === 'preview') return { text: 'PREVIEW', color: 'bg-amber-500/20 text-amber-400' }
+  if (feature.maturity === 'experimental') return { text: 'EXPERIMENTAL', color: 'bg-purple-500/20 text-purple-400' }
   return null
 }
 
@@ -338,7 +337,7 @@ function PortalShell({
   const notesPanelRef = useRef<HTMLDivElement>(null)
   const tasksPanelRef = useRef<HTMLDivElement>(null)
   const [permissions, setPermissions] = useState<{
-    capabilities: string[]
+    permissions: string[]
     ticketAccess: string
     adminAccess: boolean
   } | null>(null)
@@ -458,8 +457,8 @@ function PortalShell({
 
   const user = session?.user
   const isAdmin = permissions?.adminAccess || (user as Record<string, unknown>)?.role === 'admin'
-  const hasSettings = isAdmin || permissions?.capabilities?.includes('settings')
-  const hasReports = isAdmin || permissions?.capabilities?.includes('reports')
+  const hasSettings = isAdmin || !!permissions?.permissions?.includes('settings:read')
+  const hasReports = isAdmin || !!permissions?.permissions?.includes('reports:read')
   const userInitial = user?.email?.charAt(0).toUpperCase() || 'U'
   const pendingTaskCount = myTasks.filter(t => !t.is_completed).length
 

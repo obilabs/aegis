@@ -25,7 +25,8 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { API_SCOPE_LIST, type ApiScope } from '@obilabs/api-scopes'
+import type { AegisPermission } from '@obilabs/core'
+import { AegisPermissionSchema } from '@/lib/roles'
 import { query, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { isAdmin } from '@/lib/permissions'
@@ -123,8 +124,6 @@ export async function GET(request: NextRequest) {
 // POST — admin issues a key of any type
 // ---------------------------------------------------------------------------
 
-const ApiScopeEnum = z.enum(API_SCOPE_LIST as [ApiScope, ...ApiScope[]])
-
 // Personal keys are self-service ONLY (POST /api/portal/me/api-keys).
 // Admin-issued keys are always org-owned — never personal-on-behalf —
 // so the owner remains the sole authority for their own automation
@@ -134,7 +133,7 @@ const CreateKeySchema = z.discriminatedUnion('key_type', [
   z.object({
     key_type: z.literal('mtp-polling'),
     name: z.string().min(1).max(100),
-    scopes: z.array(ApiScopeEnum).min(1),
+    scopes: z.array(AegisPermissionSchema).min(1),
     rate_limit: z.number().int().min(0).max(100000).default(500),
     expires_in_days: z.number().int().min(1).max(365).default(90),
     ai_context_level: z.enum(['end_user', 'technician', 'admin']).default('technician'),
@@ -145,7 +144,7 @@ const CreateKeySchema = z.discriminatedUnion('key_type', [
   z.object({
     key_type: z.literal('delegated-write'),
     name: z.string().min(1).max(100),
-    scopes: z.array(ApiScopeEnum).min(1),
+    scopes: z.array(AegisPermissionSchema).min(1),
     partner_label: z.string().min(1).max(120).optional(),
     rate_limit: z.number().int().min(0).max(100000).default(500),
     expires_in_days: z.number().int().min(1).max(365).default(90),
@@ -165,7 +164,7 @@ const CreateKeySchema = z.discriminatedUnion('key_type', [
   z.object({
     key_type: z.literal('aegis-mtp-pairing'),
     name: z.string().min(1).max(100),
-    scopes: z.array(ApiScopeEnum).min(1),
+    scopes: z.array(AegisPermissionSchema).min(1),
   }),
 ])
 
@@ -236,7 +235,7 @@ export async function POST(request: NextRequest) {
     // key_owner_user_id). Scope ceiling doesn't apply — admin is
     // acting as the org and can grant any canonical scope to an
     // integration.
-    const grantedScopes: ApiScope[] = data.scopes
+    const grantedScopes: AegisPermission[] = data.scopes
 
     const { fullKey, prefix, hash } = generateApiKey()
     const expiresAt = new Date(

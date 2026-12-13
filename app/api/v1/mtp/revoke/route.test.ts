@@ -46,7 +46,7 @@ describe('POST /api/v1/mtp/revoke — MSP self-revoke', () => {
       expect.objectContaining({ pairingId: 'key-1', organizationId: 'org-1' }),
     )
     expect(logAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'api_key_revoked', actionCategory: 'delete', entityId: 'key-1' }),
+      expect.objectContaining({ action: 'api_key.revoke', actionCategory: 'delete', entityId: 'key-1' }),
     )
   })
 

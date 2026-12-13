@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 
 export async function GET(request: NextRequest) {
   const session = await auth.api.getSession({ headers: request.headers })
@@ -14,8 +14,8 @@ export async function GET(request: NextRequest) {
 
   // Authorization (audit 2026-07-23): SLA reports are a reporting surface.
   const ctx = await getAuthContext(request)
-  if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'reports'))) {
-    return NextResponse.json({ error: 'Requires reports capability' }, { status: 403 })
+  if (!ctx || !(await hasPermission(ctx.userId, 'reports:read'))) {
+    return NextResponse.json({ error: 'Requires the reports:read permission' }, { status: 403 })
   }
 
   const params = request.nextUrl.searchParams

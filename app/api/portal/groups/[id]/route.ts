@@ -2,7 +2,7 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
@@ -78,8 +78,8 @@ export async function PATCH(
     // Authorization (audit 2026-07-23): editing an access-control group is a
     // user_management action.
     const ctx = await getAuthContext(request)
-    if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'user_management'))) {
-      return NextResponse.json({ error: 'Requires user_management capability' }, { status: 403 })
+    if (!ctx || !(await hasPermission(ctx.userId, 'groups:write'))) {
+      return NextResponse.json({ error: 'Requires the groups:write permission' }, { status: 403 })
     }
 
     const body = await request.json()
@@ -141,8 +141,8 @@ export async function DELETE(
     // Authorization (audit 2026-07-23): deleting an access-control group is a
     // user_management action.
     const ctx = await getAuthContext(request)
-    if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'user_management'))) {
-      return NextResponse.json({ error: 'Requires user_management capability' }, { status: 403 })
+    if (!ctx || !(await hasPermission(ctx.userId, 'groups:delete'))) {
+      return NextResponse.json({ error: 'Requires the groups:delete permission' }, { status: 403 })
     }
 
     const result = await pool.query(

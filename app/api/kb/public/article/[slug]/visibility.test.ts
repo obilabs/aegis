@@ -11,8 +11,12 @@ type Visibility = 'public' | 'authenticated' | 'internal' | 'private'
 const state: {
   visibility: Visibility
   session: boolean
-  role: string | null
-} = { visibility: 'internal', session: true, role: 'End User' }
+  role: { permissions: string[]; ticket_access: string } | null
+} = { visibility: 'internal', session: true, role: null }
+
+// Stored roles (lib/roles.ts shape): a member sees their own tickets, a technician their team's.
+const MEMBER = { permissions: ['kb:read', 'ai:write'], ticket_access: 'own' }
+const TECHNICIAN = { permissions: ['tickets:read', 'tickets:write', 'kb:read'], ticket_access: 'team' }
 
 vi.mock('@/lib/db', () => ({
   pool: {
@@ -30,7 +34,7 @@ vi.mock('@/lib/db', () => ({
         }
       }
       if (/SELECT contact_id FROM users/.test(sql)) return { rows: [{ contact_id: null }] }
-      if (/AS role/.test(sql)) return { rows: [{ role: state.role, role_id: 'role-1' }] }
+      if (/SELECT ur\.permissions, u\.role_id/.test(sql)) return { rows: [{ permissions: state.role, role_id: 'role-1' }] }
       if (/SELECT 1 FROM kb_articles a/.test(sql)) {
         const tier = (t: string) => new RegExp(`'${t}' AND TRUE`).test(sql)
         const ok = state.visibility === 'public' || tier(state.visibility)
@@ -47,7 +51,7 @@ vi.mock('@/lib/org', () => ({
 vi.mock('@/lib/auth', () => ({
   auth: { api: { getSession: async () => (state.session ? { user: { email: 'r@example.test' } } : null) } },
 }))
-vi.mock('@/lib/permissions', () => ({ hasCapabilityOrAdmin: async () => false }))
+vi.mock('@/lib/permissions', () => ({ hasPermission: async () => false }))
 
 const { GET } = await import('./route')
 
@@ -59,7 +63,7 @@ function get() {
 beforeEach(() => {
   state.visibility = 'internal'
   state.session = true
-  state.role = 'End User'
+  state.role = MEMBER
 })
 
 describe('GET /api/kb/public/article/[slug] visibility', () => {
@@ -69,7 +73,7 @@ describe('GET /api/kb/public/article/[slug] visibility', () => {
   })
 
   it('shows an internal article to a staff role', async () => {
-    state.role = 'Technician'
+    state.role = TECHNICIAN
     const res = await get()
     expect(res.status).toBe(200)
   })

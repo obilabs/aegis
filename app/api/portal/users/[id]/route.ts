@@ -1,12 +1,13 @@
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin, isAdmin } from '@/lib/permissions'
+import { hasPermission, isAdmin } from '@/lib/permissions'
 import { decideLastAdmin, decidePrivilegedUpdate, lookupRole, userHasAdminRole } from '@/lib/role-grants'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { roleIsAdminSql } from '@/lib/roles'
 
 const updateUserSchema = z.object({
   first_name: z.string().min(1).max(100).optional(),
@@ -39,8 +40,8 @@ export async function GET(
     // user_management.
     const ctx = await getAuthContext(request)
     if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (id !== ctx.userId && !(await hasCapabilityOrAdmin(ctx.userId, 'user_management'))) {
-      return NextResponse.json({ error: 'Requires user_management capability' }, { status: 403 })
+    if (id !== ctx.userId && !(await hasPermission(ctx.userId, 'accounts:read'))) {
+      return NextResponse.json({ error: 'Requires the accounts:read permission' }, { status: 403 })
     }
 
     const result = await pool.query(`
@@ -120,7 +121,7 @@ export async function PATCH(
 
     // Authorization (audit 2026-07-23): role_id / status / contact_id are
     // PRIVILEGED fields — mutating them, or editing ANOTHER user's record at
-    // all, requires the user_management capability (or admin). Without this
+    // all, requires the accounts:write permission (or admin). Without this
     // any authenticated user could PATCH their own role_id to an admin role
     // (self-elevation) or suspend other users. A user may still patch their
     // OWN preference fields (ui_mode, tooltips, compact_view, ...).
@@ -129,9 +130,9 @@ export async function PATCH(
       data.status !== undefined ||
       data.contact_id !== undefined
     if (touchesPrivileged || id !== userId) {
-      if (!(await hasCapabilityOrAdmin(userId, 'user_management'))) {
+      if (!(await hasPermission(userId, 'accounts:write'))) {
         return NextResponse.json(
-          { error: 'Requires user_management capability' },
+          { error: 'Requires the accounts:write permission' },
           { status: 403 },
         )
       }
@@ -204,7 +205,7 @@ export async function PATCH(
     const willChangeRole = data.role_id !== undefined
     if (willDeactivate || willChangeRole) {
       const targetRes = await pool.query(
-        `SELECT (ur.permissions->>'admin_access')::boolean AS admin_access, u.status
+        `SELECT ${roleIsAdminSql('ur')} AS is_admin, u.status
            FROM users u LEFT JOIN user_roles ur ON u.role_id = ur.id
           WHERE u.id = $1 AND u.organization_id = $2`,
         [id, orgId],
@@ -212,17 +213,17 @@ export async function PATCH(
       const target = targetRes.rows[0]
       const decision = await decideLastAdmin(
         {
-          targetIsActiveAdmin: target?.admin_access === true && target?.status === 'active',
+          targetIsActiveAdmin: target?.is_admin === true && target?.status === 'active',
           willDeactivate,
           willChangeRole,
-          newRoleIsAdmin: willChangeRole ? newRoleIsAdmin : target?.admin_access === true,
+          newRoleIsAdmin: willChangeRole ? newRoleIsAdmin : target?.is_admin === true,
         },
         async () => {
           const countRes = await pool.query(
             `SELECT COUNT(*)::int AS n
                FROM users u JOIN user_roles ur ON u.role_id = ur.id
               WHERE u.organization_id = $1 AND u.status = 'active'
-                AND (ur.permissions->>'admin_access')::boolean = true`,
+                AND ${roleIsAdminSql('ur')}`,
             [orgId],
           )
           return countRes.rows[0]?.n ?? 0
@@ -288,7 +289,7 @@ export async function PATCH(
       logAudit({
         orgId,
         userId, // the actor performing the change
-        action: 'user.privileged_update',
+        action: 'account.privileged_update',
         actionCategory: 'update',
         entityType: 'user',
         entityId: id,
@@ -304,13 +305,13 @@ export async function PATCH(
         logAudit({
           orgId,
           userId,
-          action: newRoleIsAdmin ? 'user.admin_role_granted' : 'user.admin_role_revoked',
+          action: newRoleIsAdmin ? 'account.admin_role.grant' : 'account.admin_role.revoke',
           actionCategory: 'update',
           entityType: 'user',
           entityId: id,
           entityName: result.rows[0].email,
-          oldValues: { role_id: priorPrivileged.role_id, admin_access: targetIsAdmin },
-          newValues: { role_id: data.role_id ?? null, admin_access: newRoleIsAdmin },
+          oldValues: { role_id: priorPrivileged.role_id, is_admin: targetIsAdmin },
+          newValues: { role_id: data.role_id ?? null, is_admin: newRoleIsAdmin },
           actorIp: getClientIp(request.headers),
         })
       }

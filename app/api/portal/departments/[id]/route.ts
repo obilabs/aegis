@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { DEPARTMENT_SELECT } from '@/lib/departments'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -29,8 +29,8 @@ export async function PATCH(
 
     // Authorization (audit 2026-07-23): editing a department is a settings action.
     const ctx = await getAuthContext(request)
-    if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'settings'))) {
-      return NextResponse.json({ error: 'Requires settings capability' }, { status: 403 })
+    if (!ctx || !(await hasPermission(ctx.userId, 'departments:write'))) {
+      return NextResponse.json({ error: 'Requires the departments:write permission' }, { status: 403 })
     }
 
     const body = await request.json()
@@ -126,8 +126,8 @@ export async function DELETE(
 
     // Authorization (audit 2026-07-23): deleting a department is a settings action.
     const ctx = await getAuthContext(request)
-    if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'settings'))) {
-      return NextResponse.json({ error: 'Requires settings capability' }, { status: 403 })
+    if (!ctx || !(await hasPermission(ctx.userId, 'departments:delete'))) {
+      return NextResponse.json({ error: 'Requires the departments:delete permission' }, { status: 403 })
     }
 
     // Check for child departments

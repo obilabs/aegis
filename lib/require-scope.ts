@@ -3,12 +3,12 @@
  *
  * Every external (API-key) v1 handler MUST go through this. Inline
  * `permissions.includes(...)` checks elsewhere are forbidden — the wildcard
- * resolution (`admin:full`) lives in `hasScope` only. Helios shipped a bug
+ * resolution (`admin:full`) lives in `hasPermission` (@obilabs/core) only. Helios shipped a bug
  * where they reimplemented the check and dropped the wildcard; we don't repeat
  * that here.
  *
  * Session-cookie auth (UI requests) bypasses scope enforcement: the UI is the
- * gate for those calls. Only API-key / bearer auth flows through `hasScope`.
+ * gate for those calls. Only API-key / bearer auth flows through `hasPermission`.
  *
  * For `delegated-write` keys, this is ALSO the chokepoint that enforces the
  * per-call audit headers (`X-Aegis-Action-Ticket`, `X-Aegis-Acting-User-
@@ -24,7 +24,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { hasScope, type ApiScope } from '@obilabs/api-scopes'
+import { hasPermission, type AegisPermission } from '@obilabs/core'
 import { validateApiRequest, logApiKeyCall, type ApiAuthContext } from '@/lib/api-auth'
 
 function requestIp(request: NextRequest): string | null {
@@ -53,7 +53,7 @@ const ACTION_TICKET_RE = /^[A-Z0-9]+-\d+$/
  * don't require an actor assertion — the bearer key alone is sufficient
  * for read auth and the asset isn't being mutated.
  */
-function scopeRequiresActorAssertion(scope: ApiScope): boolean {
+function scopeRequiresActorAssertion(scope: AegisPermission): boolean {
   // admin:full is treated as write because it grants every write/delete.
   if (scope === 'admin:full') return true
   return scope.endsWith(':write') || scope.endsWith(':delete')
@@ -104,7 +104,7 @@ export interface RequireScopeOptions {
 
 export async function requireScope(
   request: NextRequest,
-  required: ApiScope,
+  required: AegisPermission,
   opts?: RequireScopeOptions,
 ): Promise<ApiAuthContext | NextResponse> {
   const ctx = await validateApiRequest(request)
@@ -189,7 +189,7 @@ export async function requireScope(
     }
   }
 
-  const granted = hasScope(ctx.permissions, required)
+  const granted = hasPermission(ctx.permissions, required)
 
   // Capture assertion headers for audit when present. Read for both
   // key types that support the contract — delegated-write (existing)

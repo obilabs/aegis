@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
       // single unwritten row aborts the whole batch.
       for (const contact of contacts.rows) {
         await logAuditOnClient(client, {
-          orgId, userId, action: 'contact_purged', actionCategory: 'delete',
+          orgId, userId, action: 'person.erase', actionCategory: 'delete',
           entityType: 'contacts', entityId: contact.id,
           entityName: `${contact.first_name} ${contact.last_name}`,
           actorName: session.user.name ?? session.user.email ?? null,

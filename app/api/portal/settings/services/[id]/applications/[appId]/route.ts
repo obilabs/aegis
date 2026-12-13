@@ -30,7 +30,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       `UPDATE applications SET ${set.sql} WHERE id = $1 AND service_id = $2 AND organization_id = $3`,
       [appId, id, admin.orgId, ...set.values])
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'application_updated', actionCategory: 'update',
+      orgId: admin.orgId, userId: admin.userId, action: 'application.update', actionCategory: 'update',
       entityType: 'application', entityId: appId, entityName: parsed.value.name ?? before.rows[0].name,
       oldValues: Object.fromEntries(Object.keys(parsed.value).map(k => [k, before.rows[0][k]])),
       newValues: parsed.value, actorIp: getClientIp(request.headers),
@@ -55,7 +55,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
         WHERE id = $1 AND service_id = $2 AND organization_id = $3 RETURNING name`, [appId, id, admin.orgId])
     if (!res.rows[0]) return notFound()
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'application_deactivated', actionCategory: 'update',
+      orgId: admin.orgId, userId: admin.userId, action: 'application.deactivate', actionCategory: 'update',
       entityType: 'application', entityId: appId, entityName: res.rows[0].name,
       newValues: { is_active: false }, actorIp: getClientIp(request.headers),
     })

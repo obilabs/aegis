@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     logAuthEvent({
       userId: signOutSession.userId,
       email: signOutSession.email,
-      action: 'logout',
+      action: 'auth.sign_out',
       actorIp: getClientIp(headers),
       success: true,
       userAgent: headers.get('user-agent'),

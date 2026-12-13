@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { pool } from '@/lib/db'
-import { requireCapability } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { logAudit, getClientIp } from '@/lib/audit'
 import {
   CATEGORY_NAME_MAX,
@@ -12,7 +12,7 @@ import {
 } from '@/lib/kb-categories'
 
 /**
- * One knowledge base category. Needs the `settings` capability.
+ * One knowledge base category. Needs the kb:write permission.
  *   PATCH  — rename, describe, change the icon or the position, or move it
  *            under another category (`parent_id`, null for the top level).
  *            Its sub-categories move with it. The address (slug) never
@@ -50,7 +50,7 @@ async function load(orgId: string, id: string) {
 }
 
 export async function PATCH(request: NextRequest, { params }: Params) {
-  const ctx = await requireCapability(request, 'settings')
+  const ctx = await requirePermission(request, 'kb:write')
   if (ctx instanceof NextResponse) return ctx
   const { id } = await params
   const current = await load(ctx.orgId, id)
@@ -143,7 +143,7 @@ const deleteSchema = z
   .nullable()
 
 export async function DELETE(request: NextRequest, { params }: Params) {
-  const ctx = await requireCapability(request, 'settings')
+  const ctx = await requirePermission(request, 'kb:delete')
   if (ctx instanceof NextResponse) return ctx
   const { id } = await params
   const current = await load(ctx.orgId, id)

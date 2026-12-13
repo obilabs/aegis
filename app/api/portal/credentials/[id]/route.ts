@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { query, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { encrypt } from '@/lib/encryption'
 import { z } from 'zod'
 
@@ -32,8 +32,8 @@ export async function GET(
   const { userId, orgId } = ctx
   const { id } = await params
 
-  // Authorization (audit C1): vault detail requires admin or the credentials capability.
-  if (!(await hasCapabilityOrAdmin(userId, 'credentials'))) {
+  // Authorization (audit C1): vault detail requires admin or the credentials permissions.
+  if (!(await hasPermission(userId, 'credentials:read'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })
   }
 
@@ -108,8 +108,8 @@ export async function PUT(
   const { userId, orgId } = ctx
   const { id } = await params
 
-  // Authorization (audit C1): editing vault entries requires admin or the credentials capability.
-  if (!(await hasCapabilityOrAdmin(userId, 'credentials'))) {
+  // Authorization (audit C1): editing vault entries requires admin or the credentials permissions.
+  if (!(await hasPermission(userId, 'credentials:write'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })
   }
 
@@ -201,8 +201,8 @@ export async function DELETE(
   const { userId, orgId } = ctx
   const { id } = await params
 
-  // Authorization (audit C1): deleting vault entries requires admin or the credentials capability.
-  if (!(await hasCapabilityOrAdmin(userId, 'credentials'))) {
+  // Authorization (audit C1): deleting vault entries requires admin or the credentials permissions.
+  if (!(await hasPermission(userId, 'credentials:delete'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })
   }
 

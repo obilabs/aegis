@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapability } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 
 /**
  * GET /api/portal/reports/compliance
  * Returns per-policy aggregate compliance data.
- * Requires 'reports' capability.
+ * Requires the reports:read permission.
  */
 export async function GET(request: NextRequest) {
   const ctx = await getAuthContext(request)
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
 
   const { userId, orgId } = ctx
 
-  const canReport = await hasCapability(userId, 'reports')
+  const canReport = await hasPermission(userId, 'reports:read')
   if (!canReport) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }

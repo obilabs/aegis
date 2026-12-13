@@ -95,7 +95,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     const related = await loadRelated(r.viewer, r.ref, links)
     const staff = allows(r.ctx.perms, { level: 'staff' })
     const addTypes = !r.item.canEdit || !staff ? [] : RELATED_ADDABLE_TYPES.filter(t =>
-      t !== 'credential' || allows(r.ctx.perms, { capability: 'credentials' }))
+      t !== 'credential' || allows(r.ctx.perms, { permission: 'credentials:read' }))
     return NextResponse.json({
       item: { type: r.ref.type, id: r.ref.id, name: r.item.name, url: r.item.url },
       ...related,

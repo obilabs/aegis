@@ -3,7 +3,7 @@ import { auth } from '@/lib/auth';
 import { headers } from 'next/headers';
 import { pool } from '@/lib/db';
 import { getOrgId } from '@/lib/org';
-import { FEATURES, isListedFeature } from '@/lib/features';
+import { FEATURES, needsAcknowledgement } from '@/lib/features';
 
 // Normalize feature data — includes both naming conventions
 // (feature_key/is_enabled for features settings page, key/enabled for AI settings page)
@@ -23,7 +23,7 @@ function normalizeFeature(f: Record<string, unknown>) {
     // Common fields
     description: f.description,
     category: f.category,
-    status: f.status,
+    maturity: f.maturity,
     icon: f.icon,
     badge_text: f.badge_text,
     badge_color: f.badge_color,
@@ -37,19 +37,19 @@ function normalizeFeature(f: Record<string, unknown>) {
 }
 
 function getDefaultFeatures() {
-  return Object.values(FEATURES).filter(isListedFeature).map(f => normalizeFeature({
+  return Object.values(FEATURES).map(f => normalizeFeature({
     feature_key: f.key,
     feature_name: f.name,
     description: f.description,
     category: f.category,
-    status: f.status,
+    maturity: f.maturity,
     icon: f.icon,
     badge_text: f.badgeText,
     badge_color: f.badgeColor,
-    is_enabled: f.defaultEnabled && f.status !== 'coming_soon' && f.status !== 'deprecated',
-    can_enable: f.status !== 'coming_soon' && f.status !== 'deprecated',
+    is_enabled: f.defaultEnabled,
+    can_enable: true,
     can_disable: f.canDisable,
-    requires_beta_ack: f.status === 'beta' || f.status === 'alpha',
+    requires_beta_ack: needsAcknowledgement(f.maturity),
     beta_acknowledged: false,
     stable_version: f.stableVersion,
     docs_url: f.docsUrl,
@@ -86,7 +86,21 @@ export async function GET() {
 
       if (result.rows.length > 0) {
         return NextResponse.json({
-          features: result.rows.filter(isListedFeature).map((r: Record<string, unknown>) => normalizeFeature(r)),
+          // The code is the list of features and their maturity; a stored
+          // row for a key this build does not define is not shown.
+          features: result.rows
+            .filter((r: Record<string, unknown>) => Object.prototype.hasOwnProperty.call(FEATURES, r.feature_key as string))
+            .map((r: Record<string, unknown>) => {
+              const f = FEATURES[r.feature_key as string]
+              return normalizeFeature({
+                ...r,
+                maturity: f.maturity,
+                badge_text: f.badgeText,
+                badge_color: f.badgeColor,
+                can_enable: true,
+                requires_beta_ack: needsAcknowledgement(f.maturity),
+              })
+            }),
         });
       }
     } catch {

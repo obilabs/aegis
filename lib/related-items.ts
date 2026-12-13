@@ -5,7 +5,7 @@
  * Links are read and written only through lib/item-links.ts. This module
  * decides, per item type, which items a viewer may see and change, using the
  * rule that type's own routes use (KB: kbVisibilityPredicate; credentials: the
- * vault's credentials capability, name only; documents: staff and folder access;
+ * vault's the credentials permissions, name only; documents: staff and folder access;
  * tickets: the ticket access filter; the rest: staff). A link shows only when
  * the viewer may see both ends; the viewer always sees the item asked about
  * (the route answers 404 otherwise), so a link to anything else they cannot
@@ -115,15 +115,15 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
        FROM contacts WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
     r => `/portal/contacts/${r.id}`,
   ),
-  // The vault: the credentials capability (admins always). Only the name is
+  // The vault: the credentials permissions (admins always). Only the name is
   // read; nothing secret leaves the vault through a link.
   credential: {
-    load: (v, ids) => allows(v.perms, { capability: 'credentials' })
+    load: (v, ids) => allows(v.perms, { permission: 'credentials:read' })
       ? rows(`SELECT id, name, is_deleted AS former FROM credentials
                WHERE organization_id = $1 AND id = ANY($2::uuid[])`, [v.orgId, ids])
       : Promise.resolve([]),
     url: r => `/portal/credentials/${r.id}`,
-    canEdit: v => allows(v.perms, { capability: 'credentials' }),
+    canEdit: v => allows(v.perms, { permission: 'credentials:write' }),
   },
   // The one KB visibility rule. Published, unexpired articles for everyone it
   // allows; drafts too for their author and for KB editors (settings).
@@ -139,11 +139,11 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
             AND ${vis.sql}
             AND ((a.status = 'published' AND (a.expires_at IS NULL OR a.expires_at > NOW()))
                  OR $3::boolean OR a.author_id = $4::uuid)`,
-        [v.orgId, ids, allows(v.perms, { capability: 'settings' }), v.userId, ...vis.params],
+        [v.orgId, ids, allows(v.perms, { permission: 'kb:write' }), v.userId, ...vis.params],
       )
     },
     url: r => (r.url_part ? `/portal/kb/${r.url_part}` : null),
-    canEdit: (v, r) => (!!r.author_id && r.author_id === v.userId) || allows(v.perms, { capability: 'settings' }),
+    canEdit: (v, r) => (!!r.author_id && r.author_id === v.userId) || allows(v.perms, { permission: 'kb:write' }),
   },
   // Staff only, as the documents pages are (app/portal/documents/layout.tsx),
   // and then only outside folders the viewer is kept out of.

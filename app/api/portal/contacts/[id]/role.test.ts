@@ -33,7 +33,7 @@ async function fakeQuery(sql: string) {
 vi.mock('@/lib/db', () => ({ pool: { query: (sql: string) => fakeQuery(sql) } }))
 vi.mock('@/lib/access', () => ({ requireStaff: async () => null }))
 vi.mock('@/lib/org', () => ({ getAuthContext: async () => ({ userId: 'user-1', orgId: ORG }) }))
-vi.mock('@/lib/permissions', () => ({ hasCapabilityOrAdmin: async () => true }))
+vi.mock('@/lib/permissions', () => ({ hasPermission: async () => true }))
 vi.mock('@/lib/audit', () => ({ logAudit: () => {}, getClientIp: () => null }))
 vi.mock('@/lib/services', () => ({ releaseSeatsAtOffboarding: async () => [], releasedSeatsMessage: () => '' }))
 

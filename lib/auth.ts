@@ -350,10 +350,10 @@ export const auth = betterAuth({
               ((newSession?.user as { twoFactorEnabled?: boolean } | undefined)?.twoFactorEnabled === true &&
                 !/(^|;\s*)[\w.-]*trust_device=/.test(cookieHeader))
             if (path === '/sign-in/email' && !isErrorShape && challenged) {
-              if (!shouldEmitAuthEvent('two_factor_challenged', email ?? null)) break
+              if (!shouldEmitAuthEvent('auth.two_factor.challenge', email ?? null)) break
               logAuthEvent({
                 email,
-                action: 'two_factor_challenged',
+                action: 'auth.two_factor.challenge',
                 method: 'email',
                 actorIp: ip,
                 success: true,
@@ -363,7 +363,7 @@ export const auth = betterAuth({
             }
             // Signin success signal: newSession populated AND no error shape.
             const success = !!sessionUserId && !isErrorShape
-            const action = success ? 'login' : 'login_failed'
+            const action = success ? 'auth.sign_in' : 'auth.sign_in.failure'
             if (!shouldEmitAuthEvent(action, sessionIdForDedup ?? email ?? null)) break
             logAuthEvent({
               email: sessionEmail || email,
@@ -380,11 +380,11 @@ export const auth = betterAuth({
           case '/sign-up/email': {
             const success = !!sessionUserId && !isErrorShape
             if (!success) break
-            if (!shouldEmitAuthEvent('signup', sessionIdForDedup ?? email ?? null)) break
+            if (!shouldEmitAuthEvent('auth.sign_up', sessionIdForDedup ?? email ?? null)) break
             logAuthEvent({
               email: sessionEmail || email,
               userId: sessionUserId,
-              action: 'signup',
+              action: 'auth.sign_up',
               method: 'email',
               actorIp: ip,
               success: true,
@@ -401,10 +401,10 @@ export const auth = betterAuth({
             const success = !isErrorShape
             if (!success) break
             const otpType = typeof body.type === 'string' ? body.type : undefined
-            if (!shouldEmitAuthEvent('otp_sent', email ?? null)) break
+            if (!shouldEmitAuthEvent('auth.otp.send', email ?? null)) break
             logAuthEvent({
               email,
-              action: 'otp_sent',
+              action: 'auth.otp.send',
               method: otpType ? `otp_${otpType}` : 'otp',
               actorIp: ip,
               success: true,
@@ -420,11 +420,11 @@ export const auth = betterAuth({
             // body for email-verification path. Either way, no error shape.
             const success = !isErrorShape && (!!sessionUserId || returned?.success === true)
             if (!success) break
-            if (!shouldEmitAuthEvent('otp_verified', sessionIdForDedup ?? email ?? null)) break
+            if (!shouldEmitAuthEvent('auth.otp.verify', sessionIdForDedup ?? email ?? null)) break
             logAuthEvent({
               email: sessionEmail || email,
               userId: sessionUserId,
-              action: 'otp_verified',
+              action: 'auth.otp.verify',
               method: path === '/email-otp/verify-email' ? 'otp_email-verification' : 'otp_sign-in',
               actorIp: ip,
               success: true,
@@ -435,11 +435,11 @@ export const auth = betterAuth({
 
           case '/change-password': {
             if (isErrorShape || !oldSession?.user?.id) break
-            if (!shouldEmitAuthEvent('password_changed', oldSession.session?.id ?? oldSession.user.id)) break
+            if (!shouldEmitAuthEvent('auth.password.change', oldSession.session?.id ?? oldSession.user.id)) break
             logAuthEvent({
               email: oldSession.user.email,
               userId: oldSession.user.id,
-              action: 'password_changed',
+              action: 'auth.password.change',
               method: 'password',
               actorIp: ip,
               success: true,
@@ -453,10 +453,10 @@ export const auth = betterAuth({
           case '/email-otp/reset-password': {
             const success = !isErrorShape
             if (!success) break
-            if (!shouldEmitAuthEvent('password_reset_completed', email ?? null)) break
+            if (!shouldEmitAuthEvent('auth.password.reset', email ?? null)) break
             logAuthEvent({
               email,
-              action: 'password_reset_completed',
+              action: 'auth.password.reset',
               method: 'email',
               actorIp: ip,
               success: true,

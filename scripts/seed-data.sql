@@ -26,24 +26,5 @@ FROM organizations o,
 ) AS v(name, description, icon, display_order)
 ON CONFLICT (organization_id, name) DO NOTHING;
 
--- Seed default user roles
-INSERT INTO user_roles (organization_id, name, description, is_system, permissions)
-SELECT o.id, v.name, v.description, v.is_system, v.permissions::jsonb
-FROM organizations o,
-(VALUES
-  ('System Admin', 'Full system access', true, '{"capabilities":["manage_tickets","manage_users","manage_settings","manage_kb","manage_assets","manage_contacts","manage_companies","manage_credentials","view_audit_log","manage_ai","manage_providers","manage_catalog"],"ticket_access":"all","admin_access":true}'),
-  ('Helpdesk Admin', 'Helpdesk administration', true, '{"capabilities":["manage_tickets","manage_users","manage_kb","manage_assets","manage_contacts","manage_companies","manage_credentials","view_audit_log"],"ticket_access":"all","admin_access":false}'),
-  ('Technician', 'IT support technician', true, '{"capabilities":["manage_tickets","manage_kb","manage_assets","manage_contacts","manage_companies","manage_credentials"],"ticket_access":"all","admin_access":false}'),
-  ('HR', 'Human resources', true, '{"capabilities":["manage_tickets","manage_contacts"],"ticket_access":"team","admin_access":false}'),
-  ('Manager', 'Team manager', true, '{"capabilities":["manage_tickets","manage_contacts"],"ticket_access":"team","admin_access":false}'),
-  ('End User', 'Regular end user', true, '{"capabilities":["manage_tickets"],"ticket_access":"own","admin_access":false}')
-) AS v(name, description, is_system, permissions)
-ON CONFLICT (organization_id, name) DO NOTHING;
-
--- Assign System Admin role to admin user
-UPDATE users SET role_id = (
-  SELECT ur.id FROM user_roles ur
-  JOIN organizations o ON ur.organization_id = o.id
-  WHERE ur.name = 'System Admin' LIMIT 1
-)
-WHERE email = 'admin@aegis.local' AND role_id IS NULL;
+-- Roles are created by setup (app/api/setup/complete, from lib/roles.ts),
+-- the one place roles are seeded.

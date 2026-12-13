@@ -73,7 +73,7 @@ export async function POST(
     const attachment = inserted.rows[0]
 
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_attachment_added', actionCategory: 'create',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_attachment.add', actionCategory: 'create',
       entityType: 'tickets', entityId: id, entityName: ticket.subject,
       newValues: { attachment_id: attachment.id, file_name: name, file_size: file.size, mime_type: mimeType },
       actorIp: getClientIp(request.headers),

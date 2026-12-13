@@ -11,6 +11,7 @@ import { seedProcedureArticles } from '@/lib/seed-procedures'
 import { getPresetsForProfile } from '@/lib/features'
 import { generateInstanceId, sendInstallPing, sendSetupSnapshot, setTelemetryTier } from '@/lib/telemetry'
 import { setTelemetryEnabled } from '@/lib/telemetry-consent'
+import { STARTING_ROLES, SETUP_OWNER_ROLE } from '@/lib/roles'
 
 /**
  * Complete the setup wizard — creates organization + default data.
@@ -129,60 +130,33 @@ export async function POST(request: NextRequest) {
     // Scheduled, Blocked, On Order, On Hold, Resolved, Closed, Cancelled)
     await pool.query('SELECT initialize_ticket_statuses($1)', [orgId])
 
-    // Create default roles with structured permissions
-    const defaultRoles = [
-      {
-        name: 'System Admin',
-        description: 'Full system access with all capabilities',
-        permissions: { capabilities: ['triage', 'bulk_actions', 'reports', 'settings', 'user_management', 'credentials'], ticket_access: 'all', admin_access: true },
-      },
-      {
-        name: 'Helpdesk Admin',
-        description: 'Manage tickets, triage, and run reports',
-        permissions: { capabilities: ['triage', 'bulk_actions', 'reports'], ticket_access: 'all', admin_access: false },
-      },
-      {
-        name: 'Technician',
-        description: 'Handle tickets and manage assets',
-        permissions: { capabilities: ['credentials'], ticket_access: 'team', admin_access: false },
-      },
-      {
-        name: 'HR',
-        description: 'HR staff with access to own tickets',
-        permissions: { capabilities: [], ticket_access: 'own', admin_access: false },
-      },
-      {
-        name: 'Manager',
-        description: 'Team management with reporting access',
-        permissions: { capabilities: ['reports'], ticket_access: 'team', admin_access: false },
-      },
-      {
-        name: 'End User',
-        description: 'Basic access to own tickets and knowledge base',
-        permissions: { capabilities: [], ticket_access: 'own', admin_access: false },
-      },
-    ]
-
-    let systemAdminRoleId: string | null = null
-    for (const role of defaultRoles) {
+    // The roles the organization starts with (lib/roles.ts is their one
+    // definition). The person running setup is the owner.
+    let ownerRoleId: string | null = null
+    for (const role of STARTING_ROLES) {
       const roleResult = await pool.query(
         `INSERT INTO user_roles (organization_id, name, description, permissions, is_system)
-         VALUES ($1, $2, $3, $4, true)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (organization_id, name) DO UPDATE SET permissions = $4
          RETURNING id`,
-        [orgId, role.name, role.description, JSON.stringify(role.permissions)]
+        [
+          orgId,
+          role.name,
+          role.description,
+          JSON.stringify({ permissions: role.permissions, ticket_access: role.ticket_access }),
+          role.is_built_in,
+        ]
       )
-      if (role.name === 'System Admin') {
-        systemAdminRoleId = roleResult.rows[0].id
+      if (role.name === SETUP_OWNER_ROLE) {
+        ownerRoleId = roleResult.rows[0].id
       }
     }
 
-    // Assign admin user to System Admin role
-    if (systemAdminRoleId) {
+    if (ownerRoleId) {
       await pool.query(
         `UPDATE users SET role_id = $1
          WHERE organization_id = $2 AND email = $3`,
-        [systemAdminRoleId, orgId, session.user.email]
+        [ownerRoleId, orgId, session.user.email]
       )
     }
 

@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapability } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
 
 /**
  * GET /api/portal/reports/compliance/export
  * Returns CSV download of compliance data.
- * Requires 'reports' capability.
+ * Requires the reports:read permission.
  */
 export async function GET(request: NextRequest) {
   const ctx = await getAuthContext(request)
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
 
   const { userId, orgId } = ctx
 
-  const canReport = await hasCapability(userId, 'reports')
+  const canReport = await hasPermission(userId, 'reports:read')
   if (!canReport) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
     const date = new Date().toISOString().split('T')[0]
 
     logAudit({
-      orgId, userId, action: 'compliance_exported', actionCategory: 'export',
+      orgId, userId, action: 'compliance_report.export', actionCategory: 'export',
       entityType: 'reports', entityName: `compliance-report-${date}.csv`,
       newValues: { policyCount: policies.rows.length, totalUsers },
       actorIp: getClientIp(request.headers),

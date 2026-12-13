@@ -45,10 +45,10 @@ const C_OTHER = 'c0000000-0000-4000-8000-000000000006'
 const requester = { userId: REQUESTER, contactId: C_REQ }
 const u = (userId: string, contactId: string | null, perms: UserPermissions, standsIn?: boolean) => ({ userId, contactId, perms, standsIn })
 
-const endUser: UserPermissions = { capabilities: [], ticketAccess: 'own', adminAccess: false }
-const reporter: UserPermissions = { capabilities: ['reports'], ticketAccess: 'team', adminAccess: false }
-const helpdesk: UserPermissions = { capabilities: ['triage'], ticketAccess: 'all', adminAccess: false }
-const admin: UserPermissions = { capabilities: [], ticketAccess: 'all', adminAccess: true }
+const endUser: UserPermissions = { permissions: [], ticketAccess: 'own', adminAccess: false }
+const reporter: UserPermissions = { permissions: ['reports:read'], ticketAccess: 'team', adminAccess: false }
+const helpdesk: UserPermissions = { permissions: ['tickets:write'], ticketAccess: 'all', adminAccess: false }
+const admin: UserPermissions = { permissions: ['admin:full'], ticketAccess: 'all', adminAccess: true }
 
 function facts(over: Partial<{
   manager: Partial<StepFacts['manager']>

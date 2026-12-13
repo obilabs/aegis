@@ -9,7 +9,7 @@ const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 describe('folderAccess', () => {
   const perms = (over: Partial<{ adminAccess: boolean; ticketAccess: 'own' | 'team' | 'all' }> = {}) =>
-    ({ capabilities: [], ticketAccess: 'own', adminAccess: false, ...over }) as never
+    ({ permissions: over.adminAccess ? ['admin:full'] : [], ticketAccess: 'own', adminAccess: false, ...over }) as never
 
   it('reads admin from the application role, not the session role', () => {
     // A granted admin whose Better Auth role is still "user" is an admin here.
