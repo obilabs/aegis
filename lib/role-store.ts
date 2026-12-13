@@ -107,12 +107,17 @@ export async function syncBuiltInRolesAtStartup(): Promise<void> {
   }
 }
 
-/** The bootstrap owner: the person who runs setup. Core allows it once. */
+/**
+ * The bootstrap owner: the person who runs setup. Core allows it once; a
+ * second call for an account that already holds owner does nothing (setup
+ * may be retried).
+ */
 export async function grantBootstrapOwner(db: Db, orgId: string, accountId: string): Promise<void> {
   await db.query(
     `INSERT INTO account_roles (account_id, role_id, granted_by)
      SELECT $2, r.id, NULL FROM roles r
       WHERE r.organization_id = $1 AND r.name = 'owner' AND r.is_built_in
+        AND NOT EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = $2 AND ar.role_id = r.id)
      ON CONFLICT DO NOTHING`,
     [orgId, accountId],
   )
