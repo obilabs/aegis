@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { Modal } from '@/components/ui/Modal'
+import { Button } from '@/components/ui/Button'
 import {
   UserGroupIcon,
   PlusIcon,
@@ -108,8 +110,11 @@ export default function UsersPage() {
   // Shared "copy set-password link" result — used by both create (invite) and reset.
   const [linkResult, setLinkResult] = useState<{ email: string; url: string; kind: 'invite' | 'reset' } | null>(null)
 
+  // The user the "create a set-password link" confirmation is open for.
+  const [confirmReset, setConfirmReset] = useState<User | null>(null)
+
   const handleResetPassword = async (user: User) => {
-    if (!confirm(`Generate a one-time set-password link for ${user.email}? You'll get a link to send them — they set their own password (you never see it).`)) return
+    setConfirmReset(null)
     setResettingId(user.id)
     setError(null)
     try {
@@ -585,7 +590,7 @@ export default function UsersPage() {
                           )}
                           {!isEditing && (
                             <button
-                              onClick={() => handleResetPassword(user)}
+                              onClick={() => setConfirmReset(user)}
                               disabled={resettingId === user.id}
                               className="p-1.5 text-slate-400 hover:text-brand-400 hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
                               title="Send set-password link (user sets their own; you never see it)"
@@ -629,6 +634,22 @@ export default function UsersPage() {
           </div>
         )}
       </div>
+
+      <Modal open={confirmReset !== null} onClose={() => setConfirmReset(null)} size="sm">
+        <Modal.Header>
+          <h2 className="text-lg font-semibold text-slate-100">Create a set-password link?</h2>
+        </Modal.Header>
+        <Modal.Body>
+          <p className="text-sm text-slate-300">
+            A one-time link for <span className="font-medium text-slate-100">{confirmReset?.email}</span>.
+            Send it to them: they set their own password, and you never see it.
+          </p>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setConfirmReset(null)}>Cancel</Button>
+          <Button onClick={() => confirmReset && handleResetPassword(confirmReset)}>Create link</Button>
+        </Modal.Footer>
+      </Modal>
 
       {/* ------------------------------------------------------------------ */}
       {/* Create User Modal                                                  */}

@@ -44,19 +44,20 @@ export function hashApiKey(key: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Rate Limiting (simple per-hour sliding window via DB)
+// Rate Limiting (per minute, in memory)
 // ---------------------------------------------------------------------------
 
 /**
- * Check whether an API key has exceeded its hourly rate limit.
- * Uses a lightweight in-memory counter with per-minute buckets that
- * fall off after 60 minutes. Falls back to DB `last_used_at` as
- * a rough proxy when the process restarts.
+ * Check whether an API key has gone over its limit for the current minute.
+ * The limit is api_keys.rate_limit_per_minute (Settings > API keys says
+ * "requests per minute"); 0 or less means no limit. In memory, per process:
+ * a restart starts a fresh window.
  *
  * Returns true if the request is ALLOWED, false if rate-limited.
  */
 
-const apiKeyLimiter = createFixedWindowLimiter({ windowMs: 60 * 60 * 1000 })
+export const API_KEY_RATE_WINDOW_MS = 60 * 1000
+const apiKeyLimiter = createFixedWindowLimiter({ windowMs: API_KEY_RATE_WINDOW_MS })
 
 export function checkRateLimit(apiKeyId: string, limit: number): boolean {
   return apiKeyLimiter.hit(apiKeyId, limit)
