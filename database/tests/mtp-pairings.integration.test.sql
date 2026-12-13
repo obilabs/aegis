@@ -19,7 +19,7 @@ DECLARE
   v_user_id uuid;
   v_pairing_id uuid;
   v_count int;
-  v_hash text := 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+  v_hash text := encode(sha256('mtp-pairing-fixture-1'::bytea), 'hex');
 BEGIN
   INSERT INTO organizations (name) VALUES ('mtp pairings test org') RETURNING id INTO v_org_id;
   INSERT INTO people (organization_id, person_type, first_name, email)
@@ -40,7 +40,7 @@ BEGIN
   DECLARE ra timestamptz; pa timestamptz; sc text[];
   BEGIN
     SELECT revoked_at, paired_at, scopes INTO ra, pa, sc FROM api_keys
-     WHERE key_hash = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+     WHERE key_hash = encode(sha256('mtp-pairing-fixture-1'::bytea), 'hex');
     IF ra IS NOT NULL THEN RAISE EXCEPTION 'T02 FAILED: a new pairing is revoked (%)', ra; END IF;
     IF pa IS NOT NULL THEN RAISE EXCEPTION 'T02 FAILED: a new pairing is already paired (%)', pa; END IF;
     IF sc <> ARRAY['tickets:read']::text[] THEN RAISE EXCEPTION 'T02 FAILED: scopes expected [tickets:read], got %', sc; END IF;
@@ -75,7 +75,7 @@ BEGIN
   DECLARE ra timestamptz; rr text;
   BEGIN
     SELECT revoked_at, revoked_reason INTO ra, rr FROM api_keys
-     WHERE key_hash = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+     WHERE key_hash = encode(sha256('mtp-pairing-fixture-1'::bytea), 'hex');
     IF ra IS NULL OR rr IS NULL THEN
       RAISE EXCEPTION 'T05 FAILED: revoke did not set both fields. revoked_at=%, reason=%', ra, rr;
     END IF;
@@ -102,13 +102,13 @@ BEGIN
 
   -- T08: scopes column accepts several scopes
   INSERT INTO api_keys (organization_id, name, key_hash, key_prefix, key_type, scopes)
-    VALUES (v_org_id, 'Wide-scope MSP', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+    VALUES (v_org_id, 'Wide-scope MSP', encode(sha256('mtp-pairing-fixture-2'::bytea), 'hex'),
             'aegis_cccccc', 'mtp_pairing', ARRAY['tickets:read', 'assets:read', 'documents:read']);
   DO $inner$
   DECLARE sc text[];
   BEGIN
     SELECT scopes INTO sc FROM api_keys
-     WHERE key_hash = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
+     WHERE key_hash = encode(sha256('mtp-pairing-fixture-2'::bytea), 'hex');
     IF array_length(sc, 1) <> 3 THEN RAISE EXCEPTION 'T08 FAILED: expected 3 scopes, got %', sc; END IF;
   END $inner$;
 
