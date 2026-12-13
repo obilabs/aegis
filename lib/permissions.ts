@@ -101,11 +101,13 @@ export async function getTicketAccessFilter(
       return { clause: '', params: [] }
 
     case 'team': {
-      // Their own and their teams' tickets: assigned to them or to anyone on
-      // a team they belong to, or raised by them.
+      // Their own and their teams' tickets: everything 'own' sees (raised by
+      // them, or with their person as the contact), plus tickets assigned to
+      // them or to anyone on a team they belong to.
       const p1 = startParamIndex
       return {
         clause: `AND (${alias}.assigned_to = $${p1} OR ${alias}.created_by = $${p1}
+          OR ${alias}.contact_id = (SELECT person_id FROM accounts WHERE id = $${p1})
           OR ${alias}.assigned_to IN (
             SELECT mate.user_id FROM team_members mine
               JOIN team_members mate ON mate.team_id = mine.team_id
