@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ClipboardDocumentCheckIcon } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 interface PolicyProgress {
   total: number
@@ -15,8 +16,7 @@ export function PolicyProgressWidget() {
   const [data, setData] = useState<PolicyProgress | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/dashboard/policy-progress')
-      .then(res => res.ok ? res.json() : null)
+    api<any>('/api/v1/dashboard/policy-progress')
       .then(d => { if (d && d.total > 0) setData(d) })
       .catch(() => {})
   }, [])

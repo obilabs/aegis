@@ -4,6 +4,7 @@ import { Fragment, useState, useEffect } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import { LinkedItemsSummary } from '@/components/items/RelatedPanel'
+import { api } from '@/lib/api-client'
 
 interface Impact {
   open_tickets: number
@@ -44,11 +45,7 @@ export default function DeleteContactDialog({
       setLoading(true)
       setError(null)
       setReason('')
-      fetch(`/api/portal/admin/contacts/${contactId}/impact`)
-        .then(res => {
-          if (!res.ok) throw new Error('Failed to load impact')
-          return res.json()
-        })
+      api<{ impact: any }>(`/api/v1/people/${contactId}/impact`)
         .then(data => setImpact(data.impact))
         .catch(() => setError('Could not load impact preview'))
         .finally(() => setLoading(false))

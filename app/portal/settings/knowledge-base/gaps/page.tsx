@@ -81,14 +81,9 @@ export default function KbGapsPage() {
       if (statusFilter) params.set('status', statusFilter)
       params.set('limit', '100')
 
-      const res = await fetch(`/api/settings/knowledge-base/gaps?${params}`)
-      if (res.ok) {
-        const data = await res.json()
-        if (data.success) {
-          setGaps(data.data || [])
-          setStats(data.stats || null)
-        }
-      }
+      const data = await api<{ gaps: KbGap[]; stats: GapStats }>(`/api/v1/settings/knowledge-base/gaps?${params}`)
+      setGaps(data.gaps || [])
+      setStats(data.stats || null)
     } catch (error) {
       console.error('Failed to fetch KB gaps:', error)
     } finally {
@@ -106,17 +101,11 @@ export default function KbGapsPage() {
       const body: Record<string, string> = { action }
       if (articleId) body.article_id = articleId
 
-      const res = await fetch(`/api/settings/knowledge-base/gaps/${gapId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
+      await api(`/api/v1/settings/knowledge-base/gaps/${gapId}`, { method: 'PATCH', json: body })
 
-      if (res.ok) {
-        // Refresh the list
-        await fetchGaps(filter || undefined)
-        setLinkModalGap(null)
-      }
+      // Refresh the list
+      await fetchGaps(filter || undefined)
+      setLinkModalGap(null)
     } catch (error) {
       console.error('Failed to perform action:', error)
     } finally {

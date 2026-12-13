@@ -1,6 +1,6 @@
 'use client'
 
-import { apiAll } from '@/lib/api-client'
+import { api, apiAll, ApiError, messageOf } from '@/lib/api-client'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import {
@@ -204,10 +204,7 @@ export default function ApprovalWorkflowsPage() {
   const fetchWorkflows = useCallback(async () => {
     try {
       setError(null)
-      const res = await fetch('/api/portal/settings/approval-workflows')
-      if (!res.ok) throw new Error('Failed to load workflows')
-      const data = await res.json()
-      setWorkflows(data.workflows || [])
+      setWorkflows(await apiAll<any>('/api/v1/settings/approval-workflows'))
     } catch (err: any) {
       setError(err.message ?? 'Failed to load workflows')
     } finally {
@@ -226,9 +223,7 @@ export default function ApprovalWorkflowsPage() {
   const fetchWorkflowDetail = useCallback(async (id: string) => {
     setLoadingDetail(true)
     try {
-      const res = await fetch(`/api/portal/settings/approval-workflows/${id}`)
-      if (!res.ok) throw new Error('Failed to load workflow')
-      const data = await res.json()
+      const data = await api<{ workflow: any }>(`/api/v1/settings/approval-workflows/${id}`)
       const wf = data.workflow
       setForm({
         name: wf.name,
@@ -285,27 +280,27 @@ export default function ApprovalWorkflowsPage() {
     setSaving(true)
     try {
       const url = editingId
-        ? `/api/portal/settings/approval-workflows/${editingId}`
-        : '/api/portal/settings/approval-workflows'
-      const res = await fetch(url, {
-        method: editingId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: form.name,
-          description: form.description,
-          workflow_type: form.workflow_type,
-          is_active: form.is_active,
-          escalation_enabled: form.escalation_enabled,
-          escalation_after_hours: form.escalation_enabled ? form.escalation_after_hours : null,
-          escalation_to: form.escalation_enabled && form.escalation_to ? form.escalation_to : null,
-        }),
-      })
-      if (!res.ok) {
-        const err = await res.json()
-        alert(err.error || 'Failed to save workflow')
+        ? `/api/v1/settings/approval-workflows/${editingId}`
+        : '/api/v1/settings/approval-workflows'
+      let data: any
+      try {
+        data = await api<any>(url, {
+          method: editingId ? 'PATCH' : 'POST',
+          json: {
+            name: form.name,
+            description: form.description,
+            workflow_type: form.workflow_type,
+            is_active: form.is_active,
+            escalation_enabled: form.escalation_enabled,
+            escalation_after_hours: form.escalation_enabled ? form.escalation_after_hours : null,
+            escalation_to: form.escalation_enabled && form.escalation_to ? form.escalation_to : null,
+          },
+        })
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        alert(messageOf(err, 'Failed to save workflow'))
         return
       }
-      const data = await res.json()
       // If we just created a new workflow, switch to edit mode so steps can be added
       if (!editingId && data.workflow?.id) {
         setEditingId(data.workflow.id)
@@ -321,13 +316,11 @@ export default function ApprovalWorkflowsPage() {
 
   const handleDeleteWorkflow = async (id: string) => {
     try {
-      const res = await fetch(`/api/portal/settings/approval-workflows/${id}`, {
+      await api(`/api/v1/settings/approval-workflows/${id}`, {
         method: 'DELETE',
       })
-      if (res.ok) {
-        setWorkflows(workflows.filter((w) => w.id !== id))
-        setDeletingId(null)
-      }
+      setWorkflows(workflows.filter((w) => w.id !== id))
+      setDeletingId(null)
     } catch (err) {
       console.error('Error deleting workflow:', err)
     }
@@ -387,23 +380,21 @@ export default function ApprovalWorkflowsPage() {
       }
 
       const url = isNew
-        ? `/api/portal/settings/approval-workflows/${editingId}/steps`
-        : `/api/portal/settings/approval-workflows/${editingId}/steps/${stepId}`
+        ? `/api/v1/settings/approval-workflows/${editingId}/steps`
+        : `/api/v1/settings/approval-workflows/${editingId}/steps/${stepId}`
 
-      const res = await fetch(url, {
+      const failed = await api(url, {
         method: isNew ? 'POST' : 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
+        json: body,
+      }).then(() => null, (e: unknown) => e)
 
-      if (res.ok) {
+      if (!failed) {
         setEditingStepIndex(null)
         // Reload steps
         await fetchWorkflowDetail(editingId)
         fetchWorkflows()
       } else {
-        const err = await res.json()
-        alert(err.error || 'Failed to save step')
+        alert(messageOf(failed, 'Failed to save step'))
       }
     } catch (err) {
       console.error('Error saving step:', err)
@@ -415,14 +406,12 @@ export default function ApprovalWorkflowsPage() {
   const handleDeleteStep = async (stepId: string) => {
     if (!editingId) return
     try {
-      const res = await fetch(
-        `/api/portal/settings/approval-workflows/${editingId}/steps/${stepId}`,
+      await api(
+        `/api/v1/settings/approval-workflows/${editingId}/steps/${stepId}`,
         { method: 'DELETE' }
       )
-      if (res.ok) {
-        setSteps(steps.filter((s) => s.id !== stepId))
-        fetchWorkflows()
-      }
+      setSteps(steps.filter((s) => s.id !== stepId))
+      fetchWorkflows()
     } catch (err) {
       console.error('Error deleting step:', err)
     }
@@ -439,16 +428,14 @@ export default function ApprovalWorkflowsPage() {
     // Swap step_order values
     try {
       await Promise.all([
-        fetch(`/api/portal/settings/approval-workflows/${editingId}/steps/${stepA.id}`, {
+        api(`/api/v1/settings/approval-workflows/${editingId}/steps/${stepA.id}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ step_order: stepB.step_order }),
-        }),
-        fetch(`/api/portal/settings/approval-workflows/${editingId}/steps/${stepB.id}`, {
+          json: { step_order: stepB.step_order },
+        }).catch(() => null),
+        api(`/api/v1/settings/approval-workflows/${editingId}/steps/${stepB.id}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ step_order: stepA.step_order }),
-        }),
+          json: { step_order: stepA.step_order },
+        }).catch(() => null),
       ])
       await fetchWorkflowDetail(editingId)
     } catch (err) {

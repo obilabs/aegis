@@ -16,6 +16,7 @@ import {
   LICENSE_HOLDER_KIND_LABELS, SEAT_COUNT_NOT_ENTERED, costLabel, isFull, isOverLimit, seatsLabel,
   type BillingPeriod, type LicenseHolderKind, type SeatLimit,
 } from '@/lib/services-display'
+import { api, messageOf } from '@/lib/api-client'
 
 interface License {
   id: string
@@ -41,10 +42,12 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
   const [loaded, setLoaded] = useState(false)
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/portal/settings/services/${id}/licenses/${licenseId}`)
-    const data = await res.json().catch(() => ({}))
-    if (res.ok) setLicense(data.license)
-    else setError(data.error || 'Could not load the license')
+    try {
+      const data = await api<{ license: License }>(`/api/v1/settings/services/${id}/licenses/${licenseId}`)
+      setLicense(data.license)
+    } catch (err) {
+      setError(messageOf(err, 'Could not load the license'))
+    }
     setLoaded(true)
   }, [id, licenseId])
 

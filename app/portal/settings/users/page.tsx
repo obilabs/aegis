@@ -188,9 +188,7 @@ export default function UsersPage() {
 
   const fetchPairingKeys = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/api-keys')
-      if (!res.ok) return
-      const data = await res.json()
+      const data = await api<{ apiKeys: Array<{ id: string; name: string; key_type: string; is_active: boolean }> }>('/api/v1/api-keys')
       const active = (data.apiKeys || [])
         .filter(
           (k: { key_type: string; is_active: boolean }) =>
@@ -205,10 +203,7 @@ export default function UsersPage() {
 
   const fetchRoles = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/roles')
-      if (!res.ok) throw new Error('Failed to fetch roles')
-      const data = await res.json()
-      setRoles(data.roles)
+      setRoles(await apiAll<Role>('/api/v1/roles'))
     } catch {
       // Non-fatal: role dropdowns will be empty
       console.error('Failed to fetch roles')

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api, apiAll } from '@/lib/api-client'
 import {
   GlobeAltIcon,
   PlusIcon,
@@ -73,11 +74,7 @@ export default function DomainsSettingsPage() {
 
   const fetchDomains = async () => {
     try {
-      const res = await fetch('/api/settings/domains')
-      if (res.ok) {
-        const data = await res.json()
-        setDomains(data.domains || [])
-      }
+      setDomains(await apiAll<any>('/api/v1/settings/organization-domains'))
     } catch (error) {
       console.error('Failed to fetch domains:', error)
     } finally {
@@ -90,21 +87,17 @@ export default function DomainsSettingsPage() {
     
     try {
       const url = editingDomain 
-        ? `/api/settings/domains/${editingDomain.id}`
-        : '/api/settings/domains'
+        ? `/api/v1/settings/organization-domains/${editingDomain.id}`
+        : '/api/v1/settings/organization-domains'
       
-      const res = await fetch(url, {
+      await api(url, {
         method: editingDomain ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        json: formData,
       })
-
-      if (res.ok) {
-        fetchDomains()
-        setShowAddModal(false)
-        setEditingDomain(null)
-        resetForm()
-      }
+      fetchDomains()
+      setShowAddModal(false)
+      setEditingDomain(null)
+      resetForm()
     } catch (error) {
       console.error('Failed to save domain:', error)
     }
@@ -114,13 +107,10 @@ export default function DomainsSettingsPage() {
     if (!confirm('Are you sure you want to delete this domain?')) return
 
     try {
-      const res = await fetch(`/api/settings/domains/${id}`, {
+      await api(`/api/v1/settings/organization-domains/${id}`, {
         method: 'DELETE',
       })
-
-      if (res.ok) {
-        fetchDomains()
-      }
+      fetchDomains()
     } catch (error) {
       console.error('Failed to delete domain:', error)
     }

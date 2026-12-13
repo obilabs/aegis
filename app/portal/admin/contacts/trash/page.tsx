@@ -11,6 +11,7 @@ import {
   LockOpenIcon,
 } from '@heroicons/react/24/outline'
 import PurgeContactDialog from '@/components/contacts/PurgeContactDialog'
+import { ApiError, api, apiAll, messageOf } from '@/lib/api-client'
 
 interface DeletedContact {
   id: string
@@ -26,8 +27,8 @@ interface DeletedContact {
 }
 
 export default function ContactsTrashPage() {
-  const [contacts, setContacts] = useState<DeletedContact[]>([])
-  const [total, setTotal] = useState(0)
+  // Every deleted contact matching the search; the page shows `limit` of them.
+  const [allContacts, setContacts] = useState<DeletedContact[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -37,21 +38,19 @@ export default function ContactsTrashPage() {
   const [bulkPurgeCount, setBulkPurgeCount] = useState<number | null>(null)
 
   const limit = 25
+  const total = allContacts.length
+  const contacts = allContacts.slice((page - 1) * limit, page * limit)
 
   useEffect(() => {
     fetchTrash()
-  }, [search, page])
+  }, [search])
 
   async function fetchTrash() {
     setLoading(true)
     try {
-      const params = new URLSearchParams({ page: page.toString(), limit: limit.toString() })
+      const params = new URLSearchParams()
       if (search) params.set('search', search)
-      const res = await fetch(`/api/portal/admin/contacts/trash?${params}`)
-      if (!res.ok) throw new Error()
-      const data = await res.json()
-      setContacts(data.contacts)
-      setTotal(data.total)
+      setContacts(await apiAll<DeletedContact>(`/api/v1/people/trash?${params}`))
     } catch {
       setMessage({ type: 'error', text: 'Failed to load deleted contacts' })
     } finally {
@@ -61,10 +60,8 @@ export default function ContactsTrashPage() {
 
   async function restoreContact(id: string) {
     try {
-      const res = await fetch(`/api/portal/admin/contacts/${id}/restore`, { method: 'POST' })
-      if (!res.ok) throw new Error()
+      await api(`/api/v1/people/${id}/restore`, { method: 'POST' })
       setContacts(prev => prev.filter(c => c.id !== id))
-      setTotal(prev => prev - 1)
       setSelected(prev => { const s = new Set(prev); s.delete(id); return s })
       setMessage({ type: 'success', text: 'Contact restored' })
       setTimeout(() => setMessage(null), 3000)
@@ -75,13 +72,8 @@ export default function ContactsTrashPage() {
 
   async function purgeContact(id: string) {
     try {
-      const res = await fetch(`/api/portal/admin/contacts/${id}/purge`, { method: 'DELETE' })
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error)
-      }
+      await api(`/api/v1/people/${id}/purge`, { method: 'DELETE' })
       setContacts(prev => prev.filter(c => c.id !== id))
-      setTotal(prev => prev - 1)
       setPurgeTarget(null)
       setMessage({ type: 'success', text: 'Contact erased' })
       setTimeout(() => setMessage(null), 3000)
@@ -93,12 +85,10 @@ export default function ContactsTrashPage() {
 
   async function toggleLegalHold(contact: DeletedContact) {
     try {
-      const res = await fetch(`/api/portal/admin/contacts/${contact.id}/legal-hold`, {
+      await api(`/api/v1/people/${contact.id}/legal-hold`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ legal_hold: !contact.legal_hold }),
+        json: { legal_hold: !contact.legal_hold },
       })
-      if (!res.ok) throw new Error()
       setContacts(prev => prev.map(c => c.id === contact.id ? { ...c, legal_hold: !c.legal_hold } : c))
       setMessage({ type: 'success', text: contact.legal_hold ? 'Legal hold removed' : 'Legal hold enabled' })
       setTimeout(() => setMessage(null), 3000)
@@ -110,15 +100,11 @@ export default function ContactsTrashPage() {
   async function bulkRestore() {
     const ids = Array.from(selected)
     try {
-      const res = await fetch('/api/portal/admin/contacts/bulk/restore', {
+      const data = await api<{ restored: number }>('/api/v1/people/bulk/restore', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
+        json: { ids },
       })
-      if (!res.ok) throw new Error()
-      const data = await res.json()
       setContacts(prev => prev.filter(c => !selected.has(c.id)))
-      setTotal(prev => prev - data.restored)
       setSelected(new Set())
       setMessage({ type: 'success', text: `${data.restored} contacts restored` })
       setTimeout(() => setMessage(null), 3000)
@@ -130,24 +116,23 @@ export default function ContactsTrashPage() {
   async function bulkPurge() {
     const ids = Array.from(selected)
     try {
-      const res = await fetch('/api/portal/admin/contacts/bulk/purge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      })
-      if (!res.ok) {
-        const err = await res.json()
+      let data: { purged: number }
+      try {
+        data = await api<{ purged: number }>('/api/v1/people/bulk/purge', {
+          method: 'POST',
+          json: { ids },
+        })
+      } catch (err) {
         // Each person is erased on their own: some may be gone already.
-        if (err.purged > 0) {
+        const purged = err instanceof ApiError ? (err.details as { purged?: number } | undefined)?.purged ?? 0 : 0
+        if (purged > 0) {
           setSelected(new Set())
           fetchTrash()
-          throw new Error(`${err.purged} contacts were erased, then: ${err.error}`)
+          throw new Error(`${purged} contacts were erased, then: ${messageOf(err)}`)
         }
-        throw new Error(err.error)
+        throw err
       }
-      const data = await res.json()
       setContacts(prev => prev.filter(c => !selected.has(c.id)))
-      setTotal(prev => prev - data.purged)
       setSelected(new Set())
       setBulkPurgeCount(null)
       setMessage({ type: 'success', text: `${data.purged} contacts erased` })

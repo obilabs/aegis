@@ -15,6 +15,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { AEGIS_PERMISSIONS, type AegisPermission } from '@obilabs/core'
 import { GRANTABLE_PERMISSIONS } from '@/lib/roles'
+import { api, apiAll, messageOf } from '@/lib/api-client'
 
 /**
  * The permissions a role shows: those Aegis checks (lib/roles.ts) plus any
@@ -69,12 +70,10 @@ export default function RolesPage() {
 
   const fetchRoles = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/roles')
-      if (!res.ok) throw new Error('Failed to fetch roles')
-      const data = await res.json()
-      setRoles(data.roles)
-      if (data.roles.length > 0) {
-        setSelectedRole((prev: Role | null) => prev || data.roles[0])
+      const rows = await apiAll<Role>('/api/v1/roles')
+      setRoles(rows)
+      if (rows.length > 0) {
+        setSelectedRole((prev: Role | null) => prev || rows[0])
       }
     } catch {
       setError('Failed to load roles')
@@ -124,21 +123,11 @@ export default function RolesPage() {
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/settings/roles/${roleId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      })
-      if (!res.ok) {
-        const data = await res.json()
-        setError(data.error || 'Failed to update role')
-        return
-      }
-      const data = await res.json()
+      const data = await api<{ role: Partial<Role> }>(`/api/v1/roles/${roleId}`, { method: 'PATCH', json: updates })
       setRoles(prev => prev.map(r => r.id === roleId ? { ...r, ...data.role } : r))
       setSelectedRole(prev => prev?.id === roleId ? { ...prev, ...data.role } : prev)
-    } catch {
-      setError('Failed to update role')
+    } catch (err) {
+      setError(messageOf(err, 'Failed to update role'))
     } finally {
       setSaving(false)
     }
@@ -152,29 +141,22 @@ export default function RolesPage() {
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch('/api/settings/roles', {
+      const data = await api<{ role: Role }>('/api/v1/roles', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           name: newRoleName.trim(),
           description: newRoleDescription.trim() || undefined,
           permissions: newRolePermissions,
-        }),
+        },
       })
-      if (!res.ok) {
-        const data = await res.json()
-        setError(data.error || 'Failed to create role')
-        return
-      }
-      const data = await res.json()
       setRoles(prev => [...prev, data.role])
       setSelectedRole(data.role)
       setShowCreateForm(false)
       setNewRoleName('')
       setNewRoleDescription('')
       setNewRolePermissions({ permissions: [], ticket_access: 'own' })
-    } catch {
-      setError('Failed to create role')
+    } catch (err) {
+      setError(messageOf(err, 'Failed to create role'))
     } finally {
       setSaving(false)
     }
@@ -185,18 +167,13 @@ export default function RolesPage() {
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/settings/roles/${roleId}`, { method: 'DELETE' })
-      if (!res.ok) {
-        const data = await res.json()
-        setError(data.error || 'Failed to delete role')
-        return
-      }
+      await api(`/api/v1/roles/${roleId}`, { method: 'DELETE' })
       setRoles(prev => prev.filter(r => r.id !== roleId))
       if (selectedRole?.id === roleId) {
         setSelectedRole(roles.find(r => r.id !== roleId) || null)
       }
-    } catch {
-      setError('Failed to delete role')
+    } catch (err) {
+      setError(messageOf(err, 'Failed to delete role'))
     } finally {
       setSaving(false)
     }

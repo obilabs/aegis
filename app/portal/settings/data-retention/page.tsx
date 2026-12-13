@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ArrowLeftIcon, ArchiveBoxIcon } from '@heroicons/react/24/outline'
+import { api, apiAll } from '@/lib/api-client'
 
 interface RetentionPolicy {
   id: string
@@ -34,13 +35,11 @@ export default function DataRetentionPage() {
 
   async function fetchPolicies() {
     try {
-      const res = await fetch('/api/settings/data-retention')
-      if (!res.ok) throw new Error('Failed to load')
-      const data = await res.json()
-      setPolicies(data.policies)
+      const rows = await apiAll<any>('/api/v1/settings/data-retention')
+      setPolicies(rows)
       // Initialize editingDays from policies
       const days: Record<string, string> = {}
-      for (const p of data.policies) {
+      for (const p of rows) {
         days[p.entity_type] = p.retention_days?.toString() || '365'
       }
       setEditingDays(days)
@@ -55,16 +54,10 @@ export default function DataRetentionPage() {
     setSaving(entityType)
     setMessage(null)
     try {
-      const res = await fetch(`/api/settings/data-retention/${entityType}`, {
+      const data = await api<{ policy: any }>(`/api/v1/settings/data-retention/${entityType}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
+        json: updates,
       })
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.error || 'Failed to update')
-      }
-      const data = await res.json()
       setPolicies(prev => prev.map(p => p.entity_type === entityType ? data.policy : p))
       setMessage({ type: 'success', text: `${ENTITY_LABELS[entityType]?.label || entityType} retention updated` })
       setTimeout(() => setMessage(null), 3000)

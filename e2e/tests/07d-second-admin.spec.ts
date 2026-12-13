@@ -11,14 +11,14 @@ test.describe.configure({ mode: 'serial' })
 const SECOND = { first: 'Sam', last: 'Second', email: 'second-admin@e2e.example.com' }
 
 const ADMIN_ONLY_APIS = [
-  '/api/settings/email',
-  '/api/settings/data-retention',
-  '/api/settings/domains',
-  '/api/settings/ai/config',
+  '/api/v1/settings/email',
+  '/api/v1/settings/data-retention',
+  '/api/v1/settings/organization-domains',
+  '/api/v1/settings/ai/config',
   // Deleted people: an administrator only (a staff role lists current people).
   '/api/v1/people?include_deleted=true',
   '/api/v1/admin/settings',
-  '/api/portal/admin/contacts/trash',
+  '/api/v1/people/trash',
 ]
 
 test('an admin grants the admin role to another account, which then reaches admin settings', async ({ browser }) => {
@@ -32,7 +32,7 @@ test('an admin grants the admin role to another account, which then reaches admi
   })
   expect(created.status(), await created.text()).toBe(201)
   const { account, set_password_url: setPasswordUrl } = (await created.json()).data
-  const roles = (await (await admin.request.get('/api/settings/roles')).json()).roles as Array<{ id: string; name: string }>
+  const roles = (await (await admin.request.get('/api/v1/roles')).json()).data as Array<{ id: string; name: string }>
   const systemAdmin = roles.find((r) => r.name === 'admin')!
   const granted = await admin.request.post(`/api/v1/accounts/${account.id}/roles`, { headers: hdr, data: { role_id: systemAdmin.id } })
   expect(granted.status(), await granted.text()).toBe(201)

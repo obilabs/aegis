@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { api } from '@/lib/api-client'
 
 interface TicketResult {
   id: string
@@ -44,7 +45,7 @@ export function TicketSearch({
       const loaded: TicketResult[] = []
       for (const id of selectedIds) {
         try {
-          const res = await fetch(`/api/portal/search/entities?type=ticket&q=&limit=1&exclude=`)
+          const res = await fetch(`/api/v1/search?type=ticket&q=&limit=1&exclude=`)
           if (res.ok) {
             // Try to load by searching for the ID — fallback to showing the ID
             loaded.push({ id, name: id, subtitle: 'Loading...' })
@@ -71,11 +72,8 @@ export function TicketSearch({
         const allExclude = [...selectedIds, ...excludeIds].join(',')
         const params = new URLSearchParams({ type: 'ticket', q, limit: '8' })
         if (allExclude) params.set('exclude', allExclude)
-        const res = await fetch(`/api/portal/search/entities?${params}`)
-        if (res.ok) {
-          const data = await res.json()
-          setResults(data.entities || [])
-        }
+        const data = await api<{ entities: any[] }>(`/api/v1/search?${params}`)
+        setResults(data.entities || [])
       } catch {
         setResults([])
       } finally {

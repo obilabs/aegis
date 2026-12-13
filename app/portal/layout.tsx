@@ -371,11 +371,8 @@ function PortalShell({
       return
     }
     try {
-      const res = await fetch('/api/portal/telemetry-consent-banner')
-      if (res.ok) {
-        const data = await res.json()
-        setShowTelemetryBanner(!!data.show)
-      }
+      const data = await api<{ show: boolean }>('/api/v1/settings/telemetry/consent-banner')
+      setShowTelemetryBanner(!!data.show)
     } catch { /* non-critical */ }
   }
 
@@ -394,11 +391,8 @@ function PortalShell({
 
   const fetchNotes = async () => {
     try {
-      const res = await fetch('/api/portal/notes')
-      if (res.ok) {
-        const data = await res.json()
-        setNotes(data.notes || [])
-      }
+      const data = await api<{ notes: typeof notes }>('/api/v1/notes')
+      setNotes(data.notes || [])
     } catch { /* non-critical */ }
   }
 
@@ -415,26 +409,20 @@ function PortalShell({
     if (!newNoteContent.trim()) return
     setSavingNote(true)
     try {
-      const res = await fetch('/api/portal/notes', {
+      const note = await api<(typeof notes)[number]>('/api/v1/notes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: newNoteContent.trim() }),
+        json: { content: newNoteContent.trim() },
       })
-      if (res.ok) {
-        const note = await res.json()
-        setNotes([note, ...notes])
-        setNewNoteContent('')
-      }
+      setNotes([note, ...notes])
+      setNewNoteContent('')
     } catch { /* non-critical */ }
     finally { setSavingNote(false) }
   }
 
   const handleDeleteNote = async (noteId: string) => {
     try {
-      const res = await fetch(`/api/portal/notes/${noteId}`, { method: 'DELETE' })
-      if (res.ok) {
-        setNotes(notes.filter(n => n.id !== noteId))
-      }
+      await api(`/api/v1/notes/${noteId}`, { method: 'DELETE' })
+      setNotes(notes.filter(n => n.id !== noteId))
     } catch { /* non-critical */ }
   }
 

@@ -10,15 +10,16 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
 } from '@heroicons/react/24/outline'
+import { api, apiAll, messageOf } from '@/lib/api-client'
 
 interface JobTitle {
   id: string
   name: string
-  department: string | null
+  /** Not stored (core job titles have no department); every title groups under "No Department". */
+  department?: string | null
   description: string | null
   is_active: boolean
   entitlement_count: number
-  created_by_name: string | null
   created_at: string
 }
 
@@ -63,7 +64,7 @@ export default function JobTitlesPage() {
   // New/edit job title
   const [showTitleModal, setShowTitleModal] = useState(false)
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null)
-  const [titleForm, setTitleForm] = useState({ name: '', department: '', description: '' })
+  const [titleForm, setTitleForm] = useState({ name: '', description: '' })
   const [savingTitle, setSavingTitle] = useState(false)
 
   // New/edit entitlement
@@ -87,11 +88,11 @@ export default function JobTitlesPage() {
 
   const fetchJobTitles = async () => {
     try {
-      const res = await fetch('/api/portal/settings/job-titles')
-      if (res.ok) {
-        const data = await res.json()
-        setJobTitles(data.jobTitles || [])
-      }
+      const [rows, counts] = await Promise.all([
+        apiAll<Omit<JobTitle, 'entitlement_count'>>('/api/v1/job-titles?include_inactive=true'),
+        api<{ counts: Record<string, number> }>('/api/v1/job-titles/counts?by=entitlements'),
+      ])
+      setJobTitles(rows.map(jt => ({ ...jt, entitlement_count: counts.counts[jt.id] ?? 0 })))
     } catch (error) {
       console.error('Error fetching job titles:', error)
     } finally {
@@ -102,11 +103,7 @@ export default function JobTitlesPage() {
   const fetchEntitlements = async (jobTitleId: string) => {
     setLoadingEntitlements(true)
     try {
-      const res = await fetch(`/api/portal/settings/job-titles/${jobTitleId}/entitlements`)
-      if (res.ok) {
-        const data = await res.json()
-        setEntitlements(data.entitlements || [])
-      }
+      setEntitlements(await apiAll<Entitlement>(`/api/v1/job-titles/${jobTitleId}/entitlements`))
     } catch (error) {
       console.error('Error fetching entitlements:', error)
     } finally {
@@ -126,13 +123,13 @@ export default function JobTitlesPage() {
 
   // Job Title CRUD
   const handleNewTitle = () => {
-    setTitleForm({ name: '', department: '', description: '' })
+    setTitleForm({ name: '', description: '' })
     setEditingTitleId(null)
     setShowTitleModal(true)
   }
 
   const handleEditTitle = (jt: JobTitle) => {
-    setTitleForm({ name: jt.name, department: jt.department || '', description: jt.description || '' })
+    setTitleForm({ name: jt.name, description: jt.description || '' })
     setEditingTitleId(jt.id)
     setShowTitleModal(true)
   }
@@ -142,22 +139,17 @@ export default function JobTitlesPage() {
     setSavingTitle(true)
     try {
       const url = editingTitleId
-        ? `/api/portal/settings/job-titles/${editingTitleId}`
-        : '/api/portal/settings/job-titles'
-      const res = await fetch(url, {
+        ? `/api/v1/job-titles/${editingTitleId}`
+        : '/api/v1/job-titles'
+      await api(url, {
         method: editingTitleId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(titleForm),
+        json: { name: titleForm.name, description: titleForm.description || null },
       })
-      if (res.ok) {
-        setShowTitleModal(false)
-        fetchJobTitles()
-      } else {
-        const err = await res.json()
-        alert(err.error || 'Failed to save')
-      }
+      setShowTitleModal(false)
+      fetchJobTitles()
     } catch (error) {
       console.error('Error saving job title:', error)
+      alert(messageOf(error, 'Failed to save'))
     } finally {
       setSavingTitle(false)
     }
@@ -166,13 +158,11 @@ export default function JobTitlesPage() {
   const handleDeleteTitle = async (id: string) => {
     if (!confirm('Delete this job title and all its entitlements?')) return
     try {
-      const res = await fetch(`/api/portal/settings/job-titles/${id}`, { method: 'DELETE' })
-      if (res.ok) {
-        setJobTitles(jobTitles.filter(jt => jt.id !== id))
-        if (expandedId === id) {
-          setExpandedId(null)
-          setEntitlements([])
-        }
+      await api(`/api/v1/job-titles/${id}`, { method: 'DELETE' })
+      setJobTitles(jobTitles.filter(jt => jt.id !== id))
+      if (expandedId === id) {
+        setExpandedId(null)
+        setEntitlements([])
       }
     } catch (error) {
       console.error('Error deleting job title:', error)
@@ -215,18 +205,15 @@ export default function JobTitlesPage() {
     setSavingEntitlement(true)
     try {
       const url = editingEntitlementId
-        ? `/api/portal/settings/job-titles/${expandedId}/entitlements/${editingEntitlementId}`
-        : `/api/portal/settings/job-titles/${expandedId}/entitlements`
-      const res = await fetch(url, {
+        ? `/api/v1/job-titles/${expandedId}/entitlements/${editingEntitlementId}`
+        : `/api/v1/job-titles/${expandedId}/entitlements`
+      await api(url, {
         method: editingEntitlementId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entitlementForm),
+        json: entitlementForm,
       })
-      if (res.ok) {
-        setShowEntitlementModal(false)
-        fetchEntitlements(expandedId)
-        fetchJobTitles() // Refresh counts
-      }
+      setShowEntitlementModal(false)
+      fetchEntitlements(expandedId)
+      fetchJobTitles() // Refresh counts
     } catch (error) {
       console.error('Error saving entitlement:', error)
     } finally {
@@ -237,13 +224,9 @@ export default function JobTitlesPage() {
   const handleDeleteEntitlement = async (entId: string) => {
     if (!expandedId) return
     try {
-      const res = await fetch(`/api/portal/settings/job-titles/${expandedId}/entitlements/${entId}`, {
-        method: 'DELETE',
-      })
-      if (res.ok) {
-        setEntitlements(entitlements.filter(e => e.id !== entId))
-        fetchJobTitles() // Refresh counts
-      }
+      await api(`/api/v1/job-titles/${expandedId}/entitlements/${entId}`, { method: 'DELETE' })
+      setEntitlements(entitlements.filter(e => e.id !== entId))
+      fetchJobTitles() // Refresh counts
     } catch (error) {
       console.error('Error deleting entitlement:', error)
     }
@@ -453,16 +436,6 @@ export default function JobTitlesPage() {
                   placeholder="e.g., Software Engineer"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50"
                   autoFocus
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1">Department</label>
-                <input
-                  type="text"
-                  value={titleForm.department}
-                  onChange={(e) => setTitleForm({ ...titleForm, department: e.target.value })}
-                  placeholder="e.g., Engineering"
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50"
                 />
               </div>
               <div>

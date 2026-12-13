@@ -30,6 +30,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { MyHub } from '@/components/dashboard/MyHub'
 import { useFeature } from '@/lib/hooks/useFeatures'
+import { api, apiAll } from '@/lib/api-client'
 
 interface ActivityItem {
   id: string
@@ -139,8 +140,8 @@ export default function DashboardPage() {
 
   // Fetch dashboard preference + permissions first
   useEffect(() => {
-    fetch('/api/portal/dashboard/preference')
-      .then(res => res.ok ? res.json() : null)
+    api<DashboardPreference>('/api/v1/dashboard/preference')
+      .catch(() => null)
       .then((data: DashboardPreference | null) => {
         if (data) {
           setPref(data)
@@ -166,9 +167,7 @@ export default function DashboardPage() {
 
     async function fetchDashboard() {
       try {
-        const res = await fetch('/api/portal/dashboard')
-        if (!res.ok) throw new Error('Failed to fetch dashboard')
-        const data = await res.json()
+        const data = await api<any>('/api/v1/dashboard')
 
         setStats({
           tickets: data.tickets || emptyStats.tickets,
@@ -195,14 +194,12 @@ export default function DashboardPage() {
     fetchDashboard()
 
     // Fetch policy progress and banners for ops view
-    fetch('/api/portal/dashboard/policy-progress')
-      .then(res => res.ok ? res.json() : null)
+    api<any>('/api/v1/dashboard/policy-progress')
       .then(data => { if (data && data.total > 0) setPolicyProgress(data) })
       .catch(() => {})
 
-    fetch('/api/portal/banners')
-      .then(res => res.ok ? res.json() : null)
-      .then(data => { if (data?.banners) setBanners(data.banners) })
+    apiAll<any>('/api/v1/banners')
+      .then(rows => setBanners(rows))
       .catch(() => {})
 
     api<{ count: number }>('/api/v1/requests/approvals?count_only=true')
@@ -213,21 +210,13 @@ export default function DashboardPage() {
   const switchView = (view: 'my-hub' | 'ops') => {
     setCurrentView(view)
     // Persist preference (fire-and-forget)
-    fetch('/api/portal/dashboard/preference', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ view }),
-    }).catch(() => {})
+    api('/api/v1/dashboard/preference', { method: 'POST', json: { view } }).catch(() => {})
   }
 
   const dismissBanner = async (bannerId: string) => {
     setBanners(prev => prev.filter(b => b.id !== bannerId))
     try {
-      await fetch('/api/portal/banners', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ banner_id: bannerId }),
-      })
+      await api('/api/v1/banners', { method: 'POST', json: { banner_id: bannerId } })
     } catch {
       // Dismiss optimistically
     }

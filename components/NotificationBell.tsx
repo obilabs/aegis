@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
+import { api } from '@/lib/api-client'
 
 interface Notice {
   id: string
@@ -47,9 +48,7 @@ export function NotificationBell() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/notifications')
-      if (!res.ok) return
-      const data = await res.json()
+      const data = await api<{ notifications: Notice[]; unread: number }>('/api/v1/notifications')
       setItems(data.notifications || [])
       setUnread(data.unread || 0)
     } catch {
@@ -76,12 +75,8 @@ export function NotificationBell() {
   }, [open])
 
   async function mark(body: { ids: string[] } | { all: true }) {
-    const res = await fetch('/api/portal/notifications', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).catch(() => null)
-    if (res?.ok) await load()
+    const marked = await api('/api/v1/notifications', { method: 'POST', json: body }).then(() => true, () => false)
+    if (marked) await load()
   }
 
   return (

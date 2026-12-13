@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api, apiAll } from '@/lib/api-client'
 
 interface TicketType {
   id: string
@@ -52,11 +53,8 @@ export default function TicketTypesPage() {
   const [editSlaResolution, setEditSlaResolution] = useState('')
 
   useEffect(() => {
-    fetch('/api/portal/settings/ticket-types')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data?.types) setTypes(data.types)
-      })
+    apiAll<TicketType>('/api/v1/settings/ticket-types')
+      .then(rows => setTypes(rows))
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [])
@@ -85,18 +83,7 @@ export default function TicketTypesPage() {
         sla_resolution_minutes: editSlaResolution ? parseInt(editSlaResolution, 10) : null,
       }
 
-      const res = await fetch(`/api/portal/settings/ticket-types/${editing.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to save')
-      }
-
-      const updated = await res.json()
+      const updated = await api<TicketType>(`/api/v1/settings/ticket-types/${editing.id}`, { method: 'PATCH', json: body })
       setTypes(prev => prev.map(t => t.id === updated.id ? updated : t))
       setSaveMsg('Saved')
       setTimeout(() => setSaveMsg(''), 2000)

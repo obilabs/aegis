@@ -14,6 +14,7 @@
  */
 import { NextResponse } from 'next/server'
 import { CoreShapeError, parseCoreBody, type CoreBody, type CORE_ENDPOINTS } from '@obilabs/core'
+import { isDatabaseUnavailable } from '@/lib/db-availability'
 
 type Init = { status?: number; headers?: Record<string, string> }
 
@@ -42,6 +43,14 @@ export function fail(status: number, code: string, message: string, details?: un
   return NextResponse.json({ error }, { status, headers: init.headers })
 }
 
+/**
+ * A refusal whose status is decided at run time (a shared lib returns
+ * `{ status, message }`): the code is the usual one for that status.
+ */
+export function refuse(status: number, message: string, details?: unknown): NextResponse {
+  return fail(status, CODE_BY_STATUS[status] ?? (status >= 500 ? 'internal_error' : 'invalid_request'), message, details)
+}
+
 export const badRequest = (message: string, details?: unknown) => fail(400, 'invalid_request', message, details)
 export const unauthorized = (message = 'Sign in to continue.') => fail(401, 'unauthorized', message)
 export const forbidden = (message = 'You do not have access to this.') => fail(403, 'forbidden', message)
@@ -49,8 +58,21 @@ export const notFound = (message = 'Not found.') => fail(404, 'not_found', messa
 export const conflict = (message: string, details?: unknown) => fail(409, 'conflict', message, details)
 export const tooManyRequests = (message = 'Too many requests. Try again shortly.', init: Init = {}) =>
   fail(429, 'rate_limited', message, undefined, init)
-export const serverError = (message = 'Something went wrong.') => fail(500, 'internal_error', message)
 export const unavailable = (message: string) => fail(503, 'unavailable', message)
+
+/** The reply when no database connection could be had: 503, try again shortly. */
+export const databaseUnavailable = () =>
+  fail(503, 'unavailable', 'The service is busy. Try again shortly.', undefined, { headers: { 'Retry-After': '5' } })
+
+/**
+ * A 500 for an unexpected failure. Pass the caught error as `cause`: when it
+ * only says no database connection could be had (lib/db-availability.ts),
+ * the reply is the 503 above instead, so the caller retries.
+ */
+export function serverError(message = 'Something went wrong.', cause?: unknown): NextResponse {
+  if (cause !== undefined && isDatabaseUnavailable(cause)) return databaseUnavailable()
+  return fail(500, 'internal_error', message)
+}
 
 // ---------------------------------------------------------------------------
 // Lists: `limit` and `cursor` (core listQuery), `next_cursor` in the reply.

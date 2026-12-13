@@ -1,6 +1,6 @@
 'use client'
 
-import { apiAll } from '@/lib/api-client'
+import { api, apiAll, messageOf } from '@/lib/api-client'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 
@@ -267,10 +267,7 @@ export default function DelegationPage() {
 
   const fetchRules = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/settings/delegation/rules')
-      if (!res.ok) throw new Error('Failed to load delegation rules')
-      const data = await res.json()
-      setRules(data.rules || [])
+      setRules(await apiAll<DelegationRule>('/api/v1/settings/delegation/rules'))
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load delegation rules')
     }
@@ -278,10 +275,7 @@ export default function DelegationPage() {
 
   const fetchTransfers = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/settings/delegation/transfers')
-      if (!res.ok) throw new Error('Failed to load delegation transfers')
-      const data = await res.json()
-      setTransfers(data.transfers || [])
+      setTransfers(await apiAll<DelegationTransfer>('/api/v1/settings/delegation/transfers'))
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load delegation transfers')
     }
@@ -338,12 +332,11 @@ export default function DelegationPage() {
     setSavingRule(true)
     try {
       const url = editingRuleId
-        ? `/api/portal/settings/delegation/rules/${editingRuleId}`
-        : '/api/portal/settings/delegation/rules'
-      const res = await fetch(url, {
+        ? `/api/v1/settings/delegation/rules/${editingRuleId}`
+        : '/api/v1/settings/delegation/rules'
+      const failed = await api(url, {
         method: editingRuleId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           name: ruleForm.name,
           description: ruleForm.description,
           delegator_type: ruleForm.delegator_type,
@@ -355,11 +348,10 @@ export default function DelegationPage() {
           is_active: ruleForm.is_active,
           starts_at: ruleForm.starts_at || null,
           ends_at: ruleForm.ends_at || null,
-        }),
-      })
-      if (!res.ok) {
-        const err = await res.json()
-        alert(err.error || 'Failed to save rule')
+        },
+      }).then(() => null, (e: unknown) => e)
+      if (failed) {
+        alert(messageOf(failed, 'Failed to save rule'))
         return
       }
       setShowRuleModal(false)
@@ -373,11 +365,9 @@ export default function DelegationPage() {
 
   const handleDeleteRule = async (id: string) => {
     try {
-      const res = await fetch(`/api/portal/settings/delegation/rules/${id}`, { method: 'DELETE' })
-      if (res.ok) {
-        setRules(rules.filter((r) => r.id !== id))
-        setDeleteTarget(null)
-      }
+      await api(`/api/v1/settings/delegation/rules/${id}`, { method: 'DELETE' })
+      setRules(rules.filter((r) => r.id !== id))
+      setDeleteTarget(null)
     } catch (err) {
       console.error('Error deleting rule:', err)
     }
@@ -421,12 +411,11 @@ export default function DelegationPage() {
     setSavingTransfer(true)
     try {
       const url = editingTransferId
-        ? `/api/portal/settings/delegation/transfers/${editingTransferId}`
-        : '/api/portal/settings/delegation/transfers'
-      const res = await fetch(url, {
+        ? `/api/v1/settings/delegation/transfers/${editingTransferId}`
+        : '/api/v1/settings/delegation/transfers'
+      const failed = await api(url, {
         method: editingTransferId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           delegator_id: transferForm.delegator_id,
           delegate_id: transferForm.delegate_id,
           delegation_type: transferForm.delegation_type,
@@ -435,11 +424,10 @@ export default function DelegationPage() {
           ends_at: transferForm.ends_at,
           notify_on_action: transferForm.notify_on_action,
           reason: transferForm.reason || null,
-        }),
-      })
-      if (!res.ok) {
-        const err = await res.json()
-        alert(err.error || 'Failed to save transfer')
+        },
+      }).then(() => null, (e: unknown) => e)
+      if (failed) {
+        alert(messageOf(failed, 'Failed to save transfer'))
         return
       }
       setShowTransferModal(false)
@@ -453,11 +441,9 @@ export default function DelegationPage() {
 
   const handleDeleteTransfer = async (id: string) => {
     try {
-      const res = await fetch(`/api/portal/settings/delegation/transfers/${id}`, { method: 'DELETE' })
-      if (res.ok) {
-        setTransfers(transfers.filter((t) => t.id !== id))
-        setDeleteTarget(null)
-      }
+      await api(`/api/v1/settings/delegation/transfers/${id}`, { method: 'DELETE' })
+      setTransfers(transfers.filter((t) => t.id !== id))
+      setDeleteTarget(null)
     } catch (err) {
       console.error('Error deleting transfer:', err)
     }
@@ -465,14 +451,11 @@ export default function DelegationPage() {
 
   const handleDeactivateTransfer = async (transfer: DelegationTransfer) => {
     try {
-      const res = await fetch(`/api/portal/settings/delegation/transfers/${transfer.id}`, {
+      await api(`/api/v1/settings/delegation/transfers/${transfer.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: false }),
+        json: { is_active: false },
       })
-      if (res.ok) {
-        await fetchTransfers()
-      }
+      await fetchTransfers()
     } catch (err) {
       console.error('Error deactivating transfer:', err)
     }

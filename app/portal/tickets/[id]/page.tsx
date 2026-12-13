@@ -774,11 +774,7 @@ export default function TicketDetailPage() {
 
   const fetchTemplates = async () => {
     try {
-      const response = await fetch('/api/portal/settings/checklist-templates?active=true')
-      if (response.ok) {
-        const data = await response.json()
-        setChecklistTemplates(data.templates || [])
-      }
+      setChecklistTemplates(await apiAll<any>('/api/v1/settings/checklist-templates?active=true'))
     } catch (error) {
       console.error('Error fetching templates:', error)
     }

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { api, apiAll } from '@/lib/api-client'
 import {
   ArrowLeftIcon,
   PlusIcon,
@@ -255,12 +256,8 @@ export default function AssetCatalogPage() {
 
   const fetchTypes = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/settings/asset-types')
-      if (res.ok) {
-        const data = await res.json()
-        setTypes(data.types || data.data || [])
-        return
-      }
+      setTypes(await apiAll<AssetType>('/api/v1/settings/asset-types'))
+      return
     } catch {
       // API not available yet -- fall back to mock data
     }
@@ -278,13 +275,10 @@ export default function AssetCatalogPage() {
     setSelectedSubtype(null)
     setModels([])
     try {
-      const res = await fetch(`/api/portal/settings/asset-types/${typeId}`)
-      if (res.ok) {
-        const data = await res.json()
-        setSubtypes(data.subtypes || data.data?.subtypes || [])
-        setLoadingSubtypes(false)
-        return
-      }
+      const data = await api<{ subtypes: AssetSubtype[] }>(`/api/v1/settings/asset-types/${typeId}`)
+      setSubtypes(data.subtypes || [])
+      setLoadingSubtypes(false)
+      return
     } catch {
       // fallback
     }
@@ -296,13 +290,9 @@ export default function AssetCatalogPage() {
     setLoadingModels(true)
     setModels([])
     try {
-      const res = await fetch(`/api/portal/settings/asset-models?subtype_id=${subtypeId}`)
-      if (res.ok) {
-        const data = await res.json()
-        setModels(data.models || data.data || [])
-        setLoadingModels(false)
-        return
-      }
+      setModels(await apiAll<AssetModel>(`/api/v1/settings/asset-models?subtype_id=${subtypeId}`))
+      setLoadingModels(false)
+      return
     } catch {
       // fallback
     }
@@ -362,14 +352,13 @@ export default function AssetCatalogPage() {
     try {
       const isEditing = editingItem?.kind === 'type'
       const url = isEditing
-        ? `/api/portal/settings/asset-types/${editingItem.data.id}`
-        : '/api/portal/settings/asset-types'
-      const res = await fetch(url, {
+        ? `/api/v1/settings/asset-types/${editingItem.data.id}`
+        : '/api/v1/settings/asset-types'
+      const saved = await api(url, {
         method: isEditing ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(typeForm),
-      })
-      if (res.ok) {
+        json: typeForm,
+      }).then(() => true, () => false)
+      if (saved) {
         setShowAddType(false)
         setEditingItem(null)
         await fetchTypes()
@@ -425,10 +414,9 @@ export default function AssetCatalogPage() {
 
   const handleToggleTypeActive = async (type: AssetType) => {
     try {
-      await fetch(`/api/portal/settings/asset-types/${type.id}`, {
+      await api(`/api/v1/settings/asset-types/${type.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !type.is_active }),
+        json: { is_active: !type.is_active },
       })
     } catch {
       // Local-only fallback
@@ -461,15 +449,14 @@ export default function AssetCatalogPage() {
     try {
       const isEditing = editingItem?.kind === 'subtype'
       const url = isEditing
-        ? `/api/portal/settings/asset-types/${selectedType.id}/subtypes/${editingItem.data.id}`
-        : `/api/portal/settings/asset-types/${selectedType.id}/subtypes`
+        ? `/api/v1/settings/asset-subtypes/${editingItem.data.id}`
+        : `/api/v1/settings/asset-types/${selectedType.id}/subtypes`
       const payload = { ...subtypeForm, slug: slugify(subtypeForm.name) }
-      const res = await fetch(url, {
+      const saved = await api(url, {
         method: isEditing ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (res.ok) {
+        json: payload,
+      }).then(() => true, () => false)
+      if (saved) {
         setShowAddSubtype(false)
         setEditingItem(null)
         fetchSubtypes(selectedType.id)
@@ -503,10 +490,9 @@ export default function AssetCatalogPage() {
   const handleToggleSubtypeActive = async (subtype: AssetSubtype) => {
     if (!selectedType) return
     try {
-      await fetch(`/api/portal/settings/asset-types/${selectedType.id}/subtypes/${subtype.id}`, {
+      await api(`/api/v1/settings/asset-subtypes/${subtype.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !subtype.is_active }),
+        json: { is_active: !subtype.is_active },
       })
     } catch {
       // fallback
@@ -545,20 +531,19 @@ export default function AssetCatalogPage() {
     try {
       const isEditing = editingItem?.kind === 'model'
       const url = isEditing
-        ? `/api/portal/settings/asset-models/${editingItem.data.id}`
-        : '/api/portal/settings/asset-models'
+        ? `/api/v1/settings/asset-models/${editingItem.data.id}`
+        : '/api/v1/settings/asset-models'
       const payload = {
         ...modelForm,
         subtype_id: selectedSubtype.id,
         eol_date: modelForm.eol_date || null,
         eos_date: modelForm.eos_date || null,
       }
-      const res = await fetch(url, {
+      const saved = await api(url, {
         method: isEditing ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (res.ok) {
+        json: payload,
+      }).then(() => true, () => false)
+      if (saved) {
         setShowAddModel(false)
         setEditingItem(null)
         fetchModels(selectedSubtype.id)
@@ -598,10 +583,9 @@ export default function AssetCatalogPage() {
 
   const handleToggleModelActive = async (model: AssetModel) => {
     try {
-      await fetch(`/api/portal/settings/asset-models/${model.id}`, {
+      await api(`/api/v1/settings/asset-models/${model.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !model.is_active }),
+        json: { is_active: !model.is_active },
       })
     } catch {
       // fallback

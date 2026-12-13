@@ -4,57 +4,6 @@ import { registry, CoreErrorSchema } from './registry'
 const uuid = () => z.string().uuid()
 
 // ---------------------------------------------------------------------------
-// Portal: Dashboard
-// ---------------------------------------------------------------------------
-
-registry.registerPath({
-  method: 'get',
-  path: '/api/portal/dashboard',
-  summary: 'Dashboard summary',
-  description: 'Returns aggregated dashboard data (ticket counts, SLA metrics, recent activity).',
-  tags: ['Portal — Dashboard'],
-  security: [{ BearerAuth: [] }],
-  responses: {
-    200: { description: 'Dashboard summary data' },
-  },
-})
-
-registry.registerPath({
-  method: 'get',
-  path: '/api/portal/dashboard/policy-progress',
-  summary: 'Policy review progress',
-  description: 'Returns the authenticated user\'s policy acknowledgment progress.',
-  tags: ['Portal — Dashboard'],
-  security: [{ BearerAuth: [] }],
-  responses: {
-    200: {
-      description: 'Policy progress',
-      content: {
-        'application/json': {
-          schema: z.object({
-            acknowledged: z.number().int(),
-            total: z.number().int(),
-            percentage: z.number(),
-          }).openapi('PolicyProgress'),
-        },
-      },
-    },
-  },
-})
-
-registry.registerPath({
-  method: 'get',
-  path: '/api/portal/dashboard/training-progress',
-  summary: 'Training completion progress',
-  description: 'Returns assigned training articles with completion status for the authenticated user.',
-  tags: ['Portal — Dashboard'],
-  security: [{ BearerAuth: [] }],
-  responses: {
-    200: { description: 'Training progress with article-level detail' },
-  },
-})
-
-// ---------------------------------------------------------------------------
 // Portal: AI Chat
 // ---------------------------------------------------------------------------
 

@@ -4,7 +4,7 @@
  * The devices holding a device license (migration 113): each seat is a
  * device_license link from an asset. Admins give and take back seats here;
  * an asset that is retired or deleted gives its seats back by itself.
- * Reads and writes /api/portal/settings/services/[id]/licenses/[licenseId]/devices.
+ * Reads and writes /api/v1/settings/services/[id]/licenses/[licenseId]/devices.
  */
 import { apiAll } from '@/lib/api-client'
 import Link from 'next/link'
@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { isRetiredAssetStatus } from '@/lib/asset-schema'
+import { api, ApiError, messageOf } from '@/lib/api-client'
 
 interface Device { asset_id: string; name: string; asset_tag: string | null; status: string | null; former: boolean }
 interface AssetOption { id: string; name: string; asset_tag: string | null; status: string | null }
@@ -29,7 +30,7 @@ export function DeviceSeatsPanel({
   /** Called after a seat is given or taken back (to refresh the seat count). */
   onChange?: () => void
 }) {
-  const base = `/api/portal/settings/services/${serviceId}/licenses/${licenseId}/devices`
+  const base = `/api/v1/settings/services/${serviceId}/licenses/${licenseId}/devices`
   const [devices, setDevices] = useState<Device[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -41,12 +42,12 @@ export function DeviceSeatsPanel({
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
-    const res = await fetch(base)
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) setError(data.error || 'Could not load the devices')
-    else {
+    try {
+      const data = await api<{ devices: Device[]; canEdit: boolean }>(base)
       setDevices(data.devices || [])
       setCanEdit(data.canEdit === true)
+    } catch (err) {
+      setError(messageOf(err, 'Could not load the devices'))
     }
     setLoaded(true)
   }, [base])
@@ -67,21 +68,19 @@ export function DeviceSeatsPanel({
     if (!newAsset) return
     setBusy(true)
     setError('')
-    const res = await fetch(base, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assetId: newAsset, confirm_no_free_seat: confirmNoFreeSeat }),
-    })
-    const data = await res.json().catch(() => ({}))
+    try {
+      await api(base, { method: 'POST', json: { assetId: newAsset, confirm_no_free_seat: confirmNoFreeSeat } })
+    } catch (err) {
+      setBusy(false)
+      const details = err instanceof ApiError ? (err.details as { needs_confirm?: boolean } | undefined) : undefined
+      if (err instanceof ApiError && err.status === 409 && details?.needs_confirm) {
+        setConfirm(err.message)
+        return
+      }
+      setError(messageOf(err, 'That did not save'))
+      return
+    }
     setBusy(false)
-    if (res.status === 409 && data.needs_confirm) {
-      setConfirm(data.error)
-      return
-    }
-    if (!res.ok) {
-      setError(data.error || 'That did not save')
-      return
-    }
     setConfirm(null)
     setAdding(false)
     setNewAsset('')
@@ -92,17 +91,14 @@ export function DeviceSeatsPanel({
   async function takeBack(d: Device) {
     setBusy(true)
     setError('')
-    const res = await fetch(base, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assetId: d.asset_id }),
-    })
-    const data = await res.json().catch(() => ({}))
-    setBusy(false)
-    if (!res.ok) {
-      setError(data.error || 'That did not save')
+    try {
+      await api(base, { method: 'DELETE', json: { assetId: d.asset_id } })
+    } catch (err) {
+      setBusy(false)
+      setError(messageOf(err, 'That did not save'))
       return
     }
+    setBusy(false)
     await load()
     onChange?.()
   }

@@ -131,7 +131,7 @@ Mirror of onboarding but in reverse:
 ### Operations Board API
 
 ```
-GET /api/portal/operations/board?type=onboarding&status=active
+GET /api/v1/operations/board?type=onboarding&status=active
 ```
 
 Returns the matrix data:
@@ -164,7 +164,7 @@ Returns the matrix data:
 ### Batch Complete API
 
 ```
-POST /api/portal/operations/batch-complete
+POST /api/v1/operations/batch-complete
 {
   "service_category": "google_workspace",
   "task_ids": ["task-1", "task-2", "task-3"]
@@ -174,17 +174,17 @@ POST /api/portal/operations/batch-complete
 ### Job Title Entitlements API
 
 ```
-GET  /api/portal/settings/job-titles                    — list job titles
-POST /api/portal/settings/job-titles                    — create job title
-GET  /api/portal/settings/job-titles/:id/entitlements   — list entitlements
-POST /api/portal/settings/job-titles/:id/entitlements   — add entitlement
-DELETE /api/portal/settings/job-titles/:id/entitlements/:eid — remove
+GET  /api/v1/job-titles                    — list job titles
+POST /api/v1/job-titles                    — create job title
+GET  /api/v1/job-titles/:id/entitlements   — list entitlements
+POST /api/v1/job-titles/:id/entitlements   — add entitlement
+DELETE /api/v1/job-titles/:id/entitlements/:eid — remove
 ```
 
 ### Initiate Onboarding API
 
 ```
-POST /api/portal/operations/onboard
+POST /api/v1/operations/onboard
 {
   "job_title_id": "...",
   "person": {

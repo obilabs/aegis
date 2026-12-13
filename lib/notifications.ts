@@ -10,7 +10,7 @@
  * with email not configured they are simply not sent.
  *
  * The bell in the portal header (components/NotificationBell.tsx) lists them;
- * /api/portal/notifications reads them and marks them read.
+ * /api/v1/notifications reads them and marks them read.
  */
 
 import { pool } from '@/lib/db'

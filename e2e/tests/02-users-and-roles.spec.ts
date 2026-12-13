@@ -108,8 +108,7 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
   const perms = (await (await r.get('/api/v1/permissions')).json()).data
   expect(perms.adminAccess).toBe(false)
 
-  const admin = await (await ctx.request.get('/api/settings/roles')).json()
-  const roles: Array<{ id: string; name: string }> = admin.roles || admin
+  const roles = (await (await ctx.request.get('/api/v1/roles')).json()).data as Array<{ id: string; name: string }>
   const adminRole = roles.find((x) => x.name === 'admin')!
   const hrRole = roles.find((x) => x.name === 'HR')!
   expect(adminRole && hrRole).toBeTruthy()
@@ -122,7 +121,7 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
   expect((await r.post('/api/v1/accounts/invitations', {
     headers: hdr, data: { email: 'x-admin@e2e.example.com', first_name: 'X', last_name: 'Admin', role_id: adminRole.id },
   })).status()).toBe(403)
-  expect((await r.patch(`/api/settings/roles/${hrRole.id}`, {
+  expect((await r.patch(`/api/v1/roles/${hrRole.id}`, {
     headers: hdr, data: { permissions: { permissions: ['admin:full'], ticket_access: 'all' } },
   })).status()).toBe(403)
   const session = await (await r.get('/api/auth/get-session')).json()

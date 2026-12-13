@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api, apiAll } from '@/lib/api-client'
 import {
   EnvelopeIcon,
   PlusIcon,
@@ -32,11 +33,7 @@ export default function CompanyEmailPage() {
 
   const fetchDomains = async () => {
     try {
-      const res = await fetch('/api/settings/domains')
-      if (res.ok) {
-        const data = await res.json()
-        setDomains(data.domains || [])
-      }
+      setDomains(await apiAll<any>('/api/v1/settings/organization-domains'))
     } catch (error) {
       console.error('Failed to fetch domains:', error)
     } finally {
@@ -49,22 +46,18 @@ export default function CompanyEmailPage() {
     if (!newDomain.trim()) return
 
     try {
-      const res = await fetch('/api/settings/domains', {
+      await api('/api/v1/settings/organization-domains', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           domain: newDomain.toLowerCase().replace('@', ''),
           domain_type: 'internal',
           auto_approve_users: true,
           require_email_verification: false,
-        }),
+        },
       })
-
-      if (res.ok) {
-        fetchDomains()
-        setNewDomain('')
-        setShowAddForm(false)
-      }
+      fetchDomains()
+      setNewDomain('')
+      setShowAddForm(false)
     } catch (error) {
       console.error('Failed to add domain:', error)
     }
@@ -74,7 +67,7 @@ export default function CompanyEmailPage() {
     if (!confirm('Remove this email domain?')) return
 
     try {
-      await fetch(`/api/settings/domains/${id}`, { method: 'DELETE' })
+      await api(`/api/v1/settings/organization-domains/${id}`, { method: 'DELETE' })
       fetchDomains()
     } catch (error) {
       console.error('Failed to delete domain:', error)

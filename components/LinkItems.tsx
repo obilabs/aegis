@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { api } from '@/lib/api-client'
 
 export type LinkableType = 'asset' | 'ticket' | 'kb_article' | 'document'
 
@@ -103,11 +104,8 @@ export function LinkItems({
         const excludeIds = items.filter(i => i.entityType === type).map(i => i.id).join(',')
         const params = new URLSearchParams({ type, q: query, limit: '5' })
         if (excludeIds) params.set('exclude', excludeIds)
-        const res = await fetch(`/api/portal/search/entities?${params}`)
-        if (res.ok) {
-          const data = await res.json()
-          setResults(data.entities || [])
-        }
+        const data = await api<{ entities: any[] }>(`/api/v1/search?${params}`)
+        setResults(data.entities || [])
       } catch {
         setResults([])
       } finally {
