@@ -5,22 +5,29 @@ import { useEffect, useState } from 'react'
 
 interface AuditEntry {
   id: string
-  actor_type: 'user' | 'provider_user' | 'system' | 'api'
+  actor_type: 'account' | 'api_key' | 'system' | 'provider_user'
   actor_name: string
   actor_email: string
   provider_name?: string
   action: string
   action_category: string
-  entity_type: string
-  entity_id: string
-  entity_name?: string
-  changed_fields?: string[]
-  success: boolean
+  target_type: string | null
+  target_id: string | null
+  target_name?: string | null
+  changed_fields?: string[] | null
+  outcome: 'success' | 'failure' | 'partial' | 'blocked'
   actor_ip?: string
   created_at: string
 }
 
-type FilterActorType = 'all' | 'user' | 'provider_user' | 'system'
+type FilterActorType = 'all' | 'account' | 'api_key' | 'provider_user' | 'system'
+
+const ACTOR_LABEL: Record<AuditEntry['actor_type'], string> = {
+  account: 'user',
+  api_key: 'API key',
+  system: 'system',
+  provider_user: 'MSP',
+}
 type FilterAction = 'all' | 'create' | 'read' | 'update' | 'delete' | 'login' | 'export'
 
 export default function ActivityLogPage() {
@@ -44,10 +51,10 @@ export default function ActivityLogPage() {
 
   const getActorTypeColor = (type: string) => {
     switch (type) {
-      case 'user': return 'bg-blue-500/20 text-blue-400'
+      case 'account': return 'bg-blue-500/20 text-blue-400'
       case 'provider_user': return 'bg-purple-500/20 text-purple-400'
       case 'system': return 'bg-slate-500/20 text-slate-400'
-      case 'api': return 'bg-cyan-500/20 text-cyan-400'
+      case 'api_key': return 'bg-cyan-500/20 text-cyan-400'
       default: return 'bg-slate-500/20 text-slate-400'
     }
   }
@@ -99,18 +106,18 @@ export default function ActivityLogPage() {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   }
 
-  const entityTypes = ['all', ...new Set(entries.map(e => e.entity_type))]
+  const entityTypes = ['all', ...new Set(entries.map(e => e.target_type ?? 'other'))]
 
   const filteredEntries = entries.filter(entry => {
     if (actorFilter !== 'all' && entry.actor_type !== actorFilter) return false
     if (actionFilter !== 'all' && entry.action !== actionFilter) return false
-    if (entityFilter !== 'all' && entry.entity_type !== entityFilter) return false
+    if (entityFilter !== 'all' && (entry.target_type ?? 'other') !== entityFilter) return false
     if (searchQuery) {
       const query = searchQuery.toLowerCase()
       return (
         entry.actor_name.toLowerCase().includes(query) ||
         entry.actor_email.toLowerCase().includes(query) ||
-        entry.entity_name?.toLowerCase().includes(query) ||
+        entry.target_name?.toLowerCase().includes(query) ||
         entry.provider_name?.toLowerCase().includes(query)
       )
     }
@@ -118,7 +125,7 @@ export default function ActivityLogPage() {
   })
 
   const providerActionCount = entries.filter(e => e.actor_type === 'provider_user').length
-  const failedActionCount = entries.filter(e => !e.success).length
+  const failedActionCount = entries.filter(e => e.outcome !== 'success').length
 
   if (loading) {
     return (
@@ -221,7 +228,8 @@ export default function ActivityLogPage() {
             className="px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50"
           >
             <option value="all">All Actors</option>
-            <option value="user">Internal Users</option>
+            <option value="account">Internal Users</option>
+            <option value="api_key">API keys</option>
             <option value="provider_user">Provider Users (MSP)</option>
             <option value="system">System</option>
           </select>
@@ -270,10 +278,10 @@ export default function ActivityLogPage() {
       <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
         <div className="divide-y divide-slate-800">
           {filteredEntries.map((entry) => (
-            <div key={entry.id} className={`px-5 py-4 hover:bg-slate-800/50 transition-colors ${!entry.success ? 'bg-red-500/5' : ''}`}>
+            <div key={entry.id} className={`px-5 py-4 hover:bg-slate-800/50 transition-colors ${entry.outcome !== 'success' ? 'bg-red-500/5' : ''}`}>
               <div className="flex items-start gap-4">
                 {/* Action Icon */}
-                <div className={`h-10 w-10 rounded-lg flex items-center justify-center ${getActionColor(entry.action, entry.success)}`}>
+                <div className={`h-10 w-10 rounded-lg flex items-center justify-center ${getActionColor(entry.action, entry.outcome === 'success')}`}>
                   {getActionIcon(entry.action)}
                 </div>
 
@@ -282,24 +290,24 @@ export default function ActivityLogPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-medium text-white">{entry.actor_name}</span>
                     <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded ${getActorTypeColor(entry.actor_type)}`}>
-                      {entry.actor_type === 'provider_user' ? 'MSP' : entry.actor_type}
+                      {ACTOR_LABEL[entry.actor_type] ?? entry.actor_type}
                     </span>
                     {entry.provider_name && (
                       <span className="text-xs text-purple-400">via {entry.provider_name}</span>
                     )}
-                    {!entry.success && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-red-500/20 text-red-400">FAILED</span>
+                    {entry.outcome !== 'success' && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-red-500/20 text-red-400">{entry.outcome.toUpperCase()}</span>
                     )}
                   </div>
                   
                   <p className="text-sm text-slate-400 mt-1">
                     <span className="capitalize">{entry.action}</span>
                     {' '}
-                    <span className="text-slate-500">{entry.entity_type.replace('_', ' ')}</span>
-                    {entry.entity_name && (
+                    <span className="text-slate-500">{(entry.target_type ?? '').replace('_', ' ')}</span>
+                    {entry.target_name && (
                       <>
                         {' → '}
-                        <span className="text-slate-300">{entry.entity_name}</span>
+                        <span className="text-slate-300">{entry.target_name}</span>
                       </>
                     )}
                   </p>

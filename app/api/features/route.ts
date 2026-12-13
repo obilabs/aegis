@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { headers } from 'next/headers';
-import { pool } from '@/lib/db';
+import { featureChoices } from '@/lib/feature-flags';
 import { getOrgId } from '@/lib/org';
 import { FEATURES, needsAcknowledgement } from '@/lib/features';
 
@@ -77,37 +77,21 @@ export async function GET() {
       return NextResponse.json({ features: getDefaultFeatures() });
     }
 
-    // Try to get features from database
-    try {
-      const result = await pool.query(
-        `SELECT * FROM get_organization_features($1)`,
-        [organizationId]
-      );
-
-      if (result.rows.length > 0) {
-        return NextResponse.json({
-          // The code is the list of features and their maturity; a stored
-          // row for a key this build does not define is not shown.
-          features: result.rows
-            .filter((r: Record<string, unknown>) => Object.prototype.hasOwnProperty.call(FEATURES, r.feature_key as string))
-            .map((r: Record<string, unknown>) => {
-              const f = FEATURES[r.feature_key as string]
-              return normalizeFeature({
-                ...r,
-                maturity: f.maturity,
-                badge_text: f.badgeText,
-                badge_color: f.badgeColor,
-                can_enable: true,
-                requires_beta_ack: needsAcknowledgement(f.maturity),
-              })
-            }),
-        });
-      }
-    } catch {
-      // Database function might not exist yet, fall back to defaults
-    }
-
-    return NextResponse.json({ features: getDefaultFeatures() });
+    // The registry is the code; the organization's choices are core
+    // feature_flags rows. A feature with no choice uses its default.
+    const choices = await featureChoices(organizationId)
+    return NextResponse.json({
+      features: getDefaultFeatures().map(f => {
+        const chosen = choices.get(f.feature_key)
+        if (chosen === undefined) return f
+        return normalizeFeature({
+          ...f,
+          is_enabled: chosen,
+          // An enabled feature that asks for an acknowledgement was acknowledged to turn it on.
+          beta_acknowledged: chosen && f.requires_beta_ack,
+        })
+      }),
+    });
   } catch (error) {
     console.error('Error fetching features:', error);
     return NextResponse.json(

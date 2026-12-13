@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server'
 
 vi.mock('@/lib/require-scope', () => ({ requireScope: vi.fn() }))
 vi.mock('@/lib/mtp-pairings', () => ({ revokePairing: vi.fn() }))
-vi.mock('@/lib/audit', () => ({ logAudit: vi.fn() }))
+vi.mock('@/lib/db', () => ({ pool: { query: vi.fn() } }))
+vi.mock('@/lib/audit', async (importOriginal) => ({ ...(await importOriginal<object>()), logAudit: vi.fn() }))
 
 import { requireScope } from '@/lib/require-scope'
 import { revokePairing } from '@/lib/mtp-pairings'
@@ -48,6 +49,11 @@ describe('POST /api/v1/mtp/revoke — MSP self-revoke', () => {
     expect(logAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'api_key.revoke', actionCategory: 'delete', entityId: 'key-1' }),
     )
+    // The pairing key is the actor; the asserted MSP person and ticket ride with it.
+    expect(vi.mocked(logAudit).mock.calls[0][0].actor).toEqual({
+      type: 'api_key', keyId: 'key-1', keyType: 'mtp_pairing', accountId: null,
+      email: 'tech@msp.example', actionTicket: 'MTP-123',
+    })
   })
 
   it('passes through the requireScope response (401/403/412) unchanged', async () => {

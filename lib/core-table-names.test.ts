@@ -13,8 +13,10 @@ const DIRS = ['app', 'lib', 'mcp', 'components', 'scripts', 'database']
 const FILES = ['instrumentation.ts', 'middleware.ts', 'docker-entrypoint.sh']
 const SELF = 'lib/core-table-names.test.ts'
 
-// Better Auth's default table names and Aegis's tables from before the move.
-const RETIRED = /\b(FROM|JOIN|INTO|UPDATE|TABLE|REFERENCES)\s+(public\.)?(users|contacts|"user"|"session"|"account"|"verification"|user_roles)(?![\w"])/
+// Better Auth's default table names and Aegis's tables from before the move
+// (audit_log → core audit_logs; organization_feature_flags and
+// feature_registry → core feature_flags plus the registry in code).
+const RETIRED = /\b(FROM|JOIN|INTO|UPDATE|TABLE|REFERENCES)\s+(public\.)?(users|contacts|"user"|"session"|"account"|"verification"|user_roles|audit_log|organization_feature_flags|feature_registry)(?![\w"])/
 
 function walk(dir: string): string[] {
   let out: string[] = []
@@ -36,6 +38,10 @@ describe('core table names', () => {
     expect(RETIRED.test('INSERT INTO user_roles (')).toBe(true)
     expect(RETIRED.test('SELECT id FROM accounts WHERE')).toBe(false)
     expect(RETIRED.test('JOIN people p ON')).toBe(false)
+    expect(RETIRED.test('INSERT INTO audit_log (')).toBe(true)
+    expect(RETIRED.test('INSERT INTO audit_logs (')).toBe(false)
+    expect(RETIRED.test('SELECT enabled FROM organization_feature_flags')).toBe(true)
+    expect(RETIRED.test('SELECT is_enabled FROM feature_flags')).toBe(false)
   })
 
   it('no SQL in the repo names a retired table', () => {

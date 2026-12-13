@@ -4,7 +4,6 @@ import { pool } from '@/lib/db'
 import { requireSetupToken } from '@/lib/first-run-guard'
 import { destroySetupToken } from '@/lib/first-run-token'
 import { seedSystemArticles } from '@/lib/seed-articles'
-import { seedFeatureRegistry } from '@/lib/seed-feature-registry'
 import { seedPolicyArticles } from '@/lib/seed-policies'
 import { seedTrainingArticles } from '@/lib/seed-training'
 import { seedProcedureArticles } from '@/lib/seed-procedures'
@@ -336,18 +335,6 @@ export async function POST(request: NextRequest) {
          ON CONFLICT DO NOTHING`,
         [orgId, item.name, item.slug, item.short_description, item.description, item.category_id || null, item.item_type, item.icon, item.approval_chain, item.estimated_fulfillment_days, item.auto_category, item.request_form]
       )
-    }
-
-    // Seed feature_registry from lib/features.ts. This is the FK target
-    // for organization_feature_flags — without it, every /api/features/
-    // enable call silently fails on FK constraint even though the API
-    // returns success (latent bug caught during Phase 4a AI Chat enable
-    // on 2026-07-05). Idempotent; safe to re-run.
-    try {
-      const result = await seedFeatureRegistry()
-      console.log(`[Setup] feature_registry: ${result.inserted} inserted, ${result.updated} updated`)
-    } catch (err) {
-      console.error('[Setup] Failed to seed feature_registry:', err)
     }
 
     // Seed system KB articles (admin guide)

@@ -7,6 +7,7 @@ import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { isFeatureOn } from '@/lib/feature-flags'
 
 interface AIProcessRequest {
   action: string
@@ -58,12 +59,7 @@ export async function POST(request: NextRequest) {
     const orgId = await getOrgId()
 
     // Check if AI editor feature is enabled
-    const featureCheck = await query<{ enabled: boolean }>(
-      `SELECT enabled FROM organization_feature_flags
-       WHERE organization_id = $1 AND feature_key = 'ai_editor'`,
-      [orgId]
-    )
-    if (featureCheck.length === 0 || !featureCheck[0].enabled) {
+    if (!(await isFeatureOn(orgId, 'ai_editor'))) {
       return NextResponse.json(
         { success: false, error: 'AI Editor is not enabled. Enable it in Settings > Features.' },
         { status: 403 }

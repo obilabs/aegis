@@ -1,4 +1,5 @@
 import { requireScope } from '@/lib/require-scope'
+import { apiAuditActor, getClientIp, logAudit } from '@/lib/audit'
 import { actsAsAccount } from '@/lib/api-auth'
 import { getTicketAccessFilter } from '@/lib/permissions'
 import { pool } from '@/lib/db'
@@ -152,6 +153,14 @@ export async function POST(request: NextRequest) {
     ])
 
     const ticket = result.rows[0]
+    logAudit({
+      orgId: ctx.orgId,
+      actor: apiAuditActor(ctx, request.headers),
+      action: 'ticket.create', actionCategory: 'create',
+      entityType: 'ticket', entityId: ticket.id, entityName: `${ticket.prefix}-${ticket.ticket_number}`,
+      newValues: { subject, priority: priority || 'medium', source: source || 'api' },
+      actorIp: getClientIp(request.headers),
+    })
     return NextResponse.json({
       data: {
         id: ticket.id,

@@ -56,6 +56,7 @@ function mockClient(opts: { ticket?: typeof TICKET | null; statusOk?: boolean; u
       if (sql.includes('INSERT INTO ticket_replies')) {
         return { rows: [{ id: 'reply-1' }] }
       }
+      if (sql.includes('INSERT INTO audit_logs')) return { rowCount: 1, rows: [{ id: 'audit-1' }] }
       return { rows: [] }
     }),
     release: vi.fn(),
@@ -132,7 +133,7 @@ describe('atomicity', () => {
 
     const sql = calls.map((c) => c.sql)
     const begin = sql.findIndex((s) => s.includes('BEGIN'))
-    const audit = sql.findIndex((s) => s.includes('INSERT INTO audit_log'))
+    const audit = sql.findIndex((s) => s.includes('INSERT INTO audit_logs'))
     const commit = sql.findIndex((s) => s.includes('COMMIT'))
 
     expect(begin).toBeGreaterThanOrEqual(0)
@@ -140,6 +141,18 @@ describe('atomicity', () => {
     // The audit row is INSERTed BEFORE commit — not fire-and-forget after it.
     expect(commit).toBeGreaterThan(audit)
     expect(sqlOf(calls)).toContain('INSERT INTO ticket_field_changes')
+  })
+
+  it('records the pairing key as the actor, with the asserted person and action ticket', async () => {
+    const { calls } = mockClient()
+    await writeTicketUpdate('t-1', CTX, { comment: { body: 'done', isInternal: false } })
+    const audit = find(calls, 'INSERT INTO audit_logs')!
+    expect(audit.params[1]).toBe('api_key')        // actor_type
+    expect(audit.params[2]).toBe('key-1')          // actor_id = the pairing key
+    expect(audit.params[4]).toBe('dana@msp.test')  // actor_email = asserted person
+    expect(audit.params[6]).toBe('mtp.ticket.write')
+    const after = JSON.parse(audit.params[12] as string)
+    expect(after._audit).toMatchObject({ key_type: 'mtp_pairing', action_ticket: 'MTP-12345678' })
   })
 
   it('locks the ticket row so concurrent writers record real transitions', async () => {

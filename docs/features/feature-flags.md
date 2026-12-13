@@ -78,44 +78,30 @@ import { NavItemWithFeature } from '@/components/features/FeatureGate';
 ### 4. Server-Side (API Routes)
 
 ```ts
-import { FEATURES, isFeatureAvailable } from '@/lib/features';
+import { isFeatureOn } from '@/lib/feature-flags';
 
 export async function GET(request: Request) {
-  // Check if feature exists and is available
-  if (!isFeatureAvailable('sla_management')) {
-    return Response.json({ error: 'Feature not available' }, { status: 404 });
-  }
-  
-  // Check if feature is enabled for organization (requires DB query)
-  const result = await db.query(
-    `SELECT is_feature_enabled_v2($1, $2) as enabled`,
-    [organizationId, 'sla_management']
-  );
-  
-  if (!result.rows[0]?.enabled) {
+  // The organization's choice, else the feature's default; unknown keys are off.
+  if (!(await isFeatureOn(organizationId, 'sla_management'))) {
     return Response.json({ error: 'Feature not enabled' }, { status: 403 });
   }
-  
+
   // ... rest of handler
 }
 ```
 
 ## Database Schema
 
-### feature_registry
-Defines all available features with their metadata:
-- `feature_key` - Unique identifier
-- `status` - stable, beta, alpha, coming_soon, deprecated
-- `introduced_version` - When feature was added
-- `stable_version` - When feature becomes stable
-- `default_enabled` - Whether enabled by default
-- `can_disable` - Whether feature can be disabled
+The registry is code: `FEATURES` in `lib/features.ts`, checked at startup by
+core's `defineFeatures()` (`lib/feature-flags.ts`). There is no registry table.
 
-### organization_feature_flags
-Per-organization overrides:
-- `enabled` - Whether feature is enabled
-- `beta_acknowledged` - Whether user acknowledged beta status
-- `enabled_by` - Who enabled the feature
+### feature_flags (core)
+The organization's choices, one row per feature it has turned on or off:
+- `feature_key` - the key from `FEATURES`
+- `is_enabled` - the choice
+- `updated_by` / `updated_at` - who changed it and when
+
+A feature with no row uses its `defaultEnabled`. Write with `setFeature()`.
 
 ## Adding New Features
 
@@ -141,21 +127,7 @@ export const FEATURES: Record<string, Feature> = {
 };
 ```
 
-2. Add to database migration:
-
-```sql
-INSERT INTO feature_registry (
-  feature_key, feature_name, description, category, status,
-  introduced_version, stable_version, default_enabled, can_disable,
-  icon, badge_text, badge_color
-) VALUES (
-  'my_new_feature', 'My New Feature', 'Description', 'advanced', 'beta',
-  '1.0.0', '1.3.0', false, true,
-  'Sparkles', 'BETA', 'yellow'
-);
-```
-
-3. Wrap your feature UI:
+2. Wrap your feature UI:
 
 ```tsx
 <FeatureGate feature="my_new_feature">
@@ -172,12 +144,6 @@ When a feature is ready to move from beta to stable:
    - Remove `badgeText` and `badgeColor`
    - Set `defaultEnabled: true` if appropriate
 
-2. Update database:
-```sql
-UPDATE feature_registry 
-SET status = 'stable', badge_text = NULL, badge_color = NULL
-WHERE feature_key = 'my_feature';
-```
 
 ## Current Feature Status
 

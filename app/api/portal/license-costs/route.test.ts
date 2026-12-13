@@ -126,13 +126,13 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     return { rows: people.map(({ id: pid, reports_to_id, department_id, former }) => ({ id: pid, reports_to_id, department_id, former })) }
   }
   if (/FROM departments WHERE organization_id/.test(s)) return { rows: departments }
-  if (/FROM audit_log/.test(s)) {
+  if (/FROM audit_logs/.test(s)) {
     const hit = audit.some(a => a.userId === params[1] && a.action === 'license_costs.view_all')
     return { rows: hit ? [{}] : [], rowCount: hit ? 1 : 0 }
   }
   // Before the account lookup: the audit INSERT may name the actor with a sub-select.
-  if (/INSERT INTO audit_log/.test(s)) {
-    audit.push({ userId: params[1] as string, action: params[5] as string })
+  if (/INSERT INTO audit_logs/.test(s)) {
+    audit.push({ userId: params[3] as string, action: params[6] as string })
     return { rows: [], rowCount: 1 }
   }
   if (/FROM accounts WHERE id::text = \$1/.test(s)) return { rows: [{ name: 'Someone' }], rowCount: 1 }

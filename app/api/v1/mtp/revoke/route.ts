@@ -3,7 +3,7 @@
  *
  * MSP self-revocation: the presenting pairing key revokes ITSELF (kill switch).
  * Actor-asserted (X-Aegis-* headers, enforced by requireScope) + audited.
- * Touches ONLY api_keys (via revokePairing) + audit_log — NEVER any ITSM data
+ * Touches ONLY api_keys (via revokePairing) + audit_logs — NEVER any ITSM data
  * (design D5: revoke severs MSP access; it does not offboard/delete anything else).
  *
  * Auth: bearer Aegis MTP pairing key (key_type mtp_pairing). requireScope authenticates it, confines
@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireScope } from '@/lib/require-scope'
 import { revokePairing } from '@/lib/mtp-pairings'
-import { logAudit } from '@/lib/audit'
+import { apiAuditActor, getClientIp, logAudit } from '@/lib/audit'
 
 export async function POST(request: NextRequest) {
   const ctx = await requireScope(request, 'tickets:read', { requireActorAssertion: true })
@@ -35,13 +35,14 @@ export async function POST(request: NextRequest) {
 
   logAudit({
     orgId: ctx.orgId,
-    userId: ctx.userId,             // = api_keys.created_by (issuing admin)
+    // The pairing key revoked itself; the asserted MSP person is actor_email.
+    actor: apiAuditActor(ctx, request.headers),
     action: 'api_key.revoke',
     actionCategory: 'delete',
     entityType: 'api_key',
     entityId: ctx.keyId,
-    newValues: { reason: 'msp_self_revoke', acting_msp_email: actingEmail, action_ticket_ref: actionTicket },
-    actorIp: request.headers.get('x-real-ip'),
+    newValues: { reason: 'msp_self_revoke' },
+    actorIp: getClientIp(request.headers),
   })
 
   return NextResponse.json({ success: true, revoked, pairing_id: ctx.keyId })

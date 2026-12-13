@@ -27,6 +27,7 @@
  */
 
 import { pool } from '@/lib/db'
+import { logAuditOnClient } from '@/lib/audit'
 import type { PoolClient } from 'pg'
 
 export interface MtpWriteContext {
@@ -171,7 +172,6 @@ export async function writeTicketUpdate(
     let replyId: string | null = null
     let statusChanged = false
     let assigneeChanged = false
-    const changedFields: string[] = []
     const oldValues: Record<string, unknown> = {}
     const newValues: Record<string, unknown> = {}
 
@@ -196,7 +196,7 @@ export async function writeTicketUpdate(
         ],
       )
       replyId = ins.rows[0].id
-      changedFields.push('reply')
+      newValues.reply_id = replyId
       newValues.reply_is_internal = c.isInternal
 
       // First public response starts the SLA response clock. An internal note
@@ -242,7 +242,6 @@ export async function writeTicketUpdate(
           ],
         )
         statusChanged = true
-        changedFields.push('status_id')
         oldValues.status_id = ticket.status_id
         newValues.status_id = input.statusId
       }
@@ -284,7 +283,6 @@ export async function writeTicketUpdate(
           ],
         )
         assigneeChanged = true
-        changedFields.push('assigned_to')
         oldValues.assigned_to = ticket.assigned_to
         newValues.assigned_to = input.assigneeUserId
       }
@@ -293,28 +291,29 @@ export async function writeTicketUpdate(
     await client.query(`UPDATE tickets SET updated_at = NOW() WHERE id = $1`, [ticketId])
 
     // ---- audit, in the SAME transaction ------------------------------------
-    // actor_type 'msp' distinguishes this from a local user's action. The
-    // asserted email is recorded verbatim: the bearer key authenticates the
-    // FIRM, the header is the firm's assertion about which of its humans acted,
-    // and conflating the two would misrepresent what was actually proven.
-    await client.query(
-      `INSERT INTO audit_log
-         (organization_id, actor_type, user_id, actor_email, actor_ip,
-          action, action_category, entity_type, entity_id,
-          old_values, new_values, changed_fields, success)
-       VALUES ($1, 'msp', $2, $3, $4, $5, 'update', 'ticket', $6, $7, $8, $9, true)`,
-      [
-        ctx.orgId,
-        actingUserId,
-        ctx.actorEmail,
-        ctx.actorIp,
-        'mtp.ticket.write',
-        ticketId,
-        JSON.stringify(oldValues),
-        JSON.stringify({ ...newValues, action_ticket_ref: ctx.actorTicketRef }),
-        changedFields,
-      ],
-    )
+    // The actor is the pairing key: it authenticates the FIRM. The asserted
+    // email is the firm's statement about which of its people acted, recorded
+    // verbatim in actor_email (and that person's local account, when there is
+    // one, in changes_after._audit); conflating the two would misrepresent
+    // what was actually proven.
+    await logAuditOnClient(client, {
+      orgId: ctx.orgId,
+      actor: {
+        type: 'api_key',
+        keyId: ctx.pairingKeyId,
+        keyType: 'mtp_pairing',
+        accountId: actingUserId,
+        email: ctx.actorEmail,
+        actionTicket: ctx.actorTicketRef,
+      },
+      action: 'mtp.ticket.write',
+      actionCategory: 'update',
+      entityType: 'ticket',
+      entityId: ticketId,
+      oldValues,
+      newValues,
+      actorIp: ctx.actorIp,
+    })
 
     await client.query('COMMIT')
     return { ok: true, ticketId, replyId, statusChanged, assigneeChanged }

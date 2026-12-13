@@ -159,32 +159,41 @@ END $$;
 -- ===========================================================================
 DO $$
 DECLARE
-  v_start bigint; v_id uuid; v_add audit_log; v_del audit_log; v_ok boolean; v_reason text;
+  v_before bigint; v_id uuid; v_add audit_logs; v_del audit_logs; v_ok boolean; v_reason text;
 BEGIN
-  SELECT COALESCE(MAX(chain_seq), 0) + 1 INTO v_start FROM audit_log;
+  SELECT checked_rows INTO v_before FROM verify_audit_logs_chain();
   PERFORM set_config('aegis.actor_user_id', il_v('user')::text, true);
   PERFORM set_config('aegis.actor_ip', '203.0.113.5', true);
 
   v_id := il_insert(il_v('org'), 'asset', il_v('asset_own'), 'credential', il_v('cred_a'), 'audited');
   DELETE FROM item_links WHERE id = v_id;
 
-  SELECT * INTO v_add FROM audit_log WHERE entity_id = v_id AND action = 'item_link.add';
-  SELECT * INTO v_del FROM audit_log WHERE entity_id = v_id AND action = 'item_link.remove';
+  SELECT * INTO v_add FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.add';
+  SELECT * INTO v_del FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.remove';
   ASSERT v_add.id IS NOT NULL, 'T05: adding a link wrote no audit row';
   ASSERT v_del.id IS NOT NULL, 'T05: removing a link wrote no audit row';
-  ASSERT v_add.user_id = il_v('user') AND v_add.actor_type = 'user', 'T05: the add does not name the actor';
-  ASSERT v_add.actor_ip = '203.0.113.5', 'T05: the add lost the actor IP';
-  ASSERT v_add.new_values->>'role' = 'audited', 'T05: the add payload lost the link';
-  ASSERT v_del.old_values->>'b_id' = il_v('cred_a')::text, 'T05: the remove payload lost the link';
+  ASSERT v_add.actor_id = il_v('user') AND v_add.actor_type = 'account', 'T05: the add does not name the actor';
+  ASSERT v_add.actor_ip = '203.0.113.5'::inet, 'T05: the add lost the actor IP';
+  ASSERT v_add.changes_after->>'role' = 'audited', 'T05: the add payload lost the link';
+  ASSERT v_del.changes_before->>'b_id' = il_v('cred_a')::text, 'T05: the remove payload lost the link';
   ASSERT v_add.hash_version = 1 AND v_add.record_hash IS NOT NULL, 'T05: the audit row is not chained';
 
-  SELECT ok, first_break_reason INTO v_ok, v_reason FROM verify_audit_log_chain(v_start);
+  SELECT ok, first_break_reason INTO v_ok, v_reason FROM verify_audit_logs_chain();
   ASSERT v_ok, format('T05: link audit rows broke the chain: %s', v_reason);
+  ASSERT (SELECT checked_rows FROM verify_audit_logs_chain()) = v_before + 2, 'T05: the link rows are not on the chain';
+
+  -- An actor IP that is not an address is dropped, not a failed write.
+  PERFORM set_config('aegis.actor_ip', 'not-an-ip', true);
+  v_id := il_insert(il_v('org'), 'asset', il_v('asset_own'), 'credential', il_v('cred_a'), 'bad-ip');
+  ASSERT (SELECT actor_ip FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.add') IS NULL,
+    'T05: a malformed actor IP was stored';
+  DELETE FROM item_links WHERE id = v_id;
+  PERFORM set_config('aegis.actor_ip', '203.0.113.5', true);
 
   -- No actor set: recorded as the system, not dropped.
   PERFORM set_config('aegis.actor_user_id', '', true);
   v_id := il_insert(il_v('org'), 'asset', il_v('asset_own'), 'credential', il_v('cred_a'), 'system-made');
-  ASSERT (SELECT actor_type FROM audit_log WHERE entity_id = v_id AND action = 'item_link.add') = 'system',
+  ASSERT (SELECT actor_type FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.add') = 'system',
     'T05: a link added without an actor was not recorded as system';
   RAISE NOTICE 'T05 passed (links audited)';
 END $$;
@@ -201,7 +210,7 @@ BEGIN
   DELETE FROM credentials WHERE id = v_cred;
   SELECT count(*) INTO v_n FROM item_links WHERE id = v_id;
   ASSERT v_n = 0, 'T06: the link outlived its credential';
-  ASSERT EXISTS (SELECT 1 FROM audit_log WHERE entity_id = v_id AND action = 'item_link.remove'),
+  ASSERT EXISTS (SELECT 1 FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.remove'),
     'T06: the cascaded removal was not audited';
   RAISE NOTICE 'T06 passed (hard delete removes links)';
 END $$;

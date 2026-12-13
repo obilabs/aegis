@@ -23,6 +23,7 @@ vi.mock('./services', () => ({ releaseSeatsAtOffboarding: releaseSeats }))
 import { commitCascade, previewCascade } from './cascade-revoke'
 
 type Call = { sql: string; params: unknown[] }
+const ADMIN = '00000000-0000-4000-8000-0000000000a1'
 
 function mockClient(opts: { failOn?: string } = {}) {
   const calls: Call[] = []
@@ -35,15 +36,13 @@ function mockClient(opts: { failOn?: string } = {}) {
           rowCount: 1,
           rows: [{
             id: 'q-1', pairing_key_id: 'pk-1', organization_id: 'org-1',
-            actor_user_id: 'admin-1', reason: 'offboarded', state: 'queued',
+            actor_user_id: ADMIN, reason: 'offboarded', state: 'queued',
           }],
         }
       }
-      if (sql.includes('FROM accounts WHERE id')) {
-        return { rowCount: 1, rows: [{ email: 'admin@example.test', name: 'Admin' }] }
-      }
-      if (sql.includes("'api_key.revoke_cascade'")) {
-        return { rowCount: 1, rows: [{ id: 'audit-parent' }] }
+      if (sql.includes('INSERT INTO audit_logs')) {
+        const action = params[6]
+        return { rowCount: 1, rows: [{ id: action === 'api_key.revoke_cascade' ? 'audit-parent' : `audit-${calls.length}` }] }
       }
       if (sql.includes('JOIN aegis_api_key_details d')) {
         return { rowCount: 2, rows: [{ id: 'child-1' }, { id: 'child-2' }] }
@@ -65,8 +64,11 @@ function mockClient(opts: { failOn?: string } = {}) {
   return { client, calls }
 }
 
-/** Index of the first call whose SQL contains `needle`; -1 if none. */
-const at = (calls: Call[], needle: string) => calls.findIndex(c => c.sql.includes(needle))
+/** Index of the first call whose SQL contains `needle` (or that writes the audit action `needle`); -1 if none. */
+const at = (calls: Call[], needle: string) => calls.findIndex(c =>
+  c.sql.includes(needle) || (c.sql.includes('INSERT INTO audit_logs') && `'${c.params[6]}'` === needle))
+const auditRows = (calls: Call[], action: string) =>
+  calls.filter(c => c.sql.includes('INSERT INTO audit_logs') && c.params[6] === action)
 const isWrite = (sql: string) => /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql)
 
 beforeEach(() => {
@@ -124,16 +126,26 @@ describe('commitCascade is one transaction', () => {
     })
   })
 
-  it('links every child audit row to the parent event', async () => {
+  it('links every child audit row to the cascade, whose queue row names the parent event', async () => {
     const { calls } = mockClient()
     await commitCascade({ queueId: 'q-1' })
-    const childRows = calls.filter(c =>
-      c.sql.includes("'api_key.cascade_revoke'") || c.sql.includes("'account.suspend'"))
+    const childRows = [...auditRows(calls, 'api_key.cascade_revoke'), ...auditRows(calls, 'account.suspend')]
     expect(childRows).toHaveLength(3)
-    for (const c of childRows) {
-      expect(c.sql).toContain('revoked_by_cascade_id')
-      expect(c.params).toContain('audit-parent')
+    const links = calls.filter(c => c.sql.includes('INSERT INTO aegis_audit_cascades'))
+    expect(links).toHaveLength(3)
+    for (const child of childRows) {
+      const i = calls.indexOf(child)
+      // The link is written right after the row it links, on the same client.
+      expect(calls[i + 1].sql).toContain('INSERT INTO aegis_audit_cascades')
+      expect(calls[i + 1].params).toEqual([`audit-${i + 1}`, 'q-1'])
     }
+    // Every audit row names the admin who started the cascade.
+    for (const c of [...childRows, ...auditRows(calls, 'api_key.revoke_cascade')]) {
+      expect(c.params[1]).toBe('account')
+      expect(c.params[3]).toBe(ADMIN)
+    }
+    const queue = calls[at(calls, 'UPDATE cascade_revocation_queue')]
+    expect(queue.params).toEqual(['q-1', 'audit-parent'])
   })
 
   it('suspends only msp_provisioned accounts, with an actor and reason', async () => {
@@ -145,7 +157,7 @@ describe('commitCascade is one transaction', () => {
     expect(suspend.sql).toContain("suspended_reason = 'cascade: provisioning MSP firm offboarded'")
     expect(suspend.sql).toContain("d.user_origin = 'msp_provisioned'")
     expect(suspend.sql).not.toContain('customer_linked_to_msp')
-    expect(suspend.params).toEqual(['pk-1', 'admin-1'])
+    expect(suspend.params).toEqual(['pk-1', ADMIN])
   })
 
   it('rolls back and marks the queue row failed when a step throws', async () => {

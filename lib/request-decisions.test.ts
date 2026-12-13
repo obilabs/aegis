@@ -84,7 +84,7 @@ function database(opts: {
 const calls = () => client.query.mock.calls.map(c => ({ sql: String(c[0]), params: (c[1] ?? []) as unknown[] }))
 const find = (frag: string) => calls().filter(c => c.sql.includes(frag))
 const notices = () => find('INSERT INTO notifications').map(c => ({ user: c.params[1], type: c.params[2], message: c.params[4] }))
-const auditValues = () => find('INSERT INTO audit_log').map(c => c.params.map(String).join(' '))
+const auditValues = () => find('INSERT INTO audit_logs').map(c => c.params.map(String).join(' '))
 
 beforeEach(() => {
   client.query.mockReset()

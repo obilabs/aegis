@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { isAdminRequest } from '@/lib/access'
 import { query, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
+import { getClientIp, logAudit } from '@/lib/audit'
 import { z } from 'zod'
 
 const PatchSchema = z.object({
@@ -171,12 +172,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Log the settings change to audit trail
-    await query(
-      `INSERT INTO audit_log (organization_id, user_id, actor_type, action, action_category, entity_type, new_values)
-       VALUES ($1, $2, 'user', 'ai_settings.update', 'settings', 'ai_settings', $3)`,
-      [orgId, userId, JSON.stringify(updates)]
-    ).catch((err) => {
-      console.error('Failed to log AI settings change:', err)
+    logAudit({
+      orgId, userId, action: 'ai_settings.update', actionCategory: 'settings',
+      entityType: 'ai_settings', newValues: updates,
+      actorIp: getClientIp(request.headers),
     })
 
     return NextResponse.json({ success: true, data: updated })

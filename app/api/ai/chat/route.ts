@@ -17,6 +17,7 @@ import {
 import type { AccessContext, DepthLevel } from '@/lib/access-context'
 import { validateApiRequest } from '@/lib/api-auth'
 import { openApiKey } from '@/lib/ai-provider-keys'
+import { isFeatureOn } from '@/lib/feature-flags'
 
 interface ChatMessage {
   role: 'user' | 'assistant'
@@ -149,12 +150,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if AI chat feature is enabled
-    const featureCheck = await query<{ enabled: boolean }>(
-      `SELECT enabled FROM organization_feature_flags
-       WHERE organization_id = $1 AND feature_key = 'ai_chat'`,
-      [orgId]
-    )
-    if (featureCheck.length === 0 || !featureCheck[0].enabled) {
+    if (!(await isFeatureOn(orgId, 'ai_chat'))) {
       return NextResponse.json(
         { success: false, error: 'AI Chat is not enabled. Enable it in Settings > Features.' },
         { status: 403 }

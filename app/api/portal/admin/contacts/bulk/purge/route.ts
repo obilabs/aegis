@@ -12,7 +12,7 @@ import { z } from 'zod'
  *
  * The batch is checked first: if any contact is not deleted or is on legal
  * hold, nothing is erased and the answer (409) lists them. Then each person
- * is erased in their own transaction, with this route's audit_log row written
+ * is erased in their own transaction, with this route's audit_logs row written
  * inside it (see the single-contact route), so a person is either erased and
  * recorded or untouched. A refusal or failure on one person stops the batch;
  * the reply says how many were erased before it.
@@ -73,7 +73,6 @@ export async function POST(request: NextRequest) {
           orgId, userId, action: 'person.erase', actionCategory: 'delete',
           entityType: 'contacts', entityId: contact.id,
           entityName: 'Deleted user',
-          actorName: session.user.name ?? session.user.email ?? null,
           actorEmail: session.user.email ?? null,
           newValues: {
             contact_type: contact.contact_type,

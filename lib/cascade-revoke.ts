@@ -16,8 +16,9 @@
  *     FIRST, then revokes parent key, revokes child keys, suspends
  *     msp_provisioned accounts (bumping key_version), kills their
  *     sessions, and marks the queue row committed. Every child
- *     mutation writes its own audit_log row with revoked_by_cascade_id
- *     pointing at the parent event for SOC 2 CC7.2 traceability.
+ *     mutation writes its own audit_logs row, linked to the cascade in
+ *     aegis_audit_cascades (the cascade's queue row names the parent
+ *     event) for SOC 2 CC7.2 traceability.
  *
  *     On any failure: rolls back + updates the queue row to
  *     state='failed' with failure_reason. The queue row's failure
@@ -30,6 +31,7 @@
  */
 
 import { pool } from './db'
+import { logAuditOnClient } from './audit'
 import { releaseSeatsAtOffboarding, type HeldSeat } from './services'
 
 // ============================================================================
@@ -179,38 +181,25 @@ export async function commitCascade(opts: {
 
     const { pairing_key_id, organization_id, actor_user_id, reason } = queueRow
 
-    // 2. Resolve actor name/email for the audit rows.
-    const actorRes = await client.query(
-      `SELECT email, name FROM accounts WHERE id = $1`,
-      [actor_user_id],
-    )
-    const actorEmail: string | null = actorRes.rows[0]?.email ?? null
-    const actorName: string | null = actorRes.rows[0]?.name || actorEmail
+    // 2. Emit PARENT event first. The queue row records it
+    //    (cascade_audit_id); every child row is linked to the queue row
+    //    in aegis_audit_cascades, so each child traces back to it.
+    const actor = { type: 'account' as const, accountId: actor_user_id }
+    const cascadeAuditId = await logAuditOnClient(client, {
+      orgId: organization_id, actor,
+      action: 'api_key.revoke_cascade', actionCategory: 'settings',
+      entityType: 'api_key', entityId: pairing_key_id, entityName: 'mtp_pairing',
+      newValues: { reason, source: 'cascade', queue_id: queueId },
+    })
+    const linkToCascade = async (auditId: string) => {
+      if (!auditId) throw new Error('[cascade] audit row returned no id; cannot link it to the cascade')
+      await client.query(
+        `INSERT INTO aegis_audit_cascades (audit_log_id, cascade_id) VALUES ($1, $2)`,
+        [auditId, queueId],
+      )
+    }
 
-    // 3. Emit PARENT event first — everything downstream links to this id.
-    const parentAudit = await client.query(
-      `INSERT INTO audit_log (
-         organization_id, actor_type, user_id, actor_name, actor_email,
-         action, action_category, entity_type, entity_id, entity_name,
-         new_values, success
-       ) VALUES (
-         $1, 'user', $2, $3, $4,
-         'api_key.revoke_cascade', 'settings', 'api_key', $5, 'mtp_pairing',
-         $6::jsonb, true
-       )
-       RETURNING id`,
-      [
-        organization_id,
-        actor_user_id,
-        actorName,
-        actorEmail,
-        pairing_key_id,
-        JSON.stringify({ reason, source: 'cascade', queue_id: queueId }),
-      ],
-    )
-    const cascadeAuditId: string = parentAudit.rows[0].id
-
-    // 4. Revoke the parent pairing key
+    // 3. Revoke the parent pairing key
     await client.query(
       `UPDATE api_keys
           SET revoked_at = NOW(),
@@ -232,26 +221,12 @@ export async function commitCascade(opts: {
           WHERE id = $1`,
         [child.id, actor_user_id],
       )
-      await client.query(
-        `INSERT INTO audit_log (
-           organization_id, actor_type, user_id, actor_name, actor_email,
-           action, action_category, entity_type, entity_id,
-           new_values, success, revoked_by_cascade_id
-         ) VALUES (
-           $1, 'user', $2, $3, $4,
-           'api_key.cascade_revoke', 'settings', 'api_key', $5,
-           $6::jsonb, true, $7
-         )`,
-        [
-          organization_id,
-          actor_user_id,
-          actorName,
-          actorEmail,
-          child.id,
-          JSON.stringify({ parent_pairing_id: pairing_key_id, source: 'cascade' }),
-          cascadeAuditId,
-        ],
-      )
+      await linkToCascade(await logAuditOnClient(client, {
+        orgId: organization_id, actor,
+        action: 'api_key.cascade_revoke', actionCategory: 'settings',
+        entityType: 'api_key', entityId: child.id,
+        newValues: { parent_pairing_id: pairing_key_id, source: 'cascade' },
+      }))
     }
     const childCount = childKeys.rowCount ?? 0
 
@@ -283,27 +258,12 @@ export async function commitCascade(opts: {
       )
     }
     for (const u of affectedUsers.rows) {
-      await client.query(
-        `INSERT INTO audit_log (
-           organization_id, actor_type, user_id, actor_name, actor_email,
-           action, action_category, entity_type, entity_id, entity_name,
-           new_values, success, revoked_by_cascade_id
-         ) VALUES (
-           $1, 'user', $2, $3, $4,
-           'account.suspend', 'settings', 'user', $5, $6,
-           $7::jsonb, true, $8
-         )`,
-        [
-          organization_id,
-          actor_user_id,
-          actorName,
-          actorEmail,
-          u.id,
-          u.email,
-          JSON.stringify({ parent_pairing_id: pairing_key_id, source: 'cascade' }),
-          cascadeAuditId,
-        ],
-      )
+      await linkToCascade(await logAuditOnClient(client, {
+        orgId: organization_id, actor,
+        action: 'account.suspend', actionCategory: 'settings',
+        entityType: 'user', entityId: u.id, entityName: u.email,
+        newValues: { parent_pairing_id: pairing_key_id, source: 'cascade' },
+      }))
     }
     const userCount = affectedUsers.rowCount ?? 0
 

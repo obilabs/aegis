@@ -146,7 +146,12 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // (people and asset groups, rules, the built-in All staff group, removal in
 // the activity log); `aegis-kb-management` lists groups, including All staff,
 // as a private article's audience.
-export const CONTENT_VERSION = 38
+// Bumped to 39 (2026-12-13): audit log on @obilabs/core. `aegis-activity-log`
+// explains who an entry names (a person, an API key and the person it acted
+// for, or Aegis itself), that names come from the directory (an erased person
+// reads "Deleted user"), the export's columns, and checking the chain;
+// `aegis-feature-flags` says each change is recorded with who made it.
+export const CONTENT_VERSION = 39
 
 interface SystemArticle {
   slug: string
@@ -490,6 +495,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 
 <h3>How to Enable Features</h3>
 <p>Go to <strong>Settings &rarr; Features</strong>. Each feature shows its category, stability level, and a description of what it does. Toggle the switch to enable or disable.</p>
+<p>A feature you have never changed follows its default. Turning one on or off is kept with who did it, and recorded in the Activity Log.</p>
 
 <h3>When to Enable</h3>
 <ul>
@@ -503,7 +509,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-ai-setup">AI Assistant Setup</a></li>
 <li><a href="/portal/kb/aegis-kb-management">Knowledge Base Management</a></li>
 </ul>`,
-    contentPlain: `Feature Flags Guide. Aegis includes optional features that can be enabled or disabled, letting you start simple and add complexity as needed. Feature Categories: Core (always enabled, tickets/contacts/KB), Standard (enabled by default, common ITSM features), Advanced (disabled by default, for mature IT operations), Enterprise (disabled by default, large-scale deployments), Experimental (disabled by default, in development). Stability Levels: Stable (production-ready), Preview (functional with rough edges, asks for an acknowledgement), Experimental (early, may change significantly, asks for an acknowledgement). A feature that is not built yet is not listed. How to Enable: go to Settings then Features, toggle switches. When to Enable: during initial setup, as you grow, after updates when new features may appear.`,
+    contentPlain: `Feature Flags Guide. Aegis includes optional features that can be enabled or disabled, letting you start simple and add complexity as needed. Feature Categories: Core (always enabled, tickets/contacts/KB), Standard (enabled by default, common ITSM features), Advanced (disabled by default, for mature IT operations), Enterprise (disabled by default, large-scale deployments), Experimental (disabled by default, in development). Stability Levels: Stable (production-ready), Preview (functional with rough edges, asks for an acknowledgement), Experimental (early, may change significantly, asks for an acknowledgement). A feature that is not built yet is not listed. How to Enable: go to Settings then Features, toggle switches. A feature you have never changed follows its default; each change is kept with who made it and recorded in the Activity Log. When to Enable: during initial setup, as you grow, after updates when new features may appear.`,
   },
   {
     slug: 'aegis-ai-setup',
@@ -1836,10 +1842,23 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <p><strong>Activity Log</strong> (under Admin) lists what has been done in Aegis: who signed in, what was created, changed, viewed or deleted, from which address, and whether it worked. Actions taken by an MSP through its pairing key appear in the same list, marked as provider actions. Entries cannot be edited or deleted, by anyone.</p>
 <p>Seeing it needs the <code>reports</code> permission, because it shows people's addresses and the values that changed.</p>
 
+<h3>Who an entry names</h3>
+<ul>
+<li><strong>User</strong>: a person signed in to Aegis.</li>
+<li><strong>API key</strong>: a script or integration. The entry names the key and, where there is one, the person it acted for: the owner of a personal key, or the person a vendor or MSP named when it made the call, with the vendor's or MSP's own ticket reference. A service key acts for the organization and names no person.</li>
+<li><strong>System</strong>: Aegis itself, for example the retention purge.</li>
+</ul>
+<p>Names are read from the directory when you look, not copied into the entry. If a person's details are erased, their entries stay and read "Deleted user", without their email address.</p>
+<p>When an MSP's pairing key is revoked with everything under it, the revocation and each key and account it took down are recorded together, at the same moment, and tied to that one revocation.</p>
+
+<h3>Checking nothing was changed</h3>
+<p>Each entry carries a fingerprint of itself and of the entry before it, so an entry that is edited or removed afterwards breaks the chain. An administrator can check the whole log at <code>/api/settings/audit-log/verify</code>; the answer says whether the chain is intact and, if not, the first entry where it breaks.</p>
+
 <h3>Exporting</h3>
 <p><strong>Export Log</strong> downloads every entry in the period chosen on the page (the last 24 hours, 7, 30 or 90 days) as a CSV file you can open in a spreadsheet or hand to an auditor. It includes everything in that period, not only the entries the page has loaded, up to 50,000 rows per file; choose a shorter period if you need more.</p>
+<p>The file has one row per entry: when, the kind of actor (account, API key or system), their name and email, the key's name for API key entries, the action, the item it was done to (type, id and name), the fields that changed, the address, and the outcome (success or failure).</p>
 <p>The export itself is recorded in the log, so you can always see who took a copy and when. Values that a spreadsheet would treat as a formula are written with a leading apostrophe, so opening the file never runs anything.</p>`,
-    contentPlain: `The Activity Log and Exporting It. The Activity Log under Admin lists what has been done in Aegis: sign-ins, creates, changes, views and deletions, by whom, from which address, and whether it worked. MSP actions through a pairing key appear in the same list. Entries cannot be edited or deleted. Seeing it needs the reports permission. Export Log downloads every entry in the chosen period (24 hours, 7, 30 or 90 days) as CSV, not only the entries the page has loaded, up to 50,000 rows per file. The export is itself recorded in the log. Values a spreadsheet would treat as a formula get a leading apostrophe so opening the file never runs anything.`,
+    contentPlain: `The Activity Log and Exporting It. The Activity Log under Admin lists what has been done in Aegis: sign-ins, creates, changes, views and deletions, by whom, from which address, and whether it worked. MSP actions through a pairing key appear in the same list. Entries cannot be edited or deleted. Seeing it needs the reports permission. An entry names a user (a person signed in), an API key (with the person it acted for: a personal key's owner, or the person a vendor or MSP named, with their ticket reference; a service key names no person), or System (Aegis itself, such as the retention purge). Names come from the directory when you look; an erased person's entries read Deleted user, without an email. Revoking an MSP pairing key with everything under it records the revocation and each key and account it took down together, tied to that revocation. Each entry carries a fingerprint of itself and the one before, so an edited or removed entry breaks the chain; an administrator checks it at /api/settings/audit-log/verify, which reports the first break. The export has one row per entry: time, actor type, name, email, key name, action, the item (type, id, name), changed fields, address and outcome. Export Log downloads every entry in the chosen period (24 hours, 7, 30 or 90 days) as CSV, not only the entries the page has loaded, up to 50,000 rows per file. The export is itself recorded in the log. Values a spreadsheet would treat as a formula get a leading apostrophe so opening the file never runs anything.`,
   },
   {
     slug: 'aegis-training-report',

@@ -93,13 +93,8 @@ async function handleTriageJob(data: TriageJobData): Promise<void> {
   let usedAI = false
   try {
     // Check if AI triage feature is enabled for this org
-    const { query: dbQuery } = await import('./db')
-    const featureRow = await dbQuery<{ enabled: boolean }>(
-      `SELECT enabled FROM organization_feature_flags
-       WHERE organization_id = $1 AND feature_key = 'ai_triage'`,
-      [organizationId]
-    )
-    const aiEnabled = featureRow.length > 0 && featureRow[0].enabled === true
+    const { isFeatureOn } = await import('./feature-flags')
+    const aiEnabled = await isFeatureOn(organizationId, 'ai_triage')
 
     if (aiEnabled) {
       const aiResult = await classifyActionStateAI(ticketId, organizationId)
