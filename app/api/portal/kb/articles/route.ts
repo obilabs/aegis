@@ -29,6 +29,7 @@ const createArticleSchema = z.object({
   visible_to_departments: z.array(z.string().uuid()).optional(),
   visible_to_job_titles: z.array(z.string().uuid()).optional(),
   visible_to_employment_types: z.array(z.string().uuid()).optional(),
+  visible_to_groups: z.array(z.string().uuid()).optional(),
   // policy-audience (migration 081): targeted ack/quiz audiences,
   // separate from read-visibility. 3 modes:
   //   'none'     — informational; nobody owes an ack
@@ -74,6 +75,7 @@ export async function POST(request: NextRequest) {
       article_type, assessment_dsl, passing_score,
       visible_to_roles, visible_to_companies, visible_to_locations,
       visible_to_departments, visible_to_job_titles, visible_to_employment_types,
+      visible_to_groups,
       required_for_audience_kind, required_for_roles, required_for_companies,
       required_for_locations, required_for_departments, required_for_job_titles,
       required_for_employment_types,
@@ -106,10 +108,11 @@ export async function POST(request: NextRequest) {
         || (visible_to_departments?.length || 0) > 0
         || (visible_to_job_titles?.length || 0) > 0
         || (visible_to_employment_types?.length || 0) > 0
+        || (visible_to_groups?.length || 0) > 0
 
       if (!hasAudience) {
         return NextResponse.json({
-          error: 'Private articles must have at least one audience rule (roles, companies, locations, departments, job titles, or employment types)',
+          error: 'Private articles must have at least one audience rule (groups, roles, companies, locations, departments, job titles, or employment types)',
         }, { status: 400 })
       }
     }
@@ -164,7 +167,7 @@ export async function POST(request: NextRequest) {
         required_for_audience_kind,
         required_for_roles, required_for_companies, required_for_locations,
         required_for_departments, required_for_job_titles, required_for_employment_types,
-        content_format
+        content_format, visible_to_groups
       ) VALUES (
         $1, $2, $3, $4, $5, $6,
         $7, $8, $9, $10,
@@ -176,7 +179,7 @@ export async function POST(request: NextRequest) {
         $23,
         $24, $25, $26,
         $27, $28, $29,
-        $30
+        $30, $31
       )
       RETURNING id, title, slug, status
     `, [
@@ -210,6 +213,7 @@ export async function POST(request: NextRequest) {
       required_for_job_titles || [],
       required_for_employment_types || [],
       format,
+      visible_to_groups || [],
     ])
 
     const article = result.rows[0]

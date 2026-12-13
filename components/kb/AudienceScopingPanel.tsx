@@ -15,12 +15,14 @@ interface AudienceScopingPanelProps {
   visibleToDepartments: string[]
   visibleToJobTitles: string[]
   visibleToEmploymentTypes: string[]
+  visibleToGroups: string[]
   onVisibleToRolesChange: (ids: string[]) => void
   onVisibleToCompaniesChange: (ids: string[]) => void
   onVisibleToLocationsChange: (ids: string[]) => void
   onVisibleToDepartmentsChange: (ids: string[]) => void
   onVisibleToJobTitlesChange: (ids: string[]) => void
   onVisibleToEmploymentTypesChange: (ids: string[]) => void
+  onVisibleToGroupsChange: (ids: string[]) => void
   validationError?: string | null
 }
 
@@ -153,12 +155,14 @@ export default function AudienceScopingPanel({
   visibleToDepartments,
   visibleToJobTitles,
   visibleToEmploymentTypes,
+  visibleToGroups,
   onVisibleToRolesChange,
   onVisibleToCompaniesChange,
   onVisibleToLocationsChange,
   onVisibleToDepartmentsChange,
   onVisibleToJobTitlesChange,
   onVisibleToEmploymentTypesChange,
+  onVisibleToGroupsChange,
   validationError,
 }: AudienceScopingPanelProps) {
   const [roles, setRoles] = useState<SelectOption[]>([])
@@ -167,18 +171,20 @@ export default function AudienceScopingPanel({
   const [departments, setDepartments] = useState<SelectOption[]>([])
   const [jobTitles, setJobTitles] = useState<SelectOption[]>([])
   const [employmentTypes, setEmploymentTypes] = useState<SelectOption[]>([])
+  const [groups, setGroups] = useState<SelectOption[]>([])
   const [loading, setLoading] = useState(true)
 
   const fetchOptions = useCallback(async () => {
     setLoading(true)
     try {
-      const [rolesRes, companiesRes, locationsRes, deptsRes, jtRes, etRes] = await Promise.all([
+      const [rolesRes, companiesRes, locationsRes, deptsRes, jtRes, etRes, groupsRes] = await Promise.all([
         fetch('/api/settings/roles').then(r => r.json()).catch(() => ({ roles: [] })),
         fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
         fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/job-titles').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/employment-types').then(r => r.json()).catch(() => ({ items: [] })),
+        fetch('/api/portal/kb/audience-groups').then(r => r.json()).catch(() => ({ groups: [] })),
       ])
 
       setRoles((rolesRes.roles || []).map((r: any) => ({ id: r.id, name: r.name })))
@@ -187,6 +193,10 @@ export default function AudienceScopingPanel({
       setDepartments((deptsRes.items || []).map((d: any) => ({ id: d.id, name: d.name })))
       setJobTitles((jtRes.items || []).map((j: any) => ({ id: j.id, name: j.name })))
       setEmploymentTypes((etRes.items || []).map((e: any) => ({ id: e.id, name: e.name })))
+      setGroups((groupsRes.groups || []).map((g: any) => ({
+        id: g.id,
+        name: g.builtin === 'all_staff' ? `${g.name} (every employee)` : g.name,
+      })))
     } catch (error) {
       console.error('Failed to fetch audience options:', error)
     } finally {
@@ -211,7 +221,8 @@ export default function AudienceScopingPanel({
     visibleToLocations.length +
     visibleToDepartments.length +
     visibleToJobTitles.length +
-    visibleToEmploymentTypes.length
+    visibleToEmploymentTypes.length +
+    visibleToGroups.length
 
   return (
     <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 space-y-4">
@@ -242,6 +253,7 @@ export default function AudienceScopingPanel({
         <p className="text-xs text-blue-300/80">
           Access is granted if the viewer matches <strong className="text-blue-300">ANY</strong> of the selected criteria.
           For example, selecting a department and an employment type means anyone in that department OR with that employment type can view the article.
+          Choose the <strong className="text-blue-300">All staff</strong> group for an article every employee may read and no external contact may.
         </p>
       </div>
 
@@ -255,6 +267,13 @@ export default function AudienceScopingPanel({
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <MultiSelect
+          label="Groups"
+          options={groups}
+          selected={visibleToGroups}
+          onChange={onVisibleToGroupsChange}
+          loading={loading}
+        />
         <MultiSelect
           label="Roles"
           options={roles}

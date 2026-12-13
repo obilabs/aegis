@@ -7,6 +7,9 @@
  *   authenticated  → any signed-in user OR any known contact
  *   internal       → signed-in user whose role is a STAFF role
  *   private        → user/contact matching one of the article's audience arrays
+ *                    (roles, companies, locations, departments, job titles,
+ *                    employment types, or a group the person is in, such as
+ *                    the built-in All staff)
  *
  * ⚠️ BEHAVIOUR CHANGE (kb-attestations Phase 2, design §3.6): the pre-existing
  * public article route gated `internal` on session-existence ALONE. This adopts
@@ -39,12 +42,14 @@ export interface KbViewer {
   departmentId: string | null;
   jobTitleId: string | null;
   employmentTypeId: string | null;
+  /** Groups the viewer's person is in (aegis_person_group_ids; All staff included for live staff). */
+  groupIds: string[];
 }
 
 const EMPTY_VIEWER: KbViewer = {
   userId: null, isStaff: false, contactId: null,
   companyId: null, locationId: null, departmentId: null,
-  jobTitleId: null, employmentTypeId: null,
+  jobTitleId: null, employmentTypeId: null, groupIds: [],
 };
 
 /**
@@ -76,6 +81,18 @@ export async function resolveKbViewer(
       viewer.jobTitleId = c.job_title_id ?? null;
       viewer.employmentTypeId = c.employment_type_id ?? null;
     }
+  }
+
+  // Groups: the viewer's person, from the contact or else the account (the
+  // same rule as search_kb_articles_for_user()).
+  let personId = contactId
+  if (!personId && userId) {
+    const a = await pool.query('SELECT person_id FROM accounts WHERE id = $1', [userId])
+    personId = a.rows[0]?.person_id ?? null
+  }
+  if (personId) {
+    const g = await pool.query('SELECT aegis_person_group_ids($1) AS ids', [personId])
+    viewer.groupIds = g.rows[0]?.ids ?? []
   }
 
   return viewer;
@@ -124,6 +141,8 @@ export function kbVisibilityPredicate(
   const departmentId = p(viewer.departmentId);
   const jobTitleId = p(viewer.jobTitleId);
   const employmentTypeId = p(viewer.employmentTypeId);
+  params.push(viewer.groupIds);
+  const groupIds = `$${i++}::uuid[]`;
 
   const sql = `(
     ${a}.visibility = 'public'
@@ -137,6 +156,7 @@ export function kbVisibilityPredicate(
         OR ${departmentId} = ANY(${a}.visible_to_departments)
         OR ${jobTitleId} = ANY(${a}.visible_to_job_titles)
         OR ${employmentTypeId} = ANY(${a}.visible_to_employment_types)
+        OR ${a}.visible_to_groups && ${groupIds}
     ))
   )`;
 

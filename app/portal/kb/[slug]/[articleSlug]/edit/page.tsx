@@ -38,6 +38,7 @@ export default async function EditKBArticlePage({
             tags, article_type, assessment_dsl, passing_score, author_id,
             visible_to_roles, visible_to_companies, visible_to_locations,
             visible_to_departments, visible_to_job_titles, visible_to_employment_types,
+            visible_to_groups,
             required_for_audience_kind,
             required_for_roles, required_for_companies, required_for_locations,
             required_for_departments, required_for_job_titles, required_for_employment_types
@@ -76,6 +77,7 @@ export default async function EditKBArticlePage({
     visible_to_departments: row.visible_to_departments,
     visible_to_job_titles: row.visible_to_job_titles,
     visible_to_employment_types: row.visible_to_employment_types,
+    visible_to_groups: row.visible_to_groups,
     required_for_audience_kind: row.required_for_audience_kind,
     required_for_roles: row.required_for_roles,
     required_for_companies: row.required_for_companies,
