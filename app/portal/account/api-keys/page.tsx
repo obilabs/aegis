@@ -360,12 +360,16 @@ function CreatePersonalKeyModal({
 
   const ready = name.length > 0 && scopes.length > 0
 
+  type CreatedKey = {
+    api_key: string
+    dropped?: AegisPermission[]
+  }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!ready) return
     setSubmitting(true)
     try {
-      const data = await api<{ api_key: string; dropped?: AegisPermission[] }>('/api/v1/me/api-keys', {
+      const data = await api<CreatedKey>('/api/v1/me/api-keys', {
         method: 'POST',
         json: { name, scopes, expires_in_days: expiresInDays },
       })
