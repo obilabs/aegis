@@ -72,6 +72,9 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     const u = db.users.get(params[0] as string)
     return { rows: u ? [{ is_admin: roleOf(params[0] as string)?.admin ?? false, status: u.status }] : [] }
   }
+  if (/^SELECT core_account_is_admin\(ac.id, ac.organization_id\) AS ok/.test(s)) {
+    return { rows: [{ ok: roleOf(params[0] as string)?.admin ?? false }] }
+  }
   if (/COUNT\(\*\)::int AS n/.test(s)) {
     const n = [...db.users.entries()].filter(([id, u]) => u.status === 'active' && roleOf(id)?.admin).length
     return { rows: [{ n }] }
@@ -93,7 +96,8 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     if (roles.length === 0) return { rowCount: 0, rows: [] }
     if (grantedBy === account) throw Object.assign(new Error('self grant'), { code: '23514', constraint: 'account_roles_not_self_granted' })
     if (!roleOf(grantedBy)?.admin) {
-      throw Object.assign(new Error('only an active owner or admin grants roles'), { code: 'P0001' })
+      // Core raises insufficient_privilege (42501), as account_roles_check_grant does.
+      throw Object.assign(new Error('only an active owner or admin grants roles'), { code: '42501' })
     }
     pendingRoles.push([account, roles[0]])
     return { rowCount: 1, rows: [] }

@@ -2,7 +2,7 @@ import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
 import { hasPermission } from '@/lib/permissions'
-import { decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
+import { accountCanGrantRoles, decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { personTypeFor } from '@/lib/people-sql'
@@ -121,7 +121,10 @@ export async function POST(request: NextRequest) {
       if (!role) {
         return NextResponse.json({ error: 'Role not found' }, { status: 400 })
       }
-      const decision = decideRoleOnCreate({ roleIsAdmin: role.adminAccess })
+      const decision = decideRoleOnCreate({
+        roleIsAdmin: role.adminAccess,
+        actorCanGrant: await accountCanGrantRoles(ctx.userId),
+      })
       if (!decision.ok) {
         return NextResponse.json({ error: decision.error }, { status: decision.status })
       }
@@ -231,7 +234,7 @@ export async function POST(request: NextRequest) {
       client.release()
     }
   } catch (error: any) {
-    if (error?.code === 'P0001' && typeof error.message === 'string') {
+    if ((error?.code === 'P0001' || error?.code === '42501') && typeof error.message === 'string') {
       // Core's grant rules (only an owner or admin grants a role).
       return NextResponse.json({ error: error.message }, { status: 403 })
     }
