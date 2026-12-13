@@ -1,5 +1,6 @@
 'use client'
 
+import { Badge } from '@/components/ui/Badge'
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -179,7 +180,7 @@ export default function CompanyDetailPage() {
                   {company.company_type}
                 </span>
                 {company.deleted_at && (
-                  <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-red-500/20 text-red-400">Deleted</span>
+                  <Badge tone="red">Deleted</Badge>
                 )}
               </div>
 

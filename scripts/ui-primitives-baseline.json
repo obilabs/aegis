@@ -72,8 +72,8 @@
     "adhocPill": 0
   },
   "app/portal/groups/page.tsx": {
-    "rawButton": 23,
-    "adhocPill": 5
+    "rawButton": 1,
+    "adhocPill": 0
   },
   "app/portal/kb/page.tsx": {
     "rawButton": 0,
@@ -205,7 +205,7 @@
   },
   "app/portal/settings/features/page.tsx": {
     "rawButton": 4,
-    "adhocPill": 4
+    "adhocPill": 3
   },
   "app/portal/settings/job-titles/page.tsx": {
     "rawButton": 13,
