@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/Badge'
 import { BuiltInArticles } from '@/components/kb/BuiltInArticles'
 import { BookStackImport } from '@/components/kb/BookStackImport'
 import { allowedParents, buildTree, descendantIds, MAX_DEPTH, type TreeRow } from '@/lib/kb-categories'
+import { api, apiAll, messageOf } from '@/lib/api-client'
 
 /**
  * Settings > Knowledge Base: the categories articles are filed under, nested
@@ -64,11 +65,9 @@ export default function KnowledgeBaseSettingsPage() {
   const load = useCallback(async () => {
     setLoadError('')
     try {
-      const res = await fetch('/api/portal/kb/categories')
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
-      setCategories((await res.json()).categories || [])
+      setCategories(await apiAll<Row>('/api/v1/kb/categories'))
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Could not load categories')
+      setLoadError(messageOf(e, 'Could not load categories'))
     } finally {
       setLoading(false)
     }
@@ -108,18 +107,14 @@ export default function KnowledgeBaseSettingsPage() {
       }
       const newParent = draft.parent_id || null
       if (!editing || newParent !== editing.parent_id) body.parent_id = newParent
-      const res = await fetch(editing ? `/api/portal/kb/categories/${editing.id}` : '/api/portal/kb/categories', {
+      await api(editing ? `/api/v1/kb/categories/${editing.id}` : '/api/v1/kb/categories', {
         method: editing ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        json: body,
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setFormError(data.error || `Could not save (HTTP ${res.status})`)
-        return
-      }
       setOpen(false)
       await load()
+    } catch (err) {
+      setFormError(messageOf(err, 'Could not save'))
     } finally {
       setSaving(false)
     }
@@ -184,18 +179,11 @@ export default function KnowledgeBaseSettingsPage() {
         if (childChoice === 'move') body.children_to = childrenTo
       }
       const send = Object.keys(body).length > 0
-      const res = await fetch(`/api/portal/kb/categories/${deleting.id}`, {
-        method: 'DELETE',
-        headers: send ? { 'Content-Type': 'application/json' } : undefined,
-        body: send ? JSON.stringify(body) : undefined,
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setDeleteError(data.error || `Could not delete (HTTP ${res.status})`)
-        await load()
-        return
-      }
+      await api(`/api/v1/kb/categories/${deleting.id}`, { method: 'DELETE', json: send ? body : undefined })
       setDeleting(null)
+      await load()
+    } catch (err) {
+      setDeleteError(messageOf(err, 'Could not delete'))
       await load()
     } finally {
       setDeleteBusy(false)
@@ -215,14 +203,10 @@ export default function KnowledgeBaseSettingsPage() {
     for (const o of order) {
       const was = siblings.find((s) => s.id === o.id)
       if (was && was.sort_order === o.sort_order) continue
-      const res = await fetch(`/api/portal/kb/categories/${o.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sort_order: o.sort_order }),
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        setRowError({ id: row.id, message: data.error || `Could not move (HTTP ${res.status})` })
+      try {
+        await api(`/api/v1/kb/categories/${o.id}`, { method: 'PATCH', json: { sort_order: o.sort_order } })
+      } catch (err) {
+        setRowError({ id: row.id, message: messageOf(err, 'Could not move') })
         break
       }
     }

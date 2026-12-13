@@ -19,6 +19,7 @@ import {
   CalendarIcon,
   ChartBarIcon,
 } from '@heroicons/react/24/outline'
+import { apiAll } from '@/lib/api-client'
 
 interface Policy {
   id: string
@@ -80,10 +81,8 @@ export default function PoliciesPage() {
   useEffect(() => {
     async function fetchPolicies() {
       try {
-        const res = await fetch('/api/portal/policies')
-        if (!res.ok) throw new Error('Failed to fetch')
-        const data = await res.json()
-        setPolicies(data.policies || [])
+        const rows = await apiAll<Policy>('/api/v1/policies')
+        setPolicies(rows)
       } catch (err) {
         console.error('Failed to load policies:', err)
       } finally {

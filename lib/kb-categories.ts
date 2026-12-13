@@ -1,6 +1,6 @@
 /**
  * Knowledge base categories: the rules, with no database attached, so they
- * can be unit-tested. Routes: app/api/portal/kb/categories.
+ * can be unit-tested. Routes: app/api/v1/kb/categories.
  *
  * - A category's address (slug) is made once, from its name, and never
  *   changes on rename, so links and bookmarks keep working. The seeded

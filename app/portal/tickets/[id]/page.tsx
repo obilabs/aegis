@@ -1,7 +1,7 @@
 'use client'
 
 import { SafeHtml } from '@/components/SafeHtml'
-import { api, errorMessage } from '@/lib/api-client'
+import { api, apiAll, errorMessage } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -838,17 +838,15 @@ export default function TicketDetailPage() {
     setShowEditModal(true)
     // Fetch categories and users for dropdowns
     try {
-      const [catRes, usersRes] = await Promise.all([
-        fetch('/api/portal/categories'),
+      const [cats, usersRes] = await Promise.all([
+        apiAll<{ id: string; name: string; parent_id?: string | null }>('/api/v1/categories').catch(() => null),
         fetch('/api/portal/users?assignable=true'),
       ])
-      if (catRes.ok) {
-        const catData = await catRes.json()
-        const cats = catData.categories || catData || []
-        setEditCategories(Array.isArray(cats) ? cats : [])
+      if (cats) {
+        setEditCategories(cats)
         // Pre-select current category
         if (ticket.category) {
-          const match = (Array.isArray(cats) ? cats : []).find((c: {name: string}) => c.name === ticket.category)
+          const match = cats.find(c => c.name === ticket.category)
           if (match) setEditData(prev => ({ ...prev, category_id: match.id }))
         }
       }

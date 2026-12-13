@@ -7,6 +7,7 @@ import { useState, useEffect, useMemo } from 'react'
 import DslEditor from '@/components/assessment/DslEditor'
 import AudienceScopingPanel from '@/components/kb/AudienceScopingPanel'
 import AudienceTargetingPanel, { type AudienceKind } from '@/components/kb/AudienceTargetingPanel'
+import { api, apiAll } from '@/lib/api-client'
 
 interface KBCategory {
   id: string
@@ -150,21 +151,18 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
     async function fetchCategories() {
       try {
         // The staff list includes empty categories; the reader's home list does not.
-        const res = await fetch('/api/portal/kb/categories')
-        if (res.ok) {
-          const data = await res.json()
-          setCategories(data.categories || [])
+        const rows = await apiAll<KBCategory>('/api/v1/kb/categories')
+        setCategories(rows)
 
-          // Create-mode only: auto-select category from query param
-          if (mode === 'create') {
-            const catParam = searchParams.get('category')
-            if (catParam && data.categories?.length > 0) {
-              const match = data.categories.find((c: KBCategory) =>
-                c.name.toLowerCase() === catParam.toLowerCase() ||
-                c.slug === catParam.toLowerCase()
-              )
-              if (match) setCategoryId(match.id)
-            }
+        // Create-mode only: auto-select category from query param
+        if (mode === 'create') {
+          const catParam = searchParams.get('category')
+          if (catParam && rows.length > 0) {
+            const match = rows.find((c) =>
+              c.name.toLowerCase() === catParam.toLowerCase() ||
+              c.slug === catParam.toLowerCase()
+            )
+            if (match) setCategoryId(match.id)
           }
         }
       } catch {
@@ -244,21 +242,12 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
     }
 
     const url = mode === 'edit' && initial?.id
-      ? `/api/portal/kb/articles/${initial.id}`
-      : '/api/portal/kb/articles'
+      ? `/api/v1/kb/articles/${initial.id}`
+      : '/api/v1/kb/articles'
     const method = mode === 'edit' ? 'PUT' : 'POST'
 
     try {
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to save article')
-      }
+      await api(url, { method, json: payload })
 
       // Edit mode → back to the detail page; create mode → KB index.
       if (mode === 'edit' && detailSlug) {
@@ -279,11 +268,7 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
     setDeleting(true)
     setError('')
     try {
-      const res = await fetch(`/api/portal/kb/articles/${initial.id}`, { method: 'DELETE' })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete article')
-      }
+      await api(`/api/v1/kb/articles/${initial.id}`, { method: 'DELETE' })
       router.push('/portal/kb')
       router.refresh()
     } catch (err) {

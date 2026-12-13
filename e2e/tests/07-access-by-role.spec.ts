@@ -20,7 +20,7 @@ const ORG_LISTS = [
   '/api/v1/employment-types',
   '/api/portal/reports/ticket-summary',
   '/api/v1/queue/stats',
-  '/api/portal/policies',
+  '/api/v1/policies',
   '/api/settings/roles',
 ]
 
@@ -35,35 +35,35 @@ test('admin: a restricted folder with a document and an attachment', async ({ br
   const r = ctx.request
   const hdr = { origin: ORIGIN }
 
-  const folderRes = await r.post('/api/portal/documents/folders', {
+  const folderRes = await r.post('/api/v1/documents/folders', {
     headers: hdr,
     data: { name: `Restricted ${uniq()}`, description: 'Admins only' },
   })
   expect(folderRes.status()).toBe(201)
-  const folderId = (await folderRes.json()).folder.id
+  const folderId = (await folderRes.json()).data.folder.id
 
-  const permRes = await r.put(`/api/portal/documents/folders/${folderId}/permissions`, {
+  const permRes = await r.put(`/api/v1/documents/folders/${folderId}/permissions`, {
     headers: hdr,
     data: { isRestricted: true, permissions: [{ role: 'admin', permission: 'manage' }] },
   })
   expect(permRes.status()).toBe(200)
 
-  const docRes = await r.post('/api/portal/documents', {
+  const docRes = await r.post('/api/v1/documents', {
     headers: hdr,
     data: { title: `Restricted doc ${uniq()}`, content: 'secret', folderId },
   })
   expect(docRes.status()).toBe(201)
-  const docId = (await docRes.json()).document.id
+  const docId = (await docRes.json()).data.document.id
 
-  const attachRes = await r.post(`/api/portal/documents/${docId}/attachments`, {
+  const attachRes = await r.post(`/api/v1/documents/${docId}/attachments`, {
     headers: hdr,
     multipart: { file: { name: 'payroll.txt', mimeType: 'text/plain', buffer: Buffer.from('secret') } },
   })
   expect(attachRes.status()).toBe(201)
 
   // The admin does see all of it.
-  expect((await r.get(`/api/portal/documents/folders/${folderId}`)).status()).toBe(200)
-  expect((await r.get(`/api/portal/documents/${docId}/attachments`)).status()).toBe(200)
+  expect((await r.get(`/api/v1/documents/folders/${folderId}`)).status()).toBe(200)
+  expect((await r.get(`/api/v1/documents/${docId}/attachments`)).status()).toBe(200)
 
   saveState({ restrictedFolderId: folderId, restrictedDocId: docId })
   await ctx.close()
@@ -90,7 +90,7 @@ test('end user: own tickets and KB only; organization records refused', async ({
   expect((await r.post('/api/portal/assets', { headers: hdr, data: { name: 'Nope' } })).status()).toBe(403)
   expect((await r.post('/api/portal/contacts', { headers: hdr, data: { first_name: 'N', last_name: 'O' } })).status()).toBe(403)
   const form = { file: { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('x') } }
-  expect((await r.post('/api/portal/documents/00000000-0000-0000-0000-000000000000/attachments', { headers: hdr, multipart: form })).status()).toBe(403)
+  expect((await r.post('/api/v1/documents/00000000-0000-0000-0000-000000000000/attachments', { headers: hdr, multipart: form })).status()).toBe(403)
 
   // Entity search: KB articles only.
   expect((await r.get('/api/portal/search/entities?type=contact&q=a')).status()).toBe(403)
@@ -136,22 +136,22 @@ test('end user: own tickets and KB only; organization records refused', async ({
   const folderId = mustState('restrictedFolderId')
   const docId = mustState('restrictedDocId')
 
-  const folders = await r.get('/api/portal/documents/folders')
+  const folders = await r.get('/api/v1/documents/folders')
   expect(folders.status()).toBe(200)
-  const listed = (await folders.json()).folders as Array<{ id: string; name: string }>
+  const listed = (await folders.json()).data as Array<{ id: string; name: string }>
   expect(listed.map((f) => f.id), 'restricted folder listed to an end user').not.toContain(folderId)
 
   // The folder detail (which carries folder_permissions) is staff-only.
-  expect((await r.get(`/api/portal/documents/folders/${folderId}`)).status()).toBe(403)
+  expect((await r.get(`/api/v1/documents/folders/${folderId}`)).status()).toBe(403)
 
   // The document and its attachment metadata read as not found.
-  expect((await r.get(`/api/portal/documents/${docId}`)).status()).toBe(404)
-  expect((await r.get(`/api/portal/documents/${docId}/attachments`)).status()).toBe(404)
+  expect((await r.get(`/api/v1/documents/${docId}`)).status()).toBe(404)
+  expect((await r.get(`/api/v1/documents/${docId}/attachments`)).status()).toBe(404)
 
   // And it is absent from the document list the portal page renders.
-  const docs = await r.get('/api/portal/documents')
+  const docs = await r.get('/api/v1/documents')
   expect(docs.status()).toBe(200)
-  const body = await docs.json()
+  const body = (await docs.json()).data
   expect((body.documents as Array<{ id: string }>).map((d) => d.id)).not.toContain(docId)
   expect((body.folders as Array<{ id: string }>).map((f) => f.id)).not.toContain(folderId)
 

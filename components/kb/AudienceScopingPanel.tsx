@@ -185,7 +185,7 @@ export default function AudienceScopingPanel({
         fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
         apiAll<SelectOption>('/api/v1/job-titles').catch(() => [] as SelectOption[]),
         apiAll<SelectOption>('/api/v1/employment-types').catch(() => [] as SelectOption[]),
-        fetch('/api/portal/kb/audience-groups').then(r => r.json()).catch(() => ({ groups: [] })),
+        apiAll<{ id: string; name: string; builtin?: string | null }>('/api/v1/kb/audience-groups').catch(() => []),
       ])
 
       setRoles((rolesRes.roles || []).map((r: any) => ({ id: r.id, name: r.name })))
@@ -194,7 +194,7 @@ export default function AudienceScopingPanel({
       setDepartments((deptsRes.items || []).map((d: any) => ({ id: d.id, name: d.name })))
       setJobTitles(jtRes.map(j => ({ id: j.id, name: j.name })))
       setEmploymentTypes(etRes.map(e => ({ id: e.id, name: e.name })))
-      setGroups((groupsRes.groups || []).map((g: any) => ({
+      setGroups(groupsRes.map(g => ({
         id: g.id,
         name: g.builtin === 'all_staff' ? `${g.name} (every employee)` : g.name,
       })))

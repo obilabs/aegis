@@ -207,6 +207,17 @@ jobs:
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
+      - name: Knowledge base and documents by viewer
+        # app/api/v1/kb/kb-access.db.test.ts: the /api/v1 KB and document
+        # handlers called as a signed-out visitor, a guest, a member and a
+        # technician; internal and private articles, their images and a
+        # restricted folder's documents reach only those allowed. Policy
+        # acknowledgement and training as before. Its own step: it holds one
+        # transaction open while granting roles.
+        run: pnpm exec vitest run app/api/v1/kb/kb-access.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
       - name: Admin seeded from ADMIN_PASSWORD
         # scripts/seed-admin.mjs on a fresh database of its own: the account
         # and its password row must exist afterwards, and a failure must exit

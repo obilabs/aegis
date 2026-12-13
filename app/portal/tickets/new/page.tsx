@@ -1,6 +1,6 @@
 'use client'
 
-import { errorMessage } from '@/lib/api-client'
+import { api, apiAll, errorMessage } from '@/lib/api-client'
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -215,11 +215,8 @@ function NewTicketForm() {
       .catch(() => {})
 
     if (ticketType !== 'problem') {
-      fetch('/api/portal/categories')
-        .then(r => r.ok ? r.json() : null)
-        .then(data => {
-          if (data?.categories) setCategories(data.categories)
-        })
+      apiAll<Category>('/api/v1/categories')
+        .then(rows => setCategories(rows))
         .catch(() => {})
     }
   }, [ticketType, searchParams])
@@ -263,12 +260,11 @@ function NewTicketForm() {
 
     // Fetch category template
     try {
-      const res = await fetch(`/api/portal/categories/${categoryId}/template`)
-      if (!res.ok) return
-      const data = await res.json()
+      const data = await api<{ description_template: string | null; subject_prefix: string | null }>(`/api/v1/categories/${categoryId}/template`)
 
       // Apply subject prefix
-      if (data.subject_prefix) {
+      const subjectPrefix = data.subject_prefix
+      if (subjectPrefix) {
         setFormData(prev => {
           // Only prepend if subject doesn't already start with a prefix
           const hasPrefix = categories.some(c => {
@@ -276,7 +272,7 @@ function NewTicketForm() {
             return prev.subject.startsWith(prefix)
           })
           if (!hasPrefix && !prev.subject) {
-            return { ...prev, subject: data.subject_prefix }
+            return { ...prev, subject: subjectPrefix }
           }
           return prev
         })

@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState, useCallback } from 'react'
+import { api } from '@/lib/api-client'
 
 interface KBCategory {
   id: string
@@ -38,9 +39,7 @@ export default function KnowledgeBasePage() {
   useEffect(() => {
     async function fetchKB() {
       try {
-        const res = await fetch('/api/portal/kb')
-        if (!res.ok) throw new Error('Failed to fetch KB')
-        const data = await res.json()
+        const data = await api<{ categories: KBCategory[]; featuredArticles: KBArticle[]; recentArticles: KBArticle[]; can_manage: boolean }>('/api/v1/kb')
         setCategories(data.categories || [])
         setFeaturedArticles(data.featuredArticles || [])
         setRecentArticles(data.recentArticles || [])
@@ -62,9 +61,7 @@ export default function KnowledgeBasePage() {
     }
     setSearching(true)
     try {
-      const res = await fetch(`/api/portal/kb/search?q=${encodeURIComponent(query)}`)
-      if (!res.ok) throw new Error('Search failed')
-      const data = await res.json()
+      const data = await api<{ articles: KBArticle[] }>(`/api/v1/kb/search?q=${encodeURIComponent(query)}`)
       setSearchResults(data.articles || [])
     } catch (error) {
       console.error('Search error:', error)

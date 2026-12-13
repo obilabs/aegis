@@ -5,6 +5,7 @@ import { ParsedAssessment, scoreAssessment } from '@/lib/assessment-parser'
 import { Button } from '@/components/ui/Button'
 import QuestionCard from './QuestionCard'
 import QuizResults from './QuizResults'
+import { api, ApiError } from '@/lib/api-client'
 
 interface QuizRendererProps {
   assessment: ParsedAssessment
@@ -63,24 +64,18 @@ export default function QuizRenderer({ assessment, articleSlug, onComplete }: Qu
     setSaveError(null)
 
     try {
-      const res = await fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/complete-training`, {
+      await api(`/api/v1/kb/${encodeURIComponent(articleSlug)}/complete-training`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          answers,
-          time_spent_seconds: timeSpent,
-        }),
+        json: { answers, time_spent_seconds: timeSpent },
       })
-
-      if (res.ok) {
-        onComplete?.(result.score, result.passed)
-      } else {
-        const body = await res.json().catch(() => ({}))
-        setSaveError(body?.error || `The server answered ${res.status}`)
-      }
+      onComplete?.(result.score, result.passed)
     } catch (error) {
-      console.error('Failed to save training completion:', error)
-      setSaveError('Could not reach the server')
+      if (error instanceof ApiError) {
+        setSaveError(error.message || `The server answered ${error.status}`)
+      } else {
+        console.error('Failed to save training completion:', error)
+        setSaveError('Could not reach the server')
+      }
     } finally {
       setSaving(false)
     }

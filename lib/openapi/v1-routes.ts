@@ -422,3 +422,38 @@ registry.registerPath({
     409: { description: 'A job title with this name exists', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
 })
+
+// ---------------------------------------------------------------------------
+// Knowledge base (signed-in viewer; visibility from lib/kb-visibility.ts)
+// ---------------------------------------------------------------------------
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/kb',
+  summary: 'List KB categories',
+  description: 'Returns the top-level knowledge base categories that hold an article the caller can open. Each count includes the articles in its sub-categories.',
+  tags: ['Knowledge Base'],
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: { description: '`{ data: { categories, featuredArticles, recentArticles, can_manage } }`' },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/kb/search',
+  summary: 'Search KB articles',
+  description: 'Full-text search across knowledge base articles. With `category` and no `q`, lists the articles filed directly in that category and returns its `path` (the categories above it) and `subcategories` (those holding an article the caller can open).',
+  tags: ['Knowledge Base'],
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      q: z.string().openapi({ description: 'Search query' }),
+    }).openapi('KBSearchQuery'),
+  },
+  responses: {
+    200: { description: '`{ data: { articles, ... } }`: only articles the caller may read' },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})

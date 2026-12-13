@@ -1,7 +1,7 @@
 'use client'
 
 import { SafeHtml } from '@/components/SafeHtml'
-import { api } from '@/lib/api-client'
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, use } from 'react'
@@ -81,15 +81,10 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
     if (!article) return
     setDeleting(true)
     try {
-      const res = await fetch(`/api/portal/kb/articles/${article.id}`, { method: 'DELETE' })
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}))
-        alert(d.error || 'Failed to delete article')
-        return
-      }
+      await api(`/api/v1/kb/articles/${article.id}`, { method: 'DELETE' })
       router.push('/portal/kb')
-    } catch {
-      alert('Failed to delete article')
+    } catch (err) {
+      alert(messageOf(err, 'Failed to delete article'))
     } finally {
       setDeleting(false)
     }
@@ -113,8 +108,7 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
   // Fetch acknowledgment status for policy articles
   useEffect(() => {
     if (!articleSlug) return
-    fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/acknowledgment-status`)
-      .then(res => res.ok ? res.json() : null)
+    api<NonNullable<typeof ackStatus>>(`/api/v1/kb/${encodeURIComponent(articleSlug)}/acknowledgment-status`)
       .then(data => { if (data) setAckStatus(data) })
       .catch(() => {})
   }, [articleSlug])
@@ -122,8 +116,7 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
   // Fetch training status for training articles
   useEffect(() => {
     if (!articleSlug) return
-    fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/training-status`)
-      .then(res => res.ok ? res.json() : null)
+    api<NonNullable<typeof trainingStatus>>(`/api/v1/kb/${encodeURIComponent(articleSlug)}/training-status`)
       .then(data => { if (data?.is_training) setTrainingStatus(data) })
       .catch(() => {})
   }, [articleSlug])
@@ -132,12 +125,8 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
     if (ackLoading) return
     setAckLoading(true)
     try {
-      const res = await fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/acknowledge`, {
-        method: 'POST',
-      })
-      if (res.ok) {
-        setAckStatus(prev => prev ? { ...prev, acknowledged: true, valid: true, acknowledged_at: new Date().toISOString(), needs_reack: false, expired: false } : prev)
-      }
+      await api(`/api/v1/kb/${encodeURIComponent(articleSlug)}/acknowledge`, { method: 'POST' })
+      setAckStatus(prev => prev ? { ...prev, acknowledged: true, valid: true, acknowledged_at: new Date().toISOString(), needs_reack: false, expired: false } : prev)
     } catch (error) {
       console.error('Acknowledgment error:', error)
     } finally {
@@ -148,9 +137,8 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
   // The signed-in person's own vote (one per person, changeable).
   useEffect(() => {
     if (!articleSlug) return
-    fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/feedback`)
-      .then(res => res.ok ? res.json() : null)
-      .then(data => { if (data) { setMyVote(data.vote); setVoteRefusal(data.refusal) } })
+    api<{ vote: boolean | null; refusal: string | null }>(`/api/v1/kb/${encodeURIComponent(articleSlug)}/feedback`)
+      .then(data => { setMyVote(data.vote); setVoteRefusal(data.refusal) })
       .catch(() => {})
   }, [articleSlug])
 
@@ -159,20 +147,14 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
     setFeedbackLoading(true)
     setVoteError(null)
     try {
-      const res = await fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/feedback`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_helpful: isHelpful }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (res.ok) {
-        setMyVote(data.vote)
-        setArticle(prev => prev ? { ...prev, helpful_count: data.helpful_count, not_helpful_count: data.not_helpful_count } : prev)
-      } else {
-        setVoteError(data.error || 'Your vote was not saved.')
-      }
-    } catch {
-      setVoteError('Your vote was not saved: could not reach the server.')
+      const data = await api<{ vote: boolean; helpful_count: number; not_helpful_count: number }>(
+        `/api/v1/kb/${encodeURIComponent(articleSlug)}/feedback`,
+        { method: 'POST', json: { is_helpful: isHelpful } },
+      )
+      setMyVote(data.vote)
+      setArticle(prev => prev ? { ...prev, helpful_count: data.helpful_count, not_helpful_count: data.not_helpful_count } : prev)
+    } catch (err) {
+      setVoteError(err instanceof ApiError ? err.message || 'Your vote was not saved.' : 'Your vote was not saved: could not reach the server.')
     } finally {
       setFeedbackLoading(false)
     }
@@ -302,8 +284,7 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
               articleSlug={articleSlug}
               onComplete={() => {
                 // Refresh training status
-                fetch(`/api/portal/kb/${encodeURIComponent(articleSlug)}/training-status`)
-                  .then(res => res.ok ? res.json() : null)
+                api<NonNullable<typeof trainingStatus>>(`/api/v1/kb/${encodeURIComponent(articleSlug)}/training-status`)
                   .then(data => { if (data?.is_training) setTrainingStatus(data) })
                   .catch(() => {})
               }}
