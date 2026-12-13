@@ -285,7 +285,12 @@ company's `company_type` says which.
 `vendor`, `partner`, `prospect` (API enum in `lib/people-sql.ts`). The
 organization itself is not a company (there is no `internal` company).
 
-**Deleting** a person is a soft delete (`deleted_at`). **Erasing** their
+**Deleting** a person is a soft delete (`deleted_at`), only through
+`lib/person-delete.ts` (`softDeletePerson`): in one transaction it also
+suspends the person's account (sessions deleted, `account.suspend` audited).
+Only an owner deletes, changes or erases an owner, only an owner or admin an
+admin, and the last owner stays (`lib/account-guard.ts`, `aegis_erase_person`).
+An account's person is fixed at creation. **Erasing** their
 personal data goes only through `lib/person-erasure.ts` →
 `aegis_erase_person()`: refuses a legal hold, clears the Aegis-only rows
 about the person, then core's `erase_person` anonymises them, closes their
@@ -543,7 +548,10 @@ defined once in `lib/roles.ts`; `syncBuiltInRoles` gives the built-ins those
 permissions at setup and every startup. The person who runs setup is the
 owner (core's one bootstrap grant). A self-signup gets the built-in
 `member` role and nothing more (`grantSignupMember`, from Better Auth's
-`user.create.after`; core allows member without a granter); its email
+`user.create.after`; core allows member without a granter). No sign-up
+before setup is complete; an email already on a person in the directory is
+refused (ask IT for an invite), except a person left by an unfinished
+sign-up (`aegis_person_details.signup_pending`). Its email
 domain decides the person: one of `organization_domains` = staff, any other
 (open signup only) = a contact with no company. `lib/signup-member.db.test.ts`
 covers it. Built-in roles cannot be renamed,
@@ -648,7 +656,8 @@ is one file to reason about.
   Operator lands at `/portal/setup` in the browser, creates the first
   admin inline. No admin secret in `.env`.
 - **Set:** Admin is seeded from `ADMIN_EMAIL`/`ADMIN_PASSWORD`/
-  `ADMIN_NAME`. Sign-in works immediately; first browser visit jumps
+  `ADMIN_NAME`; a seeding error exits non-zero and stops the container
+  (CI's "Admin seeded from ADMIN_PASSWORD" step). Sign-in works immediately; first browser visit jumps
   straight to the org wizard.
 
 There is no `ChangeMe123!` fallback — leaving `ADMIN_PASSWORD` empty
@@ -662,7 +671,9 @@ generated at startup by `instrumentation.ts` (or on the first
 `${AEGIS_SECRETS_DIR}/setup-token`, pre-settable via `AEGIS_SETUP_TOKEN`.
 The first `/sign-up/email` (hooks.before, zero accounts) and
 `/api/setup/complete` require it in the `x-aegis-setup-token` header
-(constant-time compare); `complete` deletes it. The first sign-up creates the
+(constant-time compare); `complete` deletes it once every default is in
+place. Setup stays open until then, so a failed `complete` can be sent again
+(`lib/setup-complete.ts`). The first sign-up creates the
 organization (placeholder name), the person and the account; `complete`
 names the organization, sets `setup_completed_at`, creates the starting roles
 and makes that account the owner. Don't add a first-run

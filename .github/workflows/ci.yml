@@ -195,10 +195,32 @@ jobs:
         # lib/role-store.db.test.ts: built-in roles get lib/roles.ts's
         # permissions and a second sync changes nothing; grants are checked
         # by the database. lib/signup-member.db.test.ts: a self-signup gets
-        # member and nothing more; its domain decides staff or guest.
-        run: pnpm exec vitest run lib/role-store.db.test.ts lib/signup-member.db.test.ts
+        # member and nothing more; its domain decides staff or guest, an email
+        # already in the directory is refused and no sign-up lands before
+        # setup is complete. lib/account-access.db.test.ts: deleting a person
+        # suspends their account; owner-only changes; admin:full keys.
+        # lib/setup-complete.db.test.ts: setup can be retried part-way.
+        run: >-
+          pnpm exec vitest run lib/role-store.db.test.ts lib/signup-member.db.test.ts
+          lib/account-access.db.test.ts lib/setup-complete.db.test.ts
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
+      - name: Admin seeded from ADMIN_PASSWORD
+        # scripts/seed-admin.mjs on a fresh database of its own: the account
+        # and its password row must exist afterwards, and a failure must exit
+        # non-zero (the entrypoint runs it under set -e).
+        run: |
+          set -euo pipefail
+          createdb aegis_seed
+          psql -d aegis_seed -v ON_ERROR_STOP=1 -q -c "CREATE EXTENSION IF NOT EXISTS vector"
+          DATABASE_URL="postgres://aegis:aegis@localhost:5432/aegis_seed" node scripts/apply-core.mjs
+          psql -d aegis_seed -v ON_ERROR_STOP=1 -q -f database/init.sql
+          DATABASE_URL="postgres://aegis:aegis@localhost:5432/aegis_seed" \
+            ADMIN_EMAIL=Admin@Seed.Test ADMIN_PASSWORD=ci-only-seed-password-1 \
+            node scripts/seed-admin.mjs
+          got="$(psql -d aegis_seed -t -A -c "SELECT count(*) FROM accounts a JOIN auth_accounts x ON x.account_id = a.id AND x.provider_id = 'credential' AND x.provider_account_id = a.id::text WHERE a.email = 'admin@seed.test' AND a.status = 'active'")"
+          test "$got" = "1" || { echo "seed-admin created no admin"; exit 1; }
 
       - name: Audit-log immutability + hash chain
         run: psql -v ON_ERROR_STOP=1 -f database/tests/audit-immutability.integration.test.sql
@@ -271,3 +293,11 @@ jobs:
         # (owner, catalog item owner, manager, IT when there is no one or the
         # requester would approve their own); one waiting step per request.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/approval-chain.integration.test.sql
+
+      - name: A legal hold set during an erasure is seen
+        # Two connections: one sets a hold, the other erases, then the hold
+        # commits. Last, because it commits rows (in an organization of its
+        # own).
+        run: pnpm exec vitest run lib/erasure-legal-hold-race.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
