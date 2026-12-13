@@ -22,6 +22,7 @@ import { getOrgId } from '@/lib/org'
 import { queryOne } from '@/lib/db'
 import { isAdmin } from '@/lib/permissions'
 import { guardRefusal } from '@/lib/api-reply'
+import { isDatabaseUnavailable } from '@/lib/db-availability'
 
 export interface AdminContext {
   userId: string
@@ -31,9 +32,19 @@ export interface AdminContext {
 export async function requireAdmin(
   request: NextRequest,
 ): Promise<AdminContext | NextResponse> {
+  try {
+    return await checkAdmin(request)
+  } catch (err) {
+    // No database connection: a 503 the caller retries, not a refusal.
+    if (isDatabaseUnavailable(err)) return guardRefusal(503, 'unavailable', 'The service is busy. Try again shortly.')
+    throw err
+  }
+}
+
+async function checkAdmin(request: NextRequest): Promise<AdminContext | NextResponse> {
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {
-    return guardRefusal(request, 401, 'unauthorized', 'Unauthorized')
+    return guardRefusal(401, 'unauthorized', 'Unauthorized')
   }
 
   const orgId = await getOrgId()
@@ -42,10 +53,10 @@ export async function requireAdmin(
     [session.user.id, orgId],
   )
   if (!user) {
-    return guardRefusal(request, 404, 'not_found', 'User not found')
+    return guardRefusal(404, 'not_found', 'User not found')
   }
   if (!(await isAdmin(user.id))) {
-    return guardRefusal(request, 403, 'forbidden', 'Admin access required')
+    return guardRefusal(403, 'forbidden', 'Admin access required')
   }
   return { userId: user.id, orgId }
 }

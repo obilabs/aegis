@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api, apiAll } from '@/lib/api-client'
 import {
   PlusIcon,
   PencilIcon,
@@ -68,11 +69,7 @@ export default function ChecklistTemplatesPage() {
 
   const fetchTemplates = async () => {
     try {
-      const response = await fetch('/api/portal/settings/checklist-templates?active=false')
-      if (response.ok) {
-        const data = await response.json()
-        setTemplates(data.templates)
-      }
+      setTemplates(await apiAll<any>('/api/v1/settings/checklist-templates?active=false'))
     } catch (error) {
       console.error('Error fetching templates:', error)
     } finally {
@@ -82,11 +79,8 @@ export default function ChecklistTemplatesPage() {
 
   const fetchCategories = async () => {
     try {
-      const response = await fetch('/api/settings/categories')
-      if (response.ok) {
-        const data = await response.json()
-        setCategories(data.categories || data || [])
-      }
+      const data = await api<{ categories: any[] }>('/api/v1/settings/categories')
+      setCategories(data.categories || [])
     } catch {
       // Categories endpoint may not exist yet
     }
@@ -94,9 +88,8 @@ export default function ChecklistTemplatesPage() {
 
   const handleEdit = async (templateId: string) => {
     try {
-      const response = await fetch(`/api/portal/settings/checklist-templates/${templateId}`)
-      if (response.ok) {
-        const data = await response.json()
+      {
+        const data = await api<{ template: any; items: any[] }>(`/api/v1/settings/checklist-templates/${templateId}`)
         setFormData({
           name: data.template.name,
           description: data.template.description || '',
@@ -133,23 +126,19 @@ export default function ChecklistTemplatesPage() {
     setSaving(true)
     try {
       const url = editingId
-        ? `/api/portal/settings/checklist-templates/${editingId}`
-        : '/api/portal/settings/checklist-templates'
+        ? `/api/v1/settings/checklist-templates/${editingId}`
+        : '/api/v1/settings/checklist-templates'
 
-      const response = await fetch(url, {
+      await api(url, {
         method: editingId ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           ...formData,
           category_id: formData.category_id || null,
           items: validItems,
-        }),
+        },
       })
-
-      if (response.ok) {
-        setShowEditor(false)
-        fetchTemplates()
-      }
+      setShowEditor(false)
+      fetchTemplates()
     } catch (error) {
       console.error('Error saving template:', error)
     } finally {
@@ -160,12 +149,10 @@ export default function ChecklistTemplatesPage() {
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this checklist template?')) return
     try {
-      const response = await fetch(`/api/portal/settings/checklist-templates/${id}`, {
+      await api(`/api/v1/settings/checklist-templates/${id}`, {
         method: 'DELETE',
       })
-      if (response.ok) {
-        setTemplates(templates.filter(t => t.id !== id))
-      }
+      setTemplates(templates.filter(t => t.id !== id))
     } catch (error) {
       console.error('Error deleting template:', error)
     }

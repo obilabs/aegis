@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { AcademicCapIcon, CheckCircleIcon } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 interface TrainingArticle {
   id: string
@@ -26,8 +27,7 @@ export function TrainingProgressWidget() {
   const [data, setData] = useState<TrainingProgress | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/dashboard/training-progress')
-      .then(res => res.ok ? res.json() : null)
+    api<any>('/api/v1/dashboard/training-progress')
       .then(d => { if (d && d.total > 0) setData(d) })
       .catch(() => {})
   }, [])

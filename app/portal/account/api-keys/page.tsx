@@ -28,6 +28,7 @@ import {
 import type { AegisPermission } from '@obilabs/core'
 import { ScopePicker } from '@/components/api-keys/ScopePicker'
 import { Button } from '@/components/ui/Button'
+import { ApiError, api, messageOf } from '@/lib/api-client'
 
 interface PersonalKey {
   id: string
@@ -59,23 +60,17 @@ export default function MyApiKeysPage() {
 
   const fetchKeys = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/me/api-keys')
-      if (res.ok) {
-        const data = await res.json()
-        setKeys(data.apiKeys || [])
-        setQuota(data.quota || null)
-        setMaxScopes(data.maxScopes || [])
-        return
-      }
-      if (res.status === 401) {
+      const data = await api<{ apiKeys: PersonalKey[]; quota: Quota | null; maxScopes: AegisPermission[] }>('/api/v1/me/api-keys')
+      setKeys(data.apiKeys || [])
+      setQuota(data.quota || null)
+      setMaxScopes(data.maxScopes || [])
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
         window.location.href = '/signin'
         return
       }
-      const data = await res.json().catch(() => ({}))
-      setError(data.error || `Failed to load keys (${res.status})`)
-    } catch (err) {
       console.error('Failed to load personal API keys:', err)
-      setError('Failed to load API keys')
+      setError(err instanceof ApiError ? err.message : 'Failed to load API keys')
     }
   }, [])
 
@@ -86,17 +81,12 @@ export default function MyApiKeysPage() {
   const handleRevoke = async (id: string) => {
     setError(null)
     try {
-      const res = await fetch(`/api/portal/me/api-keys/${id}`, { method: 'DELETE' })
-      if (res.ok) {
-        setRevokeId(null)
-        fetchKeys()
-      } else {
-        const data = await res.json().catch(() => ({}))
-        setError(data.error || 'Failed to revoke API key')
-      }
+      await api(`/api/v1/me/api-keys/${id}`, { method: 'DELETE' })
+      setRevokeId(null)
+      fetchKeys()
     } catch (err) {
       console.error('Failed to revoke:', err)
-      setError('Failed to revoke API key')
+      setError(messageOf(err, 'Failed to revoke API key'))
     }
   }
 
@@ -370,26 +360,23 @@ function CreatePersonalKeyModal({
 
   const ready = name.length > 0 && scopes.length > 0
 
+  type CreatedKey = {
+    api_key: string
+    dropped?: AegisPermission[]
+  }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!ready) return
     setSubmitting(true)
     try {
-      const res = await fetch('/api/portal/me/api-keys', {
+      const data = await api<CreatedKey>('/api/v1/me/api-keys', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, scopes, expires_in_days: expiresInDays }),
+        json: { name, scopes, expires_in_days: expiresInDays },
       })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        onError(data.message || data.error || 'Failed to create API key')
-        return
-      }
-      const data = await res.json()
       onCreated(data.api_key, data.dropped || [])
     } catch (err) {
       console.error('Create failed:', err)
-      onError('Failed to create API key')
+      onError(messageOf(err, 'Failed to create API key'))
     } finally {
       setSubmitting(false)
     }

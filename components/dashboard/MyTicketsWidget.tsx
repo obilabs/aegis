@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { TicketIcon } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 interface TicketItem {
   id: string
@@ -37,8 +38,7 @@ export function MyTicketsWidget() {
   const [total, setTotal] = useState(0)
 
   useEffect(() => {
-    fetch('/api/portal/dashboard/my-tickets')
-      .then(res => res.ok ? res.json() : null)
+    api<any>('/api/v1/dashboard/my-tickets')
       .then(d => {
         if (d) {
           setTickets(d.tickets || [])

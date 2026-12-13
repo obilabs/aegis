@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api } from '@/lib/api-client'
 
 interface TelemetryLogEntry {
   id: string
@@ -59,9 +60,8 @@ export default function TelemetrySettingsPage() {
 
   const fetchTelemetry = async () => {
     try {
-      const res = await fetch('/api/settings/telemetry')
-      if (res.ok) {
-        const data = await res.json()
+      {
+        const data = await api<any>('/api/v1/settings/telemetry')
         setInstanceId(data.instance_id)
         setLicenseKey(data.license_key)
         setCurrentTier(data.telemetry_tier)
@@ -80,14 +80,8 @@ export default function TelemetrySettingsPage() {
   const updateTier = async (tier: number) => {
     setSaving(true)
     try {
-      const res = await fetch('/api/settings/telemetry', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telemetry_tier: tier }),
-      })
-      if (res.ok) {
-        setCurrentTier(tier)
-      }
+      await api('/api/v1/settings/telemetry', { method: 'PATCH', json: { telemetry_tier: tier } })
+      setCurrentTier(tier)
     } catch {
       // ignore
     } finally {
@@ -98,15 +92,9 @@ export default function TelemetrySettingsPage() {
   const updateEnabled = async (enabled: boolean) => {
     setSaving(true)
     try {
-      const res = await fetch('/api/settings/telemetry', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telemetry_enabled: enabled }),
-      })
-      if (res.ok) {
-        // Refetch so consent log + effective state are fresh
-        await fetchTelemetry()
-      }
+      await api('/api/v1/settings/telemetry', { method: 'PATCH', json: { telemetry_enabled: enabled } })
+      // Refetch so consent log + effective state are fresh
+      await fetchTelemetry()
     } catch {
       // ignore
     } finally {

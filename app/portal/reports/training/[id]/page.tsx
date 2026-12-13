@@ -6,6 +6,7 @@ import { ArrowLeftIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react/24/ou
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { STATUS_LABEL, formatDuration, type PersonStatus } from '@/lib/training-report'
+import { ApiError, api, messageOf } from '@/lib/api-client'
 
 interface Person {
   user_id: string
@@ -49,14 +50,13 @@ export default function TrainingDetailPage({ params }: { params: Promise<{ id: s
   const [filter, setFilter] = useState<Filter>('all')
 
   useEffect(() => {
-    fetch(`/api/portal/reports/training/${encodeURIComponent(id)}`)
-      .then(async res => {
-        if (res.status === 403) throw new Error('You do not have permission to view reports.')
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Failed to load this training.')
-        return res.json()
-      })
+    api<any>(`/api/v1/reports/training/${encodeURIComponent(id)}`)
       .then(setData)
-      .catch(err => setError(err.message))
+      .catch(err => setError(
+        err instanceof ApiError && err.status === 403
+          ? 'You do not have permission to view reports.'
+          : messageOf(err, 'Failed to load this training.'),
+      ))
   }, [id])
 
   const people = useMemo(() => {

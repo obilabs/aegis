@@ -137,7 +137,7 @@ describe('starting roles', () => {
       .sort()
     // lib/role-store.ts creates the starting roles (setup calls it); the
     // roles route creates an admin's own roles.
-    expect(seeding).toEqual(['app/api/settings/roles/route.ts', 'lib/role-store.ts'])
+    expect(seeding).toEqual(['app/api/v1/roles/route.ts', 'lib/role-store.ts'])
     // Setup creates them through lib/setup-complete.ts (claimSetup).
     expect(readFileSync(join(ROOT, 'app/api/v1/setup/complete/route.ts'), 'utf8')).toMatch(/claimSetup\(/)
     expect(readFileSync(join(ROOT, 'lib/setup-complete.ts'), 'utf8')).toMatch(/createStartingRoles\(/)

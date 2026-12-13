@@ -71,7 +71,9 @@ describe('one home for AI prompts', () => {
       const copies = CODE.filter((f) => rel(f) !== 'lib/ai-prompts.ts' && fs.readFileSync(f, 'utf8').includes(firstLine))
       expect(copies.map(rel), `a copy of the ${key} default`).toEqual([])
     }
-  })
+    // Reads every source file once per prompt: slower than vitest's 5 s
+    // default on a slow disk, so it gets its own limit.
+  }, 60_000)
 
   it('no longer reads the old prompt settings (migration 106 replaced them)', () => {
     const offenders = CODE.filter((f) => /\bsystem_prompt\b|ai_system_prompt/.test(fs.readFileSync(f, 'utf8')))

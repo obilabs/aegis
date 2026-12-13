@@ -3,10 +3,10 @@
 /**
  * /portal/settings/api-keys — single page, two surfaces.
  *
- * The page tries `/api/settings/api-keys` first. A 200 means the
+ * The page tries `/api/v1/api-keys` first. A 200 means the
  * caller is an admin and gets the org-wide view; a 403 means a
  * non-admin and we fall back to the self-service personal-key view
- * at `/api/portal/me/api-keys`. Probing the endpoint avoids the
+ * at `/api/v1/me/api-keys`. Probing the endpoint avoids the
  * Better Auth `additionalFields.role` projection bug (HTTP
  * get-session doesn't reliably surface it) and matches what each
  * surface is actually authorized to see.
@@ -29,6 +29,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import { useSearchParams } from 'next/navigation'
 import {
   KeyIcon,
@@ -169,25 +170,23 @@ export default function ApiKeysPage() {
 
   const fetchKeys = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/api-keys')
-      if (res.ok) {
-        const data = await res.json()
-        setApiKeys(data.apiKeys || [])
-        setPendingMigrations(data.migration?.pendingVerification ?? 0)
-        setBannerDismissed(data.migration?.dismissedAt ?? null)
-        return
-      }
-      if (res.status === 401) {
-        window.location.href = '/signin'
-        return
-      }
-      if (res.status === 403) {
-        setForbidden(true)
-        return
-      }
-      const data = await res.json().catch(() => ({}))
-      setError(data.error || `Failed to load keys (${res.status})`)
+      const data = await api<{ apiKeys: ApiKey[]; migration?: { pendingVerification?: number; dismissedAt?: string | null } }>('/api/v1/api-keys')
+      setApiKeys(data.apiKeys || [])
+      setPendingMigrations(data.migration?.pendingVerification ?? 0)
+      setBannerDismissed(data.migration?.dismissedAt ?? null)
     } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          window.location.href = '/signin'
+          return
+        }
+        if (err.status === 403) {
+          setForbidden(true)
+          return
+        }
+        setError(messageOf(err, `Failed to load keys (${err.status})`))
+        return
+      }
       console.error('Failed to load API keys:', err)
       setError('Failed to load API keys')
     }
@@ -253,13 +252,10 @@ export default function ApiKeysPage() {
 
   const dismissBanner = async () => {
     try {
-      const res = await fetch('/api/settings/api-keys/dismiss-migration-banner', {
+      const data = await api<{ dismissedAt: string | null }>('/api/v1/api-keys/dismiss-migration-banner', {
         method: 'POST',
       })
-      if (res.ok) {
-        const data = await res.json()
-        setBannerDismissed(data.dismissedAt)
-      }
+      setBannerDismissed(data.dismissedAt)
     } catch (err) {
       console.error('Failed to dismiss banner:', err)
     }
@@ -271,9 +267,8 @@ export default function ApiKeysPage() {
     if (key.key_type === 'mtp_pairing') {
       setError(null)
       try {
-        const res = await fetch(`/api/settings/api-keys/${key.id}/cascade-preview`)
-        if (res.ok) {
-          const preview = await res.json()
+        const preview = await api<any>(`/api/v1/api-keys/${key.id}/cascade-preview`).catch(() => null)
+        if (preview) {
           setCascadeModal({
             keyId: key.id,
             keyName: key.name,
@@ -294,16 +289,21 @@ export default function ApiKeysPage() {
     if (!cascadeModal) return
     setError(null)
     try {
-      const res = await fetch(
-        `/api/settings/api-keys/${cascadeModal.keyId}/revoke-cascade`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reason, skip_undo: skipUndo }),
-        },
-      )
-      const data = await res.json().catch(() => ({}))
-      if (res.ok || res.status === 202) {
+      let data: any = null
+      let failure: unknown = null
+      try {
+        data = await api<any>(
+          `/api/v1/api-keys/${cascadeModal.keyId}/revoke-cascade`,
+          {
+            method: 'POST',
+            json: { reason, skip_undo: skipUndo },
+          },
+        )
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        failure = err
+      }
+      if (!failure) {
         if (data.queued) {
           setCascadeQueue({
             queueId: data.queue_id,
@@ -315,7 +315,7 @@ export default function ApiKeysPage() {
         setCascadeModal(null)
         fetchKeys()
       } else {
-        setError(data.error || data.message || 'Cascade revoke failed')
+        setError(messageOf(failure, 'Cascade revoke failed'))
       }
     } catch (err) {
       console.error('cascade revoke failed:', err)
@@ -327,20 +327,21 @@ export default function ApiKeysPage() {
     if (!cascadeQueue) return
     setError(null)
     try {
-      const res = await fetch(
-        `/api/settings/api-keys/${cascadeQueue.keyId}/revoke-cascade/cancel`,
+      const failed = await api(
+        `/api/v1/api-keys/${cascadeQueue.keyId}/revoke-cascade/cancel`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ queue_id: cascadeQueue.queueId }),
+          json: { queue_id: cascadeQueue.queueId },
         },
-      )
-      if (res.ok) {
+      ).then(() => null, (e: unknown) => {
+        if (!(e instanceof ApiError)) throw e
+        return e
+      })
+      if (!failed) {
         setCascadeQueue(null)
         fetchKeys()
       } else {
-        const data = await res.json().catch(() => ({}))
-        setError(data.error || 'Cancel failed — cascade may have already committed')
+        setError(messageOf(failed, 'Cancel failed — cascade may have already committed'))
         setCascadeQueue(null)
       }
     } catch (err) {
@@ -352,13 +353,15 @@ export default function ApiKeysPage() {
   const handleRevoke = async (keyId: string) => {
     setError(null)
     try {
-      const res = await fetch(`/api/settings/api-keys/${keyId}`, { method: 'DELETE' })
-      if (res.ok) {
+      const failed = await api(`/api/v1/api-keys/${keyId}`, { method: 'DELETE' }).then(() => null, (e: unknown) => {
+        if (!(e instanceof ApiError)) throw e
+        return e
+      })
+      if (!failed) {
         setShowRevokeConfirm(null)
         fetchKeys()
       } else {
-        const data = await res.json().catch(() => ({}))
-        setError(data.error || 'Failed to revoke API key')
+        setError(messageOf(failed, 'Failed to revoke API key'))
       }
     } catch (err) {
       console.error('Failed to revoke API key:', err)
@@ -368,14 +371,11 @@ export default function ApiKeysPage() {
 
   const acknowledgeMigration = async (keyId: string) => {
     try {
-      const res = await fetch(`/api/settings/api-keys/${keyId}`, {
+      await api(`/api/v1/api-keys/${keyId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ acknowledge_migration: true }),
+        json: { acknowledge_migration: true },
       })
-      if (res.ok) {
-        fetchKeys()
-      }
+      fetchKeys()
     } catch (err) {
       console.error('Failed to acknowledge migration:', err)
     }
@@ -900,17 +900,17 @@ function CreateKeyModal({
             }
       if (keyType === 'vendor' && partnerLabel) body.partner_label = partnerLabel
 
-      const res = await fetch('/api/settings/api-keys', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        onError(data.message || data.error || 'Failed to create API key')
+      let data: any
+      try {
+        data = await api<any>('/api/v1/api-keys', {
+          method: 'POST',
+          json: body,
+        })
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        onError(messageOf(err, 'Failed to create API key'))
         return
       }
-      const data = await res.json()
       onCreated(data.api_key, data.dropped || [])
     } catch (err) {
       console.error('Create failed:', err)
@@ -1133,21 +1133,21 @@ function EditKeyModal({
     e.preventDefault()
     setSubmitting(true)
     try {
-      const res = await fetch(`/api/settings/api-keys/${apiKey.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name,
-          scopes,
-          rate_limit: rateLimit,
-          // Editing implies the admin has reviewed scopes; clear the
-          // migrated flag too so the per-row banner goes away.
-          acknowledge_migration: true,
-        }),
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        onError(data.message || data.error || 'Failed to update API key')
+      try {
+        await api(`/api/v1/api-keys/${apiKey.id}`, {
+          method: 'PATCH',
+          json: {
+            name,
+            scopes,
+            rate_limit: rateLimit,
+            // Editing implies the admin has reviewed scopes; clear the
+            // migrated flag too so the per-row banner goes away.
+            acknowledge_migration: true,
+          },
+        })
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        onError(messageOf(err, 'Failed to update API key'))
         return
       }
       onSaved()

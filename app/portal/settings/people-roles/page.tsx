@@ -4,7 +4,7 @@
  * Settings > People roles: which people roles the organization keeps track
  * of. An administrator ticks the ones they care about and fills them in where
  * they exist; staff may read. Turning a role off hides its links and refuses
- * new ones; nothing is deleted. Reads and writes /api/portal/settings/people-roles.
+ * new ones; nothing is deleted. Reads and writes /api/v1/settings/people-roles.
  */
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import type { OptionalPeopleRole } from '@/lib/people-role-settings'
+import { api, messageOf } from '@/lib/api-client'
 
 interface RoleRow {
   role: OptionalPeopleRole
@@ -37,13 +38,12 @@ export default function PeopleRolesSettingsPage() {
   const [confirming, setConfirming] = useState<RoleRow | null>(null)
 
   async function load() {
-    const res = await fetch('/api/portal/settings/people-roles')
-    const data = await res.json().catch(() => ({}))
-    if (res.ok) {
+    try {
+      const data = await api<{ roles: RoleRow[]; canEdit: boolean }>('/api/v1/settings/people-roles')
       setRoles(data.roles || [])
       setCanEdit(data.canEdit === true)
-    } else {
-      setError(data.error || 'Could not load people roles')
+    } catch (err) {
+      setError(messageOf(err, 'Could not load people roles'))
     }
     setLoading(false)
   }
@@ -54,17 +54,14 @@ export default function PeopleRolesSettingsPage() {
     setSaving(role)
     setError('')
     const tracked = roles.filter(r => (r.role === role ? track : r.tracked)).map(r => r.role)
-    const res = await fetch('/api/portal/settings/people-roles', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tracked }),
-    })
-    const data = await res.json().catch(() => ({}))
-    setSaving(null)
-    if (!res.ok) {
-      setError(data.error || 'That did not save')
+    try {
+      await api('/api/v1/settings/people-roles', { method: 'PUT', json: { tracked } })
+    } catch (err) {
+      setSaving(null)
+      setError(messageOf(err, 'That did not save'))
       return
     }
+    setSaving(null)
     await load()
   }
 

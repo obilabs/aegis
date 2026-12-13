@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import { api, apiAll, ApiError, messageOf } from '@/lib/api-client'
 import {
   ArrowLeftIcon,
   ArrowUturnLeftIcon,
@@ -55,10 +56,7 @@ export default function AIPromptsPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/ai/prompts')
-      const json = await res.json()
-      if (!res.ok || !json.success) throw new Error(json.error || 'Could not load the prompts')
-      setPrompts(json.data)
+      setPrompts(await apiAll<any>('/api/v1/settings/ai/prompts'))
       setLoadError(null)
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : 'Could not load the prompts')
@@ -121,10 +119,11 @@ function PromptCard({ prompt, onChanged }: { prompt: PromptRow; onChanged: () =>
   useEffect(() => { if (!editing) setDraft(prompt.instructions) }, [prompt.instructions, editing])
 
   const loadHistory = useCallback(async () => {
-    const res = await fetch(`/api/settings/ai/prompts/${prompt.key}`)
-    const json = await res.json()
-    if (res.ok && json.success) setHistory(json.data)
-    else setError(json.error || 'Could not load the history')
+    try {
+      setHistory(await apiAll<any>(`/api/v1/settings/ai/prompts/${prompt.key}`))
+    } catch (err) {
+      setError(messageOf(err, 'Could not load the history'))
+    }
   }, [prompt.key])
 
   async function change(body: Record<string, unknown>, done: string) {
@@ -132,14 +131,14 @@ function PromptCard({ prompt, onChanged }: { prompt: PromptRow; onChanged: () =>
     setError(null)
     setNotice(null)
     try {
-      const res = await fetch(`/api/settings/ai/prompts/${prompt.key}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body, base_version_id: prompt.version?.id ?? null }),
-      })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.success) {
-        setError(json.error || 'The change was not saved.')
+      try {
+        await api(`/api/v1/settings/ai/prompts/${prompt.key}`, {
+          method: 'POST',
+          json: { ...body, base_version_id: prompt.version?.id ?? null },
+        })
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        setError(messageOf(err, 'The change was not saved.'))
         return
       }
       setEditing(false)

@@ -1,6 +1,6 @@
 'use client'
 
-import { errorMessage } from '@/lib/api-client'
+import { ApiError, api, errorMessage } from '@/lib/api-client'
 
 import { useState, useEffect } from 'react'
 import {
@@ -53,12 +53,9 @@ export default function NotesTasksPage() {
 
   const fetchNotes = async () => {
     try {
-      const response = await fetch('/api/portal/notes')
-      if (response.ok) {
-        const data = await response.json()
-        setNotes(data.notes)
-        setNotesCount(data.activeCount)
-      }
+      const data = await api<{ notes: Note[]; activeCount: number }>('/api/v1/notes')
+      setNotes(data.notes)
+      setNotesCount(data.activeCount)
     } catch (error) {
       console.error('Error fetching notes:', error)
     } finally {
@@ -82,37 +79,27 @@ export default function NotesTasksPage() {
   const handleAddNote = async () => {
     if (!newNoteContent.trim()) return
     try {
-      const response = await fetch('/api/portal/notes', {
+      const note = await api<Note>('/api/v1/notes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: newNoteContent.trim() }),
+        json: { content: newNoteContent.trim() },
       })
-      if (response.ok) {
-        const note = await response.json()
-        setNotes([note, ...notes])
-        setNotesCount(notesCount + 1)
-        setNewNoteContent('')
-      } else {
-        const err = await response.json()
-        alert(err.error)
-      }
+      setNotes([note, ...notes])
+      setNotesCount(notesCount + 1)
+      setNewNoteContent('')
     } catch (error) {
-      console.error('Error creating note:', error)
+      if (error instanceof ApiError) alert(error.message)
+      else console.error('Error creating note:', error)
     }
   }
 
   const handleUpdateNote = async (id: string, content: string) => {
     try {
-      const response = await fetch(`/api/portal/notes/${id}`, {
+      const updated = await api<Note>(`/api/v1/notes/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content }),
+        json: { content },
       })
-      if (response.ok) {
-        const updated = await response.json()
-        setNotes(notes.map(n => n.id === id ? updated : n))
-        setEditingNote(null)
-      }
+      setNotes(notes.map(n => n.id === id ? updated : n))
+      setEditingNote(null)
     } catch (error) {
       console.error('Error updating note:', error)
     }
@@ -120,15 +107,12 @@ export default function NotesTasksPage() {
 
   const handleArchiveNote = async (id: string) => {
     try {
-      const response = await fetch(`/api/portal/notes/${id}`, {
+      await api(`/api/v1/notes/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_archived: true }),
+        json: { is_archived: true },
       })
-      if (response.ok) {
-        setNotes(notes.filter(n => n.id !== id))
-        setNotesCount(notesCount - 1)
-      }
+      setNotes(notes.filter(n => n.id !== id))
+      setNotesCount(notesCount - 1)
     } catch (error) {
       console.error('Error archiving note:', error)
     }
@@ -136,12 +120,10 @@ export default function NotesTasksPage() {
 
   const handleDeleteNote = async (id: string) => {
     try {
-      const response = await fetch(`/api/portal/notes/${id}`, { method: 'DELETE' })
-      if (response.ok) {
-        const note = notes.find(n => n.id === id)
-        setNotes(notes.filter(n => n.id !== id))
-        if (note && !note.is_archived) setNotesCount(notesCount - 1)
-      }
+      await api(`/api/v1/notes/${id}`, { method: 'DELETE' })
+      const note = notes.find(n => n.id === id)
+      setNotes(notes.filter(n => n.id !== id))
+      if (note && !note.is_archived) setNotesCount(notesCount - 1)
     } catch (error) {
       console.error('Error deleting note:', error)
     }

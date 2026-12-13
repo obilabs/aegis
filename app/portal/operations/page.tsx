@@ -1,6 +1,6 @@
 'use client'
 
-import { apiAll } from '@/lib/api-client'
+import { api, apiAll } from '@/lib/api-client'
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -255,10 +255,7 @@ export default function OperationsBoardPage() {
     try {
       const statusParam = activeTab === 'completed' ? 'completed' : 'active'
       const typeParam = activeTab === 'completed' ? 'onboarding' : activeTab
-      const res = await fetch(`/api/portal/operations/board?type=${typeParam}&status=${statusParam}`)
-      if (!res.ok) throw new Error('Failed to load operations board')
-      const data = await res.json()
-      setBoardData(data)
+      setBoardData(await api<BoardData>(`/api/v1/operations/board?type=${typeParam}&status=${statusParam}`))
     } catch (err: unknown) {
       console.error('Board fetch error:', err)
       setError(err instanceof Error ? err.message : 'Failed to load operations board')
@@ -274,11 +271,12 @@ export default function OperationsBoardPage() {
 
   const fetchJobTitles = async () => {
     try {
-      const res = await fetch('/api/portal/settings/job-titles')
-      if (res.ok) {
-        const data = await res.json()
-        setJobTitles(data.job_titles || [])
-      }
+      // Active job titles (core shape) and their entitlement counts beside them.
+      const [rows, counts] = await Promise.all([
+        apiAll<{ id: string; name: string }>('/api/v1/job-titles'),
+        api<{ counts: Record<string, number> }>('/api/v1/job-titles/counts?by=entitlements'),
+      ])
+      setJobTitles(rows.map(jt => ({ id: jt.id, name: jt.name, department: '', entitlement_count: counts.counts[jt.id] ?? 0 })))
     } catch {
       console.error('Failed to fetch job titles')
     }
@@ -287,11 +285,11 @@ export default function OperationsBoardPage() {
   const fetchJobTitleDetail = async (id: string) => {
     setLoadingJobTitleDetail(true)
     try {
-      const res = await fetch(`/api/portal/settings/job-titles/${id}`)
-      if (res.ok) {
-        const data = await res.json()
-        setJobTitleDetail(data.job_title || null)
-      }
+      const [jt, entitlements] = await Promise.all([
+        api<{ id: string; name: string }>(`/api/v1/job-titles/${id}`),
+        apiAll<Entitlement>(`/api/v1/job-titles/${id}/entitlements`),
+      ])
+      setJobTitleDetail({ id: jt.id, name: jt.name, department: '', entitlements })
     } catch {
       console.error('Failed to fetch job title detail')
     } finally {
@@ -327,12 +325,10 @@ export default function OperationsBoardPage() {
 
     setCompletingColumn(categoryKey)
     try {
-      const res = await fetch('/api/portal/operations/batch-complete', {
+      await api('/api/v1/operations/batch-complete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task_ids: taskIds }),
+        json: { task_ids: taskIds },
       })
-      if (!res.ok) throw new Error('Failed to complete tasks')
       await fetchBoard()
     } catch (err) {
       console.error('Batch complete error:', err)
@@ -375,10 +371,9 @@ export default function OperationsBoardPage() {
     if (!selectedJobTitle) return
     setSubmitting(true)
     try {
-      const res = await fetch('/api/portal/operations/onboard', {
+      await api('/api/v1/operations/onboard', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           job_title_id: selectedJobTitle.id,
           person: {
             first_name: personForm.first_name,
@@ -391,9 +386,8 @@ export default function OperationsBoardPage() {
           },
           removed_entitlements: removedEntitlements,
           additional_notes: additionalNotes,
-        }),
+        },
       })
-      if (!res.ok) throw new Error('Failed to start onboarding')
       setSubmitSuccess(true)
       // Refresh board after short delay so user sees success message
       setTimeout(() => {

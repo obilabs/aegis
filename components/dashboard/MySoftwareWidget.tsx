@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { CpuChipIcon } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 /** A license the person holds a seat of (a license_holder link, migration 111). */
 interface SoftwareItem {
@@ -15,8 +16,7 @@ export function MySoftwareWidget() {
   const [total, setTotal] = useState(0)
 
   useEffect(() => {
-    fetch('/api/portal/dashboard/my-software')
-      .then(res => res.ok ? res.json() : null)
+    api<any>('/api/v1/dashboard/my-software')
       .then(d => {
         if (d) {
           setSoftware(d.software || [])

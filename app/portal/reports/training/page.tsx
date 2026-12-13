@@ -8,6 +8,7 @@ import {
   CheckCircleIcon,
   ArrowPathIcon,
 } from '@heroicons/react/24/outline'
+import { ApiError, api } from '@/lib/api-client'
 
 interface TrainingRow {
   id: string
@@ -48,14 +49,13 @@ export default function TrainingReportPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/reports/training')
-      .then(res => {
-        if (res.status === 403) throw new Error('You do not have permission to view reports.')
-        if (!res.ok) throw new Error('Failed to load training report.')
-        return res.json()
-      })
+    api<any>('/api/v1/reports/training')
       .then(setData)
-      .catch(err => setError(err.message))
+      .catch(err => setError(
+        err instanceof ApiError && err.status === 403
+          ? 'You do not have permission to view reports.'
+          : 'Failed to load training report.',
+      ))
       .finally(() => setLoading(false))
   }, [])
 

@@ -13,6 +13,7 @@ import { ServiceForm, emptyServiceForm, type ServiceFormValue } from '@/componen
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
+import { api, messageOf } from '@/lib/api-client'
 import {
   APPROVAL_CHAIN_HELP, APPROVAL_CHAIN_LABELS, REQUEST_HANDLING_LABELS, type ApprovalChain, type RequestHandling,
 } from '@/lib/request-routing'
@@ -113,20 +114,18 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
   const [orgDefault, setOrgDefault] = useState<ApprovalChain | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/settings/request-approvals')
-      .then(r => (r.ok ? r.json() : null))
+    api<{ chain: ApprovalChain }>('/api/v1/settings/request-approvals')
       .then(d => setOrgDefault(d?.chain ?? null))
       .catch(() => setOrgDefault(null))
   }, [])
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/portal/settings/services/${id}`)
-    const data = await res.json().catch(() => ({}))
-    if (res.ok) {
+    try {
+      const data = await api<{ service: Service; canEdit: boolean }>(`/api/v1/settings/services/${id}`)
       setService(data.service)
       setCanEdit(data.canEdit === true)
-    } else {
-      setError(data.error || 'Could not load the service')
+    } catch (err) {
+      setError(messageOf(err, 'Could not load the service'))
     }
     setLoaded(true)
   }, [id])
@@ -136,22 +135,19 @@ export default function ServicePage({ params }: { params: Promise<{ id: string }
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
     setSaving(true)
     setSaveError('')
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-    const data = await res.json().catch(() => ({}))
-    setSaving(false)
-    if (!res.ok) {
-      setSaveError(data.error || 'That did not save')
+    try {
+      await api(url, { method, json: body })
+    } catch (err) {
+      setSaving(false)
+      setSaveError(messageOf(err, 'That did not save'))
       return false
     }
+    setSaving(false)
     await load()
     return true
   }
 
-  const base = `/api/portal/settings/services/${id}`
+  const base = `/api/v1/settings/services/${id}`
 
   function openEdit() {
     if (!service) return

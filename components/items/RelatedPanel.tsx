@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { ITEM_TYPE_LABELS, linkRoleLabel, type ItemType, type RelatedAddableType } from '@/lib/item-types'
+import { api } from '@/lib/api-client'
 
 export interface RelatedLink { id: string; role: string | null; roleLabel: string | null; note: string | null }
 export interface RelatedEntry {
@@ -168,8 +169,7 @@ function AddLinkModal({
     if (linked.length) params.set('exclude', linked.join(','))
     setSearching(true)
     const t = setTimeout(async () => {
-      const res = await fetch(`/api/portal/search/entities?${params}`).catch(() => null)
-      const json = res && res.ok ? await res.json().catch(() => ({})) : {}
+      const json = await api<{ entities?: SearchHit[] }>(`/api/v1/search?${params}`).catch(() => ({} as { entities?: SearchHit[] }))
       setHits(json.entities || [])
       setSearching(false)
     }, 250)

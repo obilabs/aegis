@@ -1,11 +1,14 @@
 import { Pool } from 'pg'
+import { DB_CONNECT_TIMEOUT_MS } from '@/lib/db-availability'
 
-// Database connection pool
+// Database connection pool. A request waits up to DB_CONNECT_TIMEOUT_MS for a
+// free connection (see lib/db-availability.ts for why 10 s, and how routes
+// answer 503 when none comes).
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  connectionTimeoutMillis: DB_CONNECT_TIMEOUT_MS,
 })
 
 export async function query<T = any>(text: string, params?: any[]): Promise<T[]> {

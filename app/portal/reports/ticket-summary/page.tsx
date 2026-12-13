@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api } from '@/lib/api-client'
 
 interface Totals {
   total: number
@@ -47,8 +48,7 @@ export default function TicketSummaryPage() {
 
   useEffect(() => {
     setLoading(true)
-    fetch(`/api/portal/reports/ticket-summary?from=${from}&to=${to}`)
-      .then(res => res.json())
+    api<{ report: any }>(`/api/v1/reports/ticket-summary?from=${from}&to=${to}`)
       .then(json => setData(json.report))
       .catch(console.error)
       .finally(() => setLoading(false))

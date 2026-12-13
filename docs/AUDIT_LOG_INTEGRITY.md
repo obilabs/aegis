@@ -66,7 +66,7 @@ cascade's queue row points at the parent (`cascade_revocation_queue.cascade_audi
 docker exec aegis-db psql -U aegis -d aegis -c "SELECT * FROM verify_audit_logs_chain();"
 ```
 
-**HTTP**, admin session required: `GET /api/settings/audit-log/verify`.
+**HTTP**, admin session required: `GET /api/v1/audit-logs/verify`.
 
 **TypeScript**: `verifyAuditChain()` in `lib/audit-chain.ts`.
 

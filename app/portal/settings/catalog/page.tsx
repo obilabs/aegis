@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api, apiAll, ApiError, messageOf } from '@/lib/api-client'
 import DynamicFormRenderer from '@/components/features/DynamicFormRenderer'
 import type { FormField } from '@/components/features/DynamicFormRenderer'
 import { PeoplePanel } from '@/components/items/PeoplePanel'
@@ -112,16 +113,14 @@ export default function CatalogSettingsPage() {
 
   async function fetchItems() {
     try {
-      const res = await fetch('/api/portal/settings/catalog')
-      if (res.ok) {
-        const data = await res.json()
+      const data = await api<{ items: CatalogItem[]; categories: any[] }>('/api/v1/settings/catalog').catch(() => null)
+      if (data) {
         setItems(data.items || [])
         setCategories(data.categories || [])
       }
       // Applications belong to services; the service's owner decides requests.
-      const svc = await fetch('/api/portal/settings/services')
-      if (svc.ok) {
-        const services: ServiceWithApplications[] = (await svc.json()).services || []
+      const services = await apiAll<ServiceWithApplications>('/api/v1/settings/services').catch(() => null)
+      if (services) {
         setApplications(services.flatMap(s => s.applications.map(a => ({
           ...a, service_name: s.name, owner_name: s.owner_name,
         }))))
@@ -190,14 +189,14 @@ export default function CatalogSettingsPage() {
       }
 
       setSaveError('')
-      const res = await fetch(editing ? `/api/portal/settings/catalog/${editing.id}` : '/api/portal/settings/catalog', {
-        method: editing ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        setSaveError(data.error || 'The catalog item did not save')
+      try {
+        await api(editing ? `/api/v1/settings/catalog/${editing.id}` : '/api/v1/settings/catalog', {
+          method: editing ? 'PATCH' : 'POST',
+          json: payload,
+        })
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        setSaveError(messageOf(err, 'The catalog item did not save'))
         return
       }
 
@@ -212,13 +211,12 @@ export default function CatalogSettingsPage() {
 
   async function toggleActive(item: CatalogItem) {
     if (item.is_active) {
-      await fetch(`/api/portal/settings/catalog/${item.id}`, { method: 'DELETE' })
+      await api(`/api/v1/settings/catalog/${item.id}`, { method: 'DELETE' }).catch(() => {})
     } else {
-      await fetch(`/api/portal/settings/catalog/${item.id}`, {
+      await api(`/api/v1/settings/catalog/${item.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: true }),
-      })
+        json: { is_active: true },
+      }).catch(() => {})
     }
     fetchItems()
   }

@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ServiceForm, emptyServiceForm, type ServiceFormValue } from '@/components/services/ServiceForm'
 import { Modal } from '@/components/ui/Modal'
+import { api, apiAll, messageOf } from '@/lib/api-client'
 import {
   APPROVAL_CHAIN_LABELS, REQUEST_HANDLING_LABELS, type ApprovalChain, type RequestHandling,
 } from '@/lib/request-routing'
@@ -49,13 +50,14 @@ export default function ServicesSettingsPage() {
   const [savingDefault, setSavingDefault] = useState(false)
 
   async function loadDefault() {
-    const res = await fetch('/api/portal/settings/request-approvals')
-    const data = await res.json().catch(() => ({}))
-    if (res.ok) {
+    try {
+      const data = await api<{ chain: ApprovalChain; choices: { value: ApprovalChain; label: string; help: string }[]; canEdit: boolean }>('/api/v1/settings/request-approvals')
       setOrgDefault(data.chain)
       setDefaultDraft(data.chain)
       setDefaultChoices(data.choices || [])
       setCanEditDefault(data.canEdit === true)
+    } catch {
+      // The default stays unknown; the page still lists services.
     }
   }
 
@@ -63,26 +65,23 @@ export default function ServicesSettingsPage() {
     if (!defaultDraft) return
     setSavingDefault(true)
     setDefaultMsg('')
-    const res = await fetch('/api/portal/settings/request-approvals', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chain: defaultDraft }),
-    })
-    const data = await res.json().catch(() => ({}))
-    setSavingDefault(false)
-    if (res.ok) {
+    try {
+      const data = await api<{ chain: ApprovalChain }>('/api/v1/settings/request-approvals', { method: 'PUT', json: { chain: defaultDraft } })
       setOrgDefault(data.chain)
       setDefaultMsg('Saved. Requests already waiting keep their approver.')
-    } else {
-      setDefaultMsg(data.error || 'That did not save')
+    } catch (err) {
+      setDefaultMsg(messageOf(err, 'That did not save'))
+    } finally {
+      setSavingDefault(false)
     }
   }
 
   async function load() {
-    const res = await fetch('/api/portal/settings/services')
-    const data = await res.json().catch(() => ({}))
-    if (res.ok) setServices(data.services || [])
-    else setError(data.error || 'Could not load services')
+    try {
+      setServices(await apiAll<ServiceRow>('/api/v1/settings/services'))
+    } catch (err) {
+      setError(messageOf(err, 'Could not load services'))
+    }
     setLoading(false)
   }
 
@@ -91,17 +90,15 @@ export default function ServicesSettingsPage() {
   async function create() {
     setSaving(true)
     setSaveError('')
-    const res = await fetch('/api/portal/settings/services', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
-    })
-    const data = await res.json().catch(() => ({}))
-    setSaving(false)
-    if (!res.ok) {
-      setSaveError(data.error || 'That did not save')
+    let data: { id: string }
+    try {
+      data = await api<{ id: string }>('/api/v1/settings/services', { method: 'POST', json: form })
+    } catch (err) {
+      setSaving(false)
+      setSaveError(messageOf(err, 'That did not save'))
       return
     }
+    setSaving(false)
     window.location.href = `/portal/settings/services/${data.id}`
   }
 

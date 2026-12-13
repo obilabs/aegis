@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { InformationCircleIcon, ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 export function AIChatDisclaimer() {
   const [enabled, setEnabled] = useState(false)
@@ -10,8 +11,8 @@ export function AIChatDisclaimer() {
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
-    fetch('/api/portal/ai-disclaimer')
-      .then(r => r.ok ? r.json() : null)
+    api<{ enabled: boolean; text: string }>('/api/v1/ai/disclaimer')
+      .catch(() => null)
       .then(data => {
         if (data) {
           setEnabled(data.enabled)

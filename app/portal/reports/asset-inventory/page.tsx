@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api } from '@/lib/api-client'
 
 interface ReportData {
   totals: { total: number; total_value: number; warranty_expired: number; warranty_expiring: number }
@@ -15,8 +16,7 @@ export default function AssetInventoryPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch('/api/portal/reports/asset-inventory')
-      .then(res => res.json())
+    api<{ report: any }>('/api/v1/reports/asset-inventory')
       .then(json => setData(json.report))
       .catch(console.error)
       .finally(() => setLoading(false))

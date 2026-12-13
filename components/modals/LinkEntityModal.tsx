@@ -14,6 +14,7 @@ import {
   GlobeAltIcon,
   LinkIcon,
 } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 export type EntityType = 'contact' | 'asset' | 'ticket' | 'credential' | 'document' | 'service' | 'kb_article'
 
@@ -93,9 +94,7 @@ async function fetchEntities(entityType: EntityType, search: string, excludeIds:
   if (excludeIds.length > 0) params.set('exclude', excludeIds.join(','))
 
   try {
-    const res = await fetch(`/api/portal/search/entities?${params}`)
-    if (!res.ok) return []
-    const data = await res.json()
+    const data = await api<{ entities?: Entity[] }>(`/api/v1/search?${params}`)
     return data.entities || []
   } catch {
     return []

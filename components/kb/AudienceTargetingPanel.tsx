@@ -136,7 +136,7 @@ export default function AudienceTargetingPanel({
     setLoading(true)
     try {
       const [rolesRes, companiesRes, locationsRes, deptsRes, jtRes, etRes] = await Promise.all([
-        fetch('/api/settings/roles').then(r => r.json()).catch(() => ({ roles: [] })),
+        apiAll<SelectOption>('/api/v1/roles').then(roles => ({ roles })).catch(() => ({ roles: [] as SelectOption[] })),
         apiAll<SelectOption>('/api/v1/companies').then(companies => ({ companies })).catch(() => ({ companies: [] as SelectOption[] })),
         apiAll<SelectOption>('/api/v1/locations?type=site').then(items => ({ items })).catch(() => ({ items: [] as SelectOption[] })),
         apiAll<SelectOption>('/api/v1/departments').then(items => ({ items })).catch(() => ({ items: [] as SelectOption[] })),

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { api } from '@/lib/api-client'
 
 interface SearchResult {
   id: string
@@ -45,16 +46,12 @@ export default function GlobalSearch() {
 
     setLoading(true)
     try {
-      const [ticketRes, assetRes, articleRes] = await Promise.all([
-        fetch(`/api/portal/search/entities?type=ticket&q=${encodeURIComponent(q)}&limit=5`),
-        fetch(`/api/portal/search/entities?type=asset&q=${encodeURIComponent(q)}&limit=5`),
-        fetch(`/api/portal/search/entities?type=kb_article&q=${encodeURIComponent(q)}&limit=5`),
-      ])
-
+      // A type the caller may not search (or a failed request) shows no results.
+      const none = { entities: [] }
       const [tickets, assets, articles] = await Promise.all([
-        ticketRes.ok ? ticketRes.json() : { entities: [] },
-        assetRes.ok ? assetRes.json() : { entities: [] },
-        articleRes.ok ? articleRes.json() : { entities: [] },
+        api<{ entities: any[] }>(`/api/v1/search?type=ticket&q=${encodeURIComponent(q)}&limit=5`).catch(() => none),
+        api<{ entities: any[] }>(`/api/v1/search?type=asset&q=${encodeURIComponent(q)}&limit=5`).catch(() => none),
+        api<{ entities: any[] }>(`/api/v1/search?type=kb_article&q=${encodeURIComponent(q)}&limit=5`).catch(() => none),
       ])
 
       const grouped = {

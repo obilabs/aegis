@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { api, apiAll } from '@/lib/api-client'
+import { api, apiAll, ApiError, messageOf } from '@/lib/api-client'
 import {
   ArrowLeftIcon,
   PlusIcon,
@@ -95,13 +95,7 @@ function ResponseModeSettings() {
   useEffect(() => {
     async function fetchConfig() {
       try {
-        const res = await fetch('/api/settings/ai/config')
-        if (res.ok) {
-          const data = await res.json()
-          if (data.success) {
-            setConfig(data.data)
-          }
-        }
+        setConfig(await api<AIConfig>('/api/v1/settings/ai/config'))
       } catch {
         // Config may not exist yet
       } finally {
@@ -116,19 +110,14 @@ function ResponseModeSettings() {
     setSavedMessage(false)
 
     try {
-      const res = await fetch('/api/settings/ai/config', {
+      const data = await api<AIConfig>('/api/v1/settings/ai/config', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
+        json: updates,
       })
-      const data = await res.json()
-      if (data.success) {
-        setConfig(data.data)
-        setSavedMessage(true)
-        setTimeout(() => setSavedMessage(false), 2000)
-        return true
-      }
-      return false
+      setConfig(data)
+      setSavedMessage(true)
+      setTimeout(() => setSavedMessage(false), 2000)
+      return true
     } catch {
       return false
     } finally {
@@ -274,8 +263,7 @@ function DisclaimerSettings() {
   const [savedMessage, setSavedMessage] = useState(false)
 
   useEffect(() => {
-    fetch('/api/portal/ai-disclaimer')
-      .then(r => r.ok ? r.json() : null)
+    api<{ enabled: boolean; text: string }>('/api/v1/ai/disclaimer')
       .then(data => {
         if (data) {
           setEnabled(data.enabled)
@@ -518,11 +506,7 @@ export default function AISettingsPage() {
 
   const fetchProviders = async () => {
     try {
-      const response = await fetch('/api/settings/ai/providers')
-      const data = await response.json()
-      if (data.success) {
-        setProviders(data.data || [])
-      }
+      setProviders(await apiAll<any>('/api/v1/settings/ai/providers'))
     } catch (error) {
       console.error('Failed to fetch providers:', error)
     } finally {
@@ -537,22 +521,18 @@ export default function AISettingsPage() {
   const handleTestConnection = async (providerId: string) => {
     setTesting(providerId)
     try {
-      const response = await fetch(`/api/settings/ai/providers/${providerId}/test`, {
+      const data = await api<{ connected: boolean; models?: string[] }>(`/api/v1/settings/ai/providers/${providerId}/test`, {
         method: 'POST',
       })
-      const data = await response.json()
-
-      if (data.success) {
-        setProviders(prev => prev.map(p =>
-          p.id === providerId
-            ? {
-                ...p,
-                status: data.data.connected ? 'connected' : 'error',
-                availableModels: data.data.models || [],
-              }
-            : p
-        ))
-      }
+      setProviders(prev => prev.map(p =>
+        p.id === providerId
+          ? {
+              ...p,
+              status: data.connected ? 'connected' : 'error',
+              availableModels: data.models || [],
+            }
+          : p
+      ))
     } catch {
       setProviders(prev => prev.map(p =>
         p.id === providerId ? { ...p, status: 'error' } : p
@@ -582,14 +562,14 @@ export default function AISettingsPage() {
     setSaving(true)
     setFormError(null)
     try {
-      const response = await fetch(`/api/settings/ai/providers/${editingProviderId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newProvider.name, api_url: newProvider.api_url, api_key: newProvider.api_key }),
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok || data.success === false) {
-        setFormError(data.error || `Could not save (${response.status})`)
+      try {
+        await api(`/api/v1/settings/ai/providers/${editingProviderId}`, {
+          method: 'PATCH',
+          json: { name: newProvider.name, api_url: newProvider.api_url, api_key: newProvider.api_key },
+        })
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        setFormError(messageOf(err, `Could not save (${err.status})`))
         return
       }
       const id = editingProviderId
@@ -608,20 +588,15 @@ export default function AISettingsPage() {
 
     setSaving(true)
     try {
-      const response = await fetch('/api/settings/ai/providers', {
+      const data = await api<{ id: string }>('/api/v1/settings/ai/providers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newProvider),
+        json: newProvider,
       })
-
-      const data = await response.json()
-      if (data.success) {
-        setShowAddForm(false)
-        setNewProvider({ name: '', type: 'ollama', api_url: '', api_key: '' })
-        // Refresh from server to avoid stale state, then test
-        await fetchProviders()
-        handleTestConnection(data.data.id)
-      }
+      setShowAddForm(false)
+      setNewProvider({ name: '', type: 'ollama', api_url: '', api_key: '' })
+      // Refresh from server to avoid stale state, then test
+      await fetchProviders()
+      handleTestConnection(data.id)
     } catch (error) {
       console.error('Failed to add provider:', error)
     } finally {
@@ -633,13 +608,10 @@ export default function AISettingsPage() {
     if (!confirm('Delete this AI provider and all its configured models?')) return
 
     try {
-      const response = await fetch(`/api/settings/ai/providers/${providerId}`, {
+      await api(`/api/v1/settings/ai/providers/${providerId}`, {
         method: 'DELETE',
       })
-      const data = await response.json()
-      if (data.success) {
-        setProviders(prev => prev.filter(p => p.id !== providerId))
-      }
+      setProviders(prev => prev.filter(p => p.id !== providerId))
     } catch (error) {
       console.error('Failed to delete provider:', error)
     }
@@ -649,27 +621,22 @@ export default function AISettingsPage() {
     if (!modelName) return
     
     try {
-      const response = await fetch(`/api/settings/ai/providers/${providerId}/models`, {
+      const data = await api<any>(`/api/v1/settings/ai/providers/${providerId}/models`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           model_name: modelName,
           display_name: modelName,
           use_case: 'general',
           is_default: providers.find(p => p.id === providerId)?.models.length === 0,
-        }),
+        },
       })
-      
-      const data = await response.json()
-      if (data.success) {
-        setProviders(prev => prev.map(p =>
-          p.id === providerId
-            ? { ...p, models: [...p.models, data.data] }
-            : p
-        ))
-        setAddingModel(null)
-        setNewModelName('')
-      }
+      setProviders(prev => prev.map(p =>
+        p.id === providerId
+          ? { ...p, models: [...p.models, data] }
+          : p
+      ))
+      setAddingModel(null)
+      setNewModelName('')
     } catch (error) {
       console.error('Failed to add model:', error)
     }

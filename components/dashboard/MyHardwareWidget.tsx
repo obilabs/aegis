@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ComputerDesktopIcon } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 interface HardwareItem {
   id: string
@@ -17,8 +18,7 @@ export function MyHardwareWidget() {
   const [total, setTotal] = useState(0)
 
   useEffect(() => {
-    fetch('/api/portal/dashboard/my-hardware')
-      .then(res => res.ok ? res.json() : null)
+    api<any>('/api/v1/dashboard/my-hardware')
       .then(d => {
         if (d) {
           setHardware(d.hardware || [])

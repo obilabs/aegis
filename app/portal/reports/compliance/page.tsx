@@ -8,6 +8,7 @@ import {
   ExclamationTriangleIcon,
   CheckCircleIcon,
 } from '@heroicons/react/24/outline'
+import { ApiError, api } from '@/lib/api-client'
 
 interface PolicyRow {
   id: string
@@ -34,14 +35,13 @@ export default function ComplianceReportPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/reports/compliance')
-      .then(res => {
-        if (res.status === 403) throw new Error('You do not have permission to view reports.')
-        if (!res.ok) throw new Error('Failed to load compliance report.')
-        return res.json()
-      })
+    api<any>('/api/v1/reports/compliance')
       .then(setData)
-      .catch(err => setError(err.message))
+      .catch(err => setError(
+        err instanceof ApiError && err.status === 403
+          ? 'You do not have permission to view reports.'
+          : 'Failed to load compliance report.',
+      ))
       .finally(() => setLoading(false))
   }, [])
 
@@ -84,7 +84,7 @@ export default function ComplianceReportPage() {
           <p className="text-slate-400 mt-1">Policy acknowledgment status across your organization</p>
         </div>
         <a
-          href="/api/portal/reports/compliance/export"
+          href="/api/v1/reports/compliance/export"
           className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-slate-200 rounded-lg border border-slate-700 hover:border-slate-600 hover:text-white transition-colors text-sm"
         >
           <ArrowDownTrayIcon className="h-4 w-4" />

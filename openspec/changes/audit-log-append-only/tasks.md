@@ -38,7 +38,7 @@
       `unsupported_hash_version`).
 - [x] `lib/audit-chain.ts` — `verifyAuditChain()`. No TS hash implementation,
       deliberately.
-- [x] `GET /api/settings/audit-log/verify` — admin-only, read-only, returns 200
+- [x] `GET /api/v1/audit-logs/verify` — admin-only, read-only, returns 200
       with `ok: false` on a broken chain.
 - [x] `docs/AUDIT_LOG_INTEGRITY.md` — operator view, the psql one-liner, the
       non-superuser role setup, and the honest limits.

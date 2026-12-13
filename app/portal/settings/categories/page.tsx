@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api, messageOf } from '@/lib/api-client'
 
 interface Category {
   id: string
@@ -45,12 +46,9 @@ export default function CategoriesPage() {
 
   const fetchCategories = async () => {
     try {
-      const res = await fetch('/api/portal/settings/categories')
-      if (res.ok) {
-        const data = await res.json()
-        setCategories(data.categories || [])
-        if (data.max_depth !== undefined) setMaxDepth(data.max_depth)
-      }
+      const data = await api<{ categories: Category[]; max_depth?: number }>('/api/v1/settings/categories')
+      setCategories(data.categories || [])
+      if (data.max_depth !== undefined) setMaxDepth(data.max_depth)
     } catch { /* non-critical */ }
     finally { setLoading(false) }
   }
@@ -92,18 +90,10 @@ export default function CategoriesPage() {
         is_active: editActive,
       }
 
-      const res = await fetch(`/api/portal/settings/categories/${editing.id}`, {
+      const updated = await api<Category>(`/api/v1/settings/categories/${editing.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        json: body,
       })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to save')
-      }
-
-      const updated = await res.json()
       setCategories(prev => prev.map(c => c.id === updated.id ? updated : c))
       setEditing(updated)
       setSaveMsg('Saved')
@@ -119,10 +109,10 @@ export default function CategoriesPage() {
     if (!confirm(`Delete "${cat.name}"? This will also remove any subcategories.`)) return
 
     try {
-      const res = await fetch(`/api/portal/settings/categories/${cat.id}`, { method: 'DELETE' })
-      if (!res.ok) {
-        const data = await res.json()
-        alert(data.error || 'Failed to delete')
+      try {
+        await api(`/api/v1/settings/categories/${cat.id}`, { method: 'DELETE' })
+      } catch (err) {
+        alert(messageOf(err, 'Failed to delete'))
         return
       }
       // Remove from state — includes children via cascade
@@ -148,22 +138,14 @@ export default function CategoriesPage() {
     setCreatingNew(true)
 
     try {
-      const res = await fetch('/api/portal/settings/categories', {
+      const created = await api<Category>('/api/v1/settings/categories', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           name: newName.trim(),
           description: newDescription.trim() || null,
           parent_id: newParentId,
-        }),
+        },
       })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to create')
-      }
-
-      const created = await res.json()
       setCategories(prev => [...prev, created])
       setShowNewForm(false)
       setNewName('')

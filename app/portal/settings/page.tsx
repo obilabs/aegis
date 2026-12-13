@@ -228,7 +228,7 @@ const settingsSections: SettingsSection[] = [
       },
       // Provider Access is intentionally hidden from the settings nav
       // (2026-05-16): the page exists but its entire backend is missing
-      // — there are no /api/settings/provider-access/* routes, so scopes
+      // — there are no /api/v1/settings/provider-access/* routes, so scopes
       // never load and the Create button stays disabled forever. Restore
       // this entry when the backend is built.
       {

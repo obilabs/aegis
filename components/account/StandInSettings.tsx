@@ -5,11 +5,12 @@
  * approvals while they are away (from, until, optional note), sees their
  * current and upcoming stand-ins, and ends their own. It writes the same
  * delegation_transfers row Settings > Delegation does, for approvals only,
- * through /api/portal/me/stand-in (lib/stand-ins.ts).
+ * through /api/v1/me/stand-in (lib/stand-ins.ts).
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
+import { api, messageOf } from '@/lib/api-client'
 
 interface StandIn {
   id: string
@@ -47,12 +48,13 @@ export function StandInSettings() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/portal/me/stand-in')
-    if (res.ok) {
-      const data = await res.json()
+    try {
+      const data = await api<{ standIns: StandIn[]; standingInFor: StandingInFor[]; people: Person[] }>('/api/v1/me/stand-in')
       setStandIns(data.standIns)
       setStandingInFor(data.standingInFor)
       setPeople(data.people)
+    } catch {
+      // Shown as empty; the next load tries again.
     }
     setLoaded(true)
   }, [])
@@ -63,18 +65,15 @@ export function StandInSettings() {
     setBusy(true)
     setMsg(null)
     try {
-      const res = await fetch('/api/portal/me/stand-in', {
+      await api('/api/v1/me/stand-in', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           delegate_id: delegate,
           starts_at: new Date(from).toISOString(),
           ends_at: new Date(until).toISOString(),
           reason: note,
-        }),
+        },
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || 'The stand-in did not save')
       setMsg({ ok: true, text: 'Saved. Your stand-in can approve or reject your requests in that time.' })
       setDelegate('')
       setNote('')
@@ -88,10 +87,10 @@ export function StandInSettings() {
 
   async function end(id: string) {
     setMsg(null)
-    const res = await fetch(`/api/portal/me/stand-in/${id}`, { method: 'DELETE' })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      setMsg({ ok: false, text: data.error || 'The stand-in did not end' })
+    try {
+      await api(`/api/v1/me/stand-in/${id}`, { method: 'DELETE' })
+    } catch (err) {
+      setMsg({ ok: false, text: messageOf(err, 'The stand-in did not end') })
     }
     await load()
   }

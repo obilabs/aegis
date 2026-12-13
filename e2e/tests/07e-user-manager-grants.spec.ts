@@ -20,7 +20,7 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
   const hdr = { origin: ORIGIN }
 
   // A non-admin staff role that may manage users.
-  const roleRes = await admin.request.post('/api/settings/roles', {
+  const roleRes = await admin.request.post('/api/v1/roles', {
     headers: hdr,
     data: {
       name: 'E2E User Manager',
@@ -29,9 +29,9 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
     },
   })
   expect(roleRes.status(), await roleRes.text()).toBe(201)
-  const managerRoleId = (await roleRes.json()).role.id
+  const managerRoleId = (await roleRes.json()).data.role.id
 
-  const roles = (await (await admin.request.get('/api/settings/roles')).json()).roles as Array<{
+  const roles = (await (await admin.request.get('/api/v1/roles')).json()).data as Array<{
     id: string
     name: string
   }>

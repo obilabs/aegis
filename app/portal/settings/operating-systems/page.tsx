@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api, apiAll } from '@/lib/api-client'
 
 interface OperatingSystem {
   id: string
@@ -49,12 +50,9 @@ export default function OperatingSystemsPage() {
   async function fetchOS() {
     try {
       const url = platformFilter === 'all'
-        ? '/api/portal/settings/operating-systems'
-        : `/api/portal/settings/operating-systems?platform=${platformFilter}`
-      const res = await fetch(url)
-      if (!res.ok) throw new Error('Failed to fetch')
-      const data = await res.json()
-      setOsList(data.operating_systems || [])
+        ? '/api/v1/settings/operating-systems'
+        : `/api/v1/settings/operating-systems?platform=${platformFilter}`
+      setOsList(await apiAll<OperatingSystem>(url))
     } catch (error) {
       console.error('Error:', error)
     } finally {
@@ -67,19 +65,9 @@ export default function OperatingSystemsPage() {
     setSaving(true)
     try {
       if (editingId) {
-        const res = await fetch(`/api/portal/settings/operating-systems/${editingId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(form),
-        })
-        if (!res.ok) throw new Error('Failed to update')
+        await api(`/api/v1/settings/operating-systems/${editingId}`, { method: 'PATCH', json: form })
       } else {
-        const res = await fetch('/api/portal/settings/operating-systems', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(form),
-        })
-        if (!res.ok) throw new Error('Failed to create')
+        await api('/api/v1/settings/operating-systems', { method: 'POST', json: form })
       }
       setShowAdd(false)
       setEditingId(null)
@@ -95,7 +83,7 @@ export default function OperatingSystemsPage() {
   async function handleDelete(id: string) {
     if (!confirm('Delete this operating system entry?')) return
     try {
-      await fetch(`/api/portal/settings/operating-systems/${id}`, { method: 'DELETE' })
+      await api(`/api/v1/settings/operating-systems/${id}`, { method: 'DELETE' })
       fetchOS()
     } catch (error) {
       console.error('Error:', error)

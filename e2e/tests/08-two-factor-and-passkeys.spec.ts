@@ -56,7 +56,7 @@ async function signOutHere(page: Page) {
 
 /** Action names in the activity log export for the last day. */
 async function auditActions(page: Page): Promise<string> {
-  const res = await page.request.get('/api/portal/activity/export?days=1')
+  const res = await page.request.get('/api/v1/audit-logs/export?days=1')
   expect(res.status()).toBe(200)
   return res.text()
 }

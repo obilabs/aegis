@@ -24,10 +24,10 @@ const ORG_LISTS = [
   '/api/v1/networks',
   '/api/v1/job-titles',
   '/api/v1/employment-types',
-  '/api/portal/reports/ticket-summary',
+  '/api/v1/reports/ticket-summary',
   '/api/v1/queue/stats',
   '/api/v1/policies',
-  '/api/settings/roles',
+  '/api/v1/roles',
 ]
 
 /**
@@ -103,9 +103,9 @@ test('end user: own tickets and KB only; organization records refused', async ({
   expect((await r.post('/api/v1/documents/00000000-0000-0000-0000-000000000000/attachments', { headers: hdr, multipart: form })).status()).toBe(403)
 
   // Entity search: KB articles only.
-  expect((await r.get('/api/portal/search/entities?type=contact&q=a')).status()).toBe(403)
-  expect((await r.get('/api/portal/search/entities?type=credential&q=a')).status()).toBe(403)
-  expect((await r.get('/api/portal/search/entities?type=kb_article&q=a')).status()).toBe(200)
+  expect((await r.get('/api/v1/search?type=contact&q=a')).status()).toBe(403)
+  expect((await r.get('/api/v1/search?type=credential&q=a')).status()).toBe(403)
+  expect((await r.get('/api/v1/search?type=kb_article&q=a')).status()).toBe(200)
 
   // Someone else's ticket: every sub-route reads as not found.
   const other = mustState('ticketId')
@@ -119,7 +119,7 @@ test('end user: own tickets and KB only; organization records refused', async ({
   expect((await r.post(`/api/v1/tickets/${own}/tasks`, { headers: hdr, data: { title: 'x' } })).status()).toBe(403)
 
   // Settings APIs refuse.
-  expect((await r.get('/api/portal/settings/categories')).status()).toBe(403)
+  expect((await r.get('/api/v1/settings/categories')).status()).toBe(403)
 
   // Tickets: the end user lists and counts only their own (their role's
   // ticket access, as on the ticket pages) and cannot reassign one.
@@ -173,7 +173,7 @@ test('technician: works tickets and records; no settings', async ({ browser }) =
   for (const path of ['/api/v1/assets', '/api/v1/companies', '/api/v1/people', '/api/v1/accounts', '/api/v1/departments']) {
     expect((await r.get(path)).status(), path).toBe(200)
   }
-  expect((await r.get('/api/portal/search/entities?type=contact&q=a')).status()).toBe(200)
+  expect((await r.get('/api/v1/search?type=contact&q=a')).status()).toBe(200)
   // The versioned API: the technician's role reads tickets, limited to its
   // ticket access (team). A ticket the end user raises, assigned to nobody,
   // is outside it; the admin sees it.

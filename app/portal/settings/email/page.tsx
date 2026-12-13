@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import {
   CheckCircleIcon,
   ExclamationTriangleIcon,
@@ -19,7 +20,7 @@ import {
 } from '@heroicons/react/24/outline'
 
 // ---------------------------------------------------------------------------
-// Types — kept in sync with @obilabs/email + /api/settings/email response
+// Types — kept in sync with @obilabs/email + /api/v1/settings/email response
 // ---------------------------------------------------------------------------
 
 type ProviderId =
@@ -122,9 +123,7 @@ export default function EmailSettingsPage() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/settings/email')
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data: EmailSettingsResponse = await res.json()
+      const data = await api<EmailSettingsResponse>('/api/v1/settings/email')
       setSettings(data)
       setActiveProvider(data.provider)
       setConfig(EMPTY_CONFIG[data.provider])
@@ -151,21 +150,16 @@ export default function EmailSettingsPage() {
     setError(null)
     setSaveSuccess(false)
     try {
-      const res = await fetch('/api/settings/email', {
+      await api('/api/v1/settings/email', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           provider: activeProvider,
           config,
           from_address: fromAddress,
           from_name: fromName || null,
           reply_to: replyTo || null,
-        }),
+        },
       })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.error ?? `HTTP ${res.status}`)
-      }
       setSaveSuccess(true)
       await fetchSettings()
     } catch (e) {
@@ -179,19 +173,27 @@ export default function EmailSettingsPage() {
     setTesting(true)
     setTestResult(null)
     try {
-      const res = await fetch('/api/settings/email/test', { method: 'POST' })
-      const body = await res.json()
-      if (res.status === 429) {
-        setTestResult({
-          success: false,
-          message: `Rate limited. Try again in ${body.retry_after_seconds}s.`,
-        })
-      } else if (body.success) {
+      let body: { success?: boolean; error?: { message?: string } } | null = null
+      try {
+        body = await api<{ success?: boolean; error?: { message?: string } }>('/api/v1/settings/email/test', { method: 'POST' })
+      } catch (err) {
+        if (!(err instanceof ApiError)) throw err
+        if (err.status === 429) {
+          const details = err.details as { retry_after_seconds?: number } | undefined
+          setTestResult({
+            success: false,
+            message: `Rate limited. Try again in ${details?.retry_after_seconds}s.`,
+          })
+        } else {
+          setTestResult({ success: false, message: messageOf(err, 'Test send failed.') })
+        }
+      }
+      if (body?.success) {
         setTestResult({ success: true, message: 'Test email sent. Check your inbox.' })
-      } else {
+      } else if (body) {
         setTestResult({
           success: false,
-          message: body.error?.message ?? body.error ?? 'Test send failed.',
+          message: body.error?.message ?? 'Test send failed.',
         })
       }
       await fetchSettings()
@@ -580,9 +582,7 @@ function EgressIpPanel() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/settings/email/egress-ip', { cache: 'no-store' })
-      const body = await res.json()
-      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`)
+      const body = await api<{ ip: string; detected_at: string }>('/api/v1/settings/email/egress-ip', { cache: 'no-store' })
       setIp(body.ip)
       setDetectedAt(body.detected_at)
     } catch (err) {

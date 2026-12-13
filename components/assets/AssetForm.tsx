@@ -51,9 +51,8 @@ export function AssetForm({
   useEffect(() => { setForm(initial) }, [initial])
 
   useEffect(() => {
-    fetch('/api/portal/settings/asset-types')
-      .then(r => (r.ok ? r.json() : { assetTypes: [] }))
-      .then(d => setTypes((d.assetTypes || []).filter((t: { is_active?: boolean }) => t.is_active !== false)))
+    apiAll<Option & { is_active?: boolean }>('/api/v1/settings/asset-types')
+      .then(rows => setTypes(rows.filter(t => t.is_active !== false)))
       .catch(() => {})
     apiAll<Option>('/api/v1/companies')
       .then(rows => setCompanies(rows.map(c => ({ id: c.id, name: c.name }))))

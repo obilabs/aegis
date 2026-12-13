@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { apiPage } from '@/lib/api-client'
 
 interface AuditEntry {
   id: string
@@ -42,9 +43,9 @@ export default function ActivityLogPage() {
   const periodDays = dateRange === '24h' ? 1 : Number.parseInt(dateRange, 10)
 
   useEffect(() => {
-    fetch(`/api/portal/activity?days=${periodDays}`)
-      .then(res => res.json())
-      .then(data => setEntries(data.entries || []))
+    // The newest 200 entries of the period, as before; Export Log has them all.
+    apiPage<AuditEntry>(`/api/v1/audit-logs?days=${periodDays}&limit=200`)
+      .then(page => setEntries(page.data))
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [dateRange])
@@ -146,7 +147,7 @@ export default function ActivityLogPage() {
         {/* A plain download link: the server builds the CSV for the chosen period,
             not just the rows this page has loaded. */}
         <a
-          href={`/api/portal/activity/export?days=${periodDays}`}
+          href={`/api/v1/audit-logs/export?days=${periodDays}`}
           download
           title="Download every entry in the selected period as CSV"
           className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-medium transition-colors"

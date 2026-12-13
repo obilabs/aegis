@@ -196,7 +196,7 @@ billing period, `seat_count`, renewal; seat kinds since 113, below). Item types
 the one `service_owner` link (resolved by `serviceOwnerUserId()`); a seat is a
 `license_holder` link, so seats used is a count of links, never a stored
 number. Read and write through `lib/services.ts` and
-`/api/portal/settings/services/*` (Settings > Services). The old `software`,
+`/api/v1/settings/services/*` (Settings > Services). The old `software`,
 `saas_services`, `user_service_access`, `service_owners` and the billing-style
 `services` tables are gone (111 kept copies of those that held rows;
 116 dropped the copies). Do not bring any of them back.
@@ -237,16 +237,12 @@ KB, AI, admin, features, support, files, health and the OpenAPI document
 alike. One versioned surface, so a later `/api/v2` can be served and tested
 beside it. The only exception is Better Auth at `/api/auth/*` (its catch-all
 handler, nothing else). `lib/api-route-location.test.ts` fails on a route
-anywhere else; its `NOT_YET_MOVED` list (the portal areas still at
-`/api/portal/<area>`, and `settings`) only shrinks and is empty when the move
-is done. No old-path
-redirects or aliases.
+anywhere else. No old-path redirects or aliases.
 
 | Routes | Auth |
 |--------|------|
 | `/api/v1/*` | Session cookie, API key or Bearer token, per handler |
 | `/api/auth/*` | Better Auth |
-| `/api/portal/*`, `/api/settings/*` | Session cookie (moving to `/api/v1`) |
 
 **Reply shapes are core's** (`@obilabs/core`): success `{ data }`, lists
 `{ data, next_cursor }` honouring `limit` (1..500) and `cursor`, errors
@@ -257,8 +253,10 @@ with `readCoreBody` (core `parseCoreBody`) and answers the `CORE_ENDPOINTS`
 shape, checked by a contract test with `parseCoreReply`
 (`app/api/v1/features/features.contract.test.ts`). The shared guards
 (`lib/access.ts`, `lib/require-admin.ts`, `lib/first-run-guard.ts`) refuse
-with `guardRefusal`, which keeps the old `{ error: '<message>' }` only for
-routes not yet moved. `lib/api-v1-replies.test.ts` fails on a bare
+with `guardRefusal` (the error shape). A request that cannot get a database connection
+(`lib/db-availability.ts`: the pools wait 10 s) is a 503 `unavailable`, not a
+500: the guards answer it, and a handler passes the caught error to
+`serverError(message, error)`. `lib/api-v1-replies.test.ts` fails on a bare
 `NextResponse.json` in a v1 route and calls every handler to check the
 shapes; the MTP endpoints keep their own shape (wire contract).
 `requireScope` refusals keep the old shape for MTP; a v1 handler on core
@@ -313,6 +311,21 @@ country. Each handler keeps its checks: the vault needs the credentials
 permissions and audits every reveal, request decisions go only through
 `lib/request-decisions.ts`, links only through `lib/item-links.ts` with
 visibility from `lib/related-items.ts`.
+
+**Portal and settings** endpoints are browser-session handlers.
+Administration is under `/api/v1/settings/*`; where `@obilabs/core` names
+the resource the route takes core's path: `/api/v1/roles`,
+`/api/v1/api-keys`, `/api/v1/audit-logs` (the activity log, its export and
+`/verify`), `/api/v1/job-titles/{id}` and
+`/api/v1/settings/{email,telemetry}`. Only the job-title routes answer core's
+bodies today; roles, API keys, the audit log, email and telemetry keep
+Aegis's fields inside the core envelope until each moves onto core. The caller's own things are
+`/api/v1/me/*` (personal keys, stand-ins), `/api/v1/notes`,
+`/api/v1/notifications`, `/api/v1/dashboard/*` and `/api/v1/banners`;
+`/api/v1/people/trash`, `/api/v1/people/bulk/*` and
+`/api/v1/people/{id}/{restore,purge,legal-hold,impact}` are the deleted
+people (administrators). Also `/api/v1/reports/*`, `/api/v1/operations/*`,
+`/api/v1/search` and `/api/v1/ai/disclaimer`.
 
 ## Feature Flags (Already Built)
 

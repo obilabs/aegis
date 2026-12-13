@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { SHOW_UPCOMING_FEATURES } from '@/lib/features'
+import { api, ApiError, messageOf } from '@/lib/api-client'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -267,17 +268,13 @@ export default function MasterDataSettingsPage() {
 
   const fetchSettings = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/master-data')
-      if (!res.ok) {
-        throw new Error('Failed to load master data settings')
-      }
-      const data = await res.json()
+      const data = await api<{ settings?: Partial<MasterDataSettings> }>('/api/v1/settings/master-data')
       if (data.settings) {
         setSettings((prev) => ({ ...prev, ...data.settings }))
       }
     } catch (err: unknown) {
       console.error('Error fetching master data settings:', err)
-      setError(err instanceof Error ? err.message : 'Failed to load settings')
+      setError(messageOf(err, 'Failed to load master data settings'))
     } finally {
       setLoading(false)
     }
@@ -298,22 +295,11 @@ export default function MasterDataSettingsPage() {
     setSavingKeys((prev) => new Set(prev).add(key))
 
     try {
-      const res = await fetch('/api/settings/master-data', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [key]: newValue }),
-      })
-
-      if (!res.ok) {
-        // Revert optimistic update
-        setSettings((prev) => ({ ...prev, [key]: previousValue }))
-        const data = await res.json().catch(() => ({}))
-        console.error('Failed to save setting:', data.error || res.statusText)
-      }
+      await api('/api/v1/settings/master-data', { method: 'PATCH', json: { [key]: newValue } })
     } catch (err) {
-      // Revert optimistic update on network error
+      // Revert optimistic update
       setSettings((prev) => ({ ...prev, [key]: previousValue }))
-      console.error('Error saving setting:', err)
+      console.error('Failed to save setting:', messageOf(err))
     } finally {
       setSavingKeys((prev) => {
         const next = new Set(prev)
@@ -332,22 +318,15 @@ export default function MasterDataSettingsPage() {
     setSeedMessage(null)
 
     try {
-      const res = await fetch('/api/portal/settings/master-data/seed', {
-        method: 'POST',
-      })
-      const data = await res.json().catch(() => ({}))
-
-      if (res.ok) {
-        setSeedStatus('success')
-        setSeedMessage(data.message || 'Default asset data seeded successfully.')
-      } else {
-        setSeedStatus('error')
-        setSeedMessage(data.error || 'Failed to seed data. Please try again.')
-      }
+      const data = await api<{ message?: string }>('/api/v1/settings/master-data/seed', { method: 'POST' })
+      setSeedStatus('success')
+      setSeedMessage(data?.message || 'Default asset data seeded successfully.')
     } catch (err) {
       console.error('Error seeding data:', err)
       setSeedStatus('error')
-      setSeedMessage('Network error. Please check your connection and try again.')
+      setSeedMessage(err instanceof ApiError
+        ? messageOf(err, 'Failed to seed data. Please try again.')
+        : 'Network error. Please check your connection and try again.')
     }
   }
 

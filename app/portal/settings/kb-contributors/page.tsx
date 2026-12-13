@@ -1,6 +1,6 @@
 'use client'
 
-import { apiAll } from '@/lib/api-client'
+import { api, apiAll } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import {
@@ -70,11 +70,7 @@ export default function KBContributorsPage() {
 
   const fetchContributors = async () => {
     try {
-      const res = await fetch('/api/settings/kb-contributors')
-      if (res.ok) {
-        const data = await res.json()
-        setContributors(data.contributors || [])
-      }
+      setContributors(await apiAll<KBContributor>('/api/v1/settings/kb-contributors'))
     } catch (error) {
       console.error('Failed to fetch contributors:', error)
     } finally {
@@ -104,27 +100,24 @@ export default function KBContributorsPage() {
 
     try {
       const url = editingContributor
-        ? `/api/settings/kb-contributors/${editingContributor.id}`
-        : '/api/settings/kb-contributors'
+        ? `/api/v1/settings/kb-contributors/${editingContributor.id}`
+        : '/api/v1/settings/kb-contributors'
 
-      const res = await fetch(url, {
+      await api(url, {
         method: editingContributor ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           ...formData,
           expertise_areas: formData.expertise_areas
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean),
-        }),
+        },
       })
 
-      if (res.ok) {
-        fetchContributors()
-        setShowAddModal(false)
-        setEditingContributor(null)
-        resetForm()
-      }
+      fetchContributors()
+      setShowAddModal(false)
+      setEditingContributor(null)
+      resetForm()
     } catch (error) {
       console.error('Failed to save contributor:', error)
     }
@@ -134,13 +127,8 @@ export default function KBContributorsPage() {
     if (!confirm('Are you sure you want to remove this contributor?')) return
 
     try {
-      const res = await fetch(`/api/settings/kb-contributors/${id}`, {
-        method: 'DELETE',
-      })
-
-      if (res.ok) {
-        fetchContributors()
-      }
+      await api(`/api/v1/settings/kb-contributors/${id}`, { method: 'DELETE' })
+      fetchContributors()
     } catch (error) {
       console.error('Failed to delete contributor:', error)
     }
@@ -148,10 +136,9 @@ export default function KBContributorsPage() {
 
   const toggleActive = async (contributor: KBContributor) => {
     try {
-      await fetch(`/api/settings/kb-contributors/${contributor.id}`, {
+      await api(`/api/v1/settings/kb-contributors/${contributor.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !contributor.is_active }),
+        json: { is_active: !contributor.is_active },
       })
       fetchContributors()
     } catch (error) {

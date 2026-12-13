@@ -1,0 +1,175 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { isAdminRequest } from '@/lib/access'
+import { query, queryOne } from '@/lib/db'
+import { getAuthContext } from '@/lib/org'
+import { getClientIp, logAudit } from '@/lib/audit'
+import { z } from 'zod'
+import { fail, ok, serverError } from '@/lib/api-reply'
+
+const PatchSchema = z.object({
+  response_mode: z.enum(['strict', 'balanced', 'open']).optional(),
+  auto_draft_threshold: z.number().int().min(0).max(20).optional(),
+  session_retention_days: z.number().int().min(7).max(365).optional(),
+})
+
+/**
+ * GET /api/v1/settings/ai/config
+ * Return the ai_settings row for the organization.
+ * Admin only.
+ */
+export async function GET(request: NextRequest) {
+  try {
+    const ctx = await getAuthContext(request)
+    if (!ctx) {
+      return fail(401, 'unauthorized', 'Unauthorized')
+    }
+
+    const { session, orgId } = ctx
+
+    // Check admin role
+    if (!(await isAdminRequest(request))) {
+      return fail(403, 'forbidden', 'Forbidden')
+    }
+
+    // Fetch or create default settings
+    let settings = await queryOne<{
+      id: string
+      response_mode: string
+      auto_draft_threshold: number
+      session_retention_days: number
+      created_at: string
+      updated_at: string
+    }>(
+      'SELECT id, response_mode, auto_draft_threshold, session_retention_days, created_at, updated_at FROM ai_settings WHERE organization_id = $1',
+      [orgId]
+    )
+
+    if (!settings) {
+      // Create default row if it doesn't exist yet
+      settings = await queryOne<{
+        id: string
+        response_mode: string
+        auto_draft_threshold: number
+        session_retention_days: number
+        created_at: string
+        updated_at: string
+      }>(
+        `INSERT INTO ai_settings (organization_id, response_mode, auto_draft_threshold, session_retention_days)
+         VALUES ($1, 'balanced', 3, 90)
+         ON CONFLICT (organization_id) DO UPDATE SET updated_at = NOW()
+         RETURNING id, response_mode, auto_draft_threshold, session_retention_days, created_at, updated_at`,
+        [orgId]
+      )
+    }
+
+    return ok(settings)
+  } catch (error) {
+    console.error('Error fetching AI settings:', error)
+    return serverError('Failed to fetch AI settings', error)
+  }
+}
+
+/**
+ * PATCH /api/v1/settings/ai/config
+ * Update ai_settings for the organization.
+ * Admin only. Validated with Zod.
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    const ctx = await getAuthContext(request)
+    if (!ctx) {
+      return fail(401, 'unauthorized', 'Unauthorized')
+    }
+
+    const { session, userId, orgId } = ctx
+
+    // Check admin role
+    if (!(await isAdminRequest(request))) {
+      return fail(403, 'forbidden', 'Forbidden')
+    }
+
+    const body = await request.json()
+    const parsed = PatchSchema.safeParse(body)
+    if (!parsed.success) {
+      return fail(400, 'invalid_request', 'Invalid input', parsed.error.flatten())
+    }
+
+    const updates = parsed.data
+    if (Object.keys(updates).length === 0) {
+      return fail(400, 'invalid_request', 'No fields to update')
+    }
+
+    // Build dynamic SET clause
+    const setClauses: string[] = []
+    const values: any[] = [orgId]
+    let paramIdx = 2
+
+    if (updates.response_mode !== undefined) {
+      setClauses.push(`response_mode = $${paramIdx++}`)
+      values.push(updates.response_mode)
+    }
+    if (updates.auto_draft_threshold !== undefined) {
+      setClauses.push(`auto_draft_threshold = $${paramIdx++}`)
+      values.push(updates.auto_draft_threshold)
+    }
+    if (updates.session_retention_days !== undefined) {
+      setClauses.push(`session_retention_days = $${paramIdx++}`)
+      values.push(updates.session_retention_days)
+    }
+
+    setClauses.push('updated_at = NOW()')
+
+    const updated = await queryOne<{
+      id: string
+      response_mode: string
+      auto_draft_threshold: number
+      session_retention_days: number
+      updated_at: string
+    }>(
+      `UPDATE ai_settings SET ${setClauses.join(', ')}
+       WHERE organization_id = $1
+       RETURNING id, response_mode, auto_draft_threshold, session_retention_days, updated_at`,
+      values
+    )
+
+    if (!updated) {
+      // Row might not exist yet — upsert
+      const upserted = await queryOne<{
+        id: string
+        response_mode: string
+        auto_draft_threshold: number
+        session_retention_days: number
+        updated_at: string
+      }>(
+        `INSERT INTO ai_settings (organization_id, response_mode, auto_draft_threshold, session_retention_days)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (organization_id) DO UPDATE SET
+           response_mode = EXCLUDED.response_mode,
+           auto_draft_threshold = EXCLUDED.auto_draft_threshold,
+           session_retention_days = EXCLUDED.session_retention_days,
+           updated_at = NOW()
+         RETURNING id, response_mode, auto_draft_threshold, session_retention_days, updated_at`,
+        [
+          orgId,
+          updates.response_mode || 'balanced',
+          updates.auto_draft_threshold ?? 3,
+          updates.session_retention_days ?? 90,
+        ]
+      )
+
+      return ok(upserted)
+    }
+
+    // Log the settings change to audit trail
+    logAudit({
+      orgId, userId, action: 'ai_settings.update', actionCategory: 'settings',
+      entityType: 'ai_settings', newValues: updates,
+      actorIp: getClientIp(request.headers),
+    })
+
+    return ok(updated)
+  } catch (error) {
+    console.error('Error updating AI settings:', error)
+    return serverError('Failed to update AI settings', error)
+  }
+}

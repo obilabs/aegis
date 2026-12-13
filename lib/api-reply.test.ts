@@ -39,15 +39,10 @@ describe('error replies', () => {
     expect(() => fail(400, 'Bad-Code', 'x')).toThrow()
   })
 
-  it('a guard refusal is the error shape under /api/v1', async () => {
-    const res = guardRefusal(new Request('https://aegis.example/api/v1/features/x'), 403, 'forbidden', 'Admin access required')
+  it('a guard refusal is the error shape', async () => {
+    const res = guardRefusal(403, 'forbidden', 'Admin access required')
     expect(res.status).toBe(403)
     expect(errorReply.parse(await res.json()).error).toEqual({ code: 'forbidden', message: 'Admin access required' })
-  })
-
-  it('a guard refusal keeps the old shape on a route not yet moved', async () => {
-    const res = guardRefusal(new Request('https://aegis.example/api/portal/notes'), 401, 'unauthorized', 'Unauthorized')
-    expect(await res.json()).toEqual({ error: 'Unauthorized' })
   })
 })
 

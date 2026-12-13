@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { api } from '@/lib/api-client'
 
 interface SLAReport {
   period: { from: string; to: string }
@@ -26,8 +27,7 @@ export default function SLAReportPage() {
 
   useEffect(() => {
     setLoading(true)
-    fetch(`/api/portal/reports/sla?from=${from}&to=${to}`)
-      .then(res => res.json())
+    api<{ report: any }>(`/api/v1/reports/sla?from=${from}&to=${to}`)
       .then(json => setData(json.report))
       .catch(console.error)
       .finally(() => setLoading(false))
