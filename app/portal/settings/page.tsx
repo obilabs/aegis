@@ -234,7 +234,7 @@ const settingsSections: SettingsSection[] = [
       {
         name: 'MTP Pairing',
         description: 'Pair an Aegis MTP instance (15-min window + single-use binding)',
-        href: '/portal/settings/api-keys?type=aegis-mtp-pairing',
+        href: '/portal/settings/api-keys?type=mtp_pairing',
         icon: <ArrowsRightLeftIcon className="h-6 w-6" />,
       },
       {

@@ -22,6 +22,8 @@ export default function NewContactPage() {
   // Form fields
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
+  const [preferredName, setPreferredName] = useState('')
+  const [pronouns, setPronouns] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [mobile, setMobile] = useState('')
@@ -43,7 +45,6 @@ export default function NewContactPage() {
   // Flags
   const [isPrimary, setIsPrimary] = useState(false)
   const [isVip, setIsVip] = useState(false)
-  const [hasPortalAccess, setHasPortalAccess] = useState(false)
 
   const fetchLookups = useCallback(async () => {
     const [deptRes, jtRes, locRes, compRes] = await Promise.all([
@@ -90,6 +91,8 @@ export default function NewContactPage() {
         body: JSON.stringify({
           first_name: firstName,
           last_name: lastName,
+          preferred_name: preferredName.trim() || null,
+          pronouns: pronouns.trim() || null,
           email: email || null,
           phone: phone || null,
           mobile: mobile || null,
@@ -101,7 +104,6 @@ export default function NewContactPage() {
           company_id: companyId,
           is_primary: isPrimary,
           is_vip: isVip,
-          has_portal_access: hasPortalAccess,
           notes: notes || null,
         }),
       })
@@ -207,6 +209,31 @@ export default function NewContactPage() {
                 onChange={(e) => setLastName(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500"
                 placeholder="Last name"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1">Preferred Name</label>
+              <input
+                type="text"
+                maxLength={100}
+                value={preferredName}
+                onChange={(e) => setPreferredName(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500"
+                placeholder="The name they go by (optional)"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1">Pronouns</label>
+              <input
+                type="text"
+                maxLength={40}
+                value={pronouns}
+                onChange={(e) => setPronouns(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500"
+                placeholder="e.g. she/her (optional)"
               />
             </div>
           </div>
@@ -381,15 +408,6 @@ export default function NewContactPage() {
                 className="rounded border-slate-600 bg-slate-800 text-brand-500 focus:ring-brand-500/30"
               />
               <span className="text-sm text-slate-300">VIP</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasPortalAccess}
-                onChange={(e) => setHasPortalAccess(e.target.checked)}
-                className="rounded border-slate-600 bg-slate-800 text-brand-500 focus:ring-brand-500/30"
-              />
-              <span className="text-sm text-slate-300">Portal Access</span>
             </label>
           </div>
 

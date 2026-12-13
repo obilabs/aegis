@@ -1,4 +1,4 @@
--- Integration test: the services model as it stands after migration 111.
+-- Integration test: the services model.
 --
 --   T01  services: name unique per organization (any case), kind and request
 --        handling checked, vendor a company that cannot be deleted from under it
@@ -17,6 +17,12 @@
 
 BEGIN;
 
+-- Fixtures: people.
+CREATE FUNCTION pg_temp.t_person(p_org uuid, p_first text, p_email text DEFAULT NULL, p_type text DEFAULT 'staff', p_company uuid DEFAULT NULL)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO people (organization_id, person_type, company_id, first_name, email)
+  VALUES (p_org, p_type, p_company, p_first, p_email) RETURNING id $$;
+
 CREATE TEMP TABLE sv_fx (k text PRIMARY KEY, v uuid);
 CREATE FUNCTION pg_temp.sv_v(p_k text) RETURNS uuid LANGUAGE sql AS $$ SELECT v FROM sv_fx WHERE k = p_k $$;
 
@@ -25,10 +31,10 @@ DECLARE o uuid; o2 uuid; vend uuid; c1 uuid; c2 uuid; c3 uuid; s uuid; s2 uuid; 
 BEGIN
   INSERT INTO organizations (name) VALUES ('services contract test') RETURNING id INTO o;
   INSERT INTO organizations (name) VALUES ('services contract other') RETURNING id INTO o2;
-  INSERT INTO companies (organization_id, name, type) VALUES (o, 'Vendor Co', 'vendor') RETURNING id INTO vend;
-  INSERT INTO contacts (organization_id, first_name) VALUES (o, 'One') RETURNING id INTO c1;
-  INSERT INTO contacts (organization_id, first_name) VALUES (o, 'Two') RETURNING id INTO c2;
-  INSERT INTO contacts (organization_id, first_name) VALUES (o, 'Three') RETURNING id INTO c3;
+  INSERT INTO companies (organization_id, name, company_type) VALUES (o, 'Vendor Co', 'vendor') RETURNING id INTO vend;
+  c1 := pg_temp.t_person(o, 'One');
+  c2 := pg_temp.t_person(o, 'Two');
+  c3 := pg_temp.t_person(o, 'Three');
   INSERT INTO services (organization_id, name, kind, vendor_id) VALUES (o, 'Mail', 'cloud', vend) RETURNING id INTO s;
   INSERT INTO services (organization_id, name) VALUES (o, 'Payroll') RETURNING id INTO s2;
   INSERT INTO service_licenses (organization_id, service_id, name, cost, currency_code, billing_period, seat_count)

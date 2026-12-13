@@ -11,12 +11,10 @@
  * Same auth contract as …/comment. Out-of-org ticket → 404, never 403.
  *
  * SCOPE NOTE: the full spec wants "an MSP may only assign to its OWN techs",
- * which keys off `users.msp_pairing_key_id`. That column ships in migration 093
- * and is NOT in `init.sql`, so a fresh install does not have it — writing the
- * check against it now would work on an upgraded database and fail on a clean
- * one. Organization membership IS enforced (you cannot assign to someone
- * outside the customer's org); the tighter check lands with the init.sql
- * migration consolidation.
+ * which keys off `aegis_account_details.msp_pairing_key_id`. Organization
+ * membership IS enforced (you cannot assign to someone outside the customer's
+ * org, or to an account that is not active); the tighter pairing-scoped check
+ * is not enforced yet.
  */
 
 import { NextRequest, NextResponse } from 'next/server'

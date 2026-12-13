@@ -20,7 +20,7 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
   if (/INSERT INTO departments/.test(sql)) {
     return { rows: [{ id: DEPT, name: params[1], code: params[2], description: params[3] }] }
   }
-  if (/SELECT 1 FROM contacts/.test(sql)) {
+  if (/SELECT 1 FROM people/.test(sql)) {
     return { rows: params[0] === DANA ? [{ '?column?': 1 }] : [] }
   }
   if (/^\s*UPDATE departments/.test(sql)) return { rows: [{ id: DEPT }] }
@@ -78,7 +78,10 @@ describe('departments', () => {
     const res = await list(req('GET'))
     expect(res.status).toBe(200)
     const sql = calls.find((c) => /FROM departments/.test(c.sql))!.sql
-    expect(sql).toMatch(/COUNT\(\*\)[\s\S]*FROM contacts c[\s\S]*c\.department_id = d\.id[\s\S]*deleted_at IS NULL/)
+    expect(sql).toMatch(/COUNT\(\*\)[\s\S]*FROM people p[\s\S]*p\.department_id = d\.id[\s\S]*deleted_at IS NULL/)
+    // The tree is walked, not read from stored columns.
+    expect(sql).toMatch(/WITH RECURSIVE/)
+    expect(sql).not.toMatch(/d\.(depth|path)\b/)
     expect(sql).not.toMatch(/d\.employee_count|,\s*employee_count\s*\n?\s*FROM departments/)
     const body = await res.json()
     expect(body.items[0]).toMatchObject({ employee_count: 4, head_name: 'Dana Head' })
@@ -88,7 +91,7 @@ describe('departments', () => {
     const res = await PATCH(req('PATCH', { head_contact_id: DANA }), params)
     expect(res.status).toBe(200)
     const update = calls.find((c) => /^\s*UPDATE departments/.test(c.sql))!
-    expect(update.sql).toMatch(/head_contact_id = \$3/)
+    expect(update.sql).toMatch(/head_id = \$3/)
     expect(update.params).toEqual([DEPT, ORG, DANA])
     expect(await res.json()).toMatchObject({ head_contact_id: DANA, head_name: 'Dana Head' })
   })

@@ -17,12 +17,12 @@ export async function GET(request: Request) {
     }
 
     const itsmUser = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT id FROM accounts WHERE lower(email) = lower($1) AND status <> 'deleted' LIMIT 1`,
       [session.user.email]
     )
 
     if (!itsmUser) {
-      // User exists in auth but not in ITSM users — treat as end user
+      // No account for this session: treat as an end user
       return NextResponse.json({
         permissions: [],
         ticketAccess: 'own',

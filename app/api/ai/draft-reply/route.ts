@@ -102,16 +102,16 @@ export async function POST(request: NextRequest) {
         CONCAT(c.first_name, ' ', c.last_name) as contact_name,
         c.email as contact_email,
         cl.name as company_name,
-        CONCAT(u.first_name, ' ', u.last_name) as assigned_name,
+        u.name as assigned_name,
         t.scheduled_for, t.action_date_type, t.scheduling_active_from,
         COALESCE(t.is_scheduled, false) as is_scheduled
       FROM tickets t
       JOIN ticket_statuses ts ON t.status_id = ts.id
       LEFT JOIN ticket_categories tc ON t.category_id = tc.id
       LEFT JOIN ticket_types tt ON t.type_id = tt.id
-      LEFT JOIN contacts c ON t.contact_id = c.id
+      LEFT JOIN people c ON t.contact_id = c.id
       LEFT JOIN companies cl ON c.company_id = cl.id
-      LEFT JOIN users u ON t.assigned_to = u.id
+      LEFT JOIN accounts u ON t.assigned_to = u.id
       WHERE t.id = $1 AND t.organization_id = $2`,
       [ticket_id, orgId]
     )
@@ -131,11 +131,11 @@ export async function POST(request: NextRequest) {
     }>(
       `SELECT r.content, r.created_at,
               r.user_id, r.contact_id,
-              CONCAT(u.first_name, ' ', u.last_name) as user_name,
+              u.name as user_name,
               CONCAT(c.first_name, ' ', c.last_name) as contact_name
        FROM ticket_replies r
-       LEFT JOIN users u ON r.user_id = u.id
-       LEFT JOIN contacts c ON r.contact_id = c.id
+       LEFT JOIN accounts u ON r.user_id = u.id
+       LEFT JOIN people c ON r.contact_id = c.id
        WHERE r.ticket_id = $1 AND r.is_internal = false
        ORDER BY r.created_at DESC
        LIMIT 10`,

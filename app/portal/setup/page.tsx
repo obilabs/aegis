@@ -68,33 +68,8 @@ export default function SetupPage() {
         return
       }
 
-      // Set the first user as admin
-      if (result.data?.user?.id) {
-        try {
-          const adminResult = await fetch('/api/setup/set-admin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', [SETUP_TOKEN_HEADER]: token },
-            body: JSON.stringify({ userId: result.data.user.id }),
-          })
-
-          if (!adminResult.ok) {
-            console.warn('Failed to set admin role, user may need manual role update')
-          } else {
-            // set-admin promoted the DB role to 'admin', but the session was
-            // minted at signup with role='user' and is cached (cookieCache).
-            // Refresh it so admin-gated pages/APIs that read session.user.role
-            // recognise the new admin immediately instead of after re-login.
-            try {
-              const { authClient } = await import('@/lib/auth-client')
-              await authClient.getSession({ query: { disableCookieCache: true } })
-            } catch { /* best-effort refresh */ }
-          }
-        } catch (adminError) {
-          console.warn('Failed to set admin role:', adminError)
-        }
-      }
-
-      // Admin created — now go to wizard to set up the organization
+      // Account created; the wizard names the organization and makes this
+      // account its owner.
       router.push('/portal/setup/wizard')
       router.refresh()
     } catch (err) {

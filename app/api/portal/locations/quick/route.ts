@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { saveSite } from '@/lib/location-places'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -30,13 +31,26 @@ export async function POST(request: NextRequest) {
 
     const data = parsed.data
 
-    const result = await pool.query(`
-      INSERT INTO locations (organization_id, name, city, country)
-      VALUES ($1, $2, $3, $4)
-      RETURNING id, name, city, country
-    `, [orgId, data.name.trim(), data.city?.trim() || null, data.country?.trim() || null])
+    // A new site, under its city and country in the locations tree.
+    const client = await pool.connect()
+    let id: string
+    try {
+      await client.query('BEGIN')
+      id = await saveSite(client, orgId, null, data.name.trim(), { city: data.city, country: data.country })
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
+    }
 
-    return NextResponse.json(result.rows[0], { status: 201 })
+    return NextResponse.json({
+      id,
+      name: data.name.trim(),
+      city: data.city?.trim() || null,
+      country: data.country?.trim() || null,
+    }, { status: 201 })
   } catch (error: any) {
     if (error?.code === '23505') {
       return NextResponse.json({ error: 'A location with this name already exists' }, { status: 409 })

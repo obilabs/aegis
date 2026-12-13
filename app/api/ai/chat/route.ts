@@ -64,7 +64,7 @@ async function authenticateChat(request: NextRequest): Promise<
 
     // Get linked contact ID
     const userContact = await queryOne<{ contact_id: string | null }>(
-      'SELECT contact_id FROM users WHERE id = $1',
+      'SELECT person_id AS contact_id FROM accounts WHERE id = $1',
       [appUserId]
     )
 
@@ -91,7 +91,7 @@ async function authenticateChat(request: NextRequest): Promise<
   let keyAc: AccessContext = { depth: 'end_user', crossOrg: false }
   if (apiResult.keyId) {
     const keyRow = await queryOne<{ ai_context_level: string }>(
-      'SELECT ai_context_level FROM api_keys WHERE id = $1',
+      'SELECT ai_context_level FROM aegis_api_key_details WHERE api_key_id = $1',
       [apiResult.keyId]
     )
     if (keyRow?.ai_context_level) {
@@ -103,7 +103,7 @@ async function authenticateChat(request: NextRequest): Promise<
 
   // Get linked contact ID
   const userContact = await queryOne<{ contact_id: string | null }>(
-    'SELECT contact_id FROM users WHERE id = $1',
+    'SELECT person_id AS contact_id FROM accounts WHERE id = $1',
     [apiResult.userId]
   )
 

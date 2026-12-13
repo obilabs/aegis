@@ -18,7 +18,7 @@
  *      the ceiling are silently dropped from the granted set and
  *      surfaced in the response as `dropped` so the UI can warn.
  *
- * The admin-issued types (mtp-polling, delegated-write) go through
+ * The admin-issued types (service, vendor, mtp_pairing) go through
  * `/api/settings/api-keys` instead — different surface, different
  * audit contract.
  */
@@ -140,35 +140,36 @@ export async function POST(request: NextRequest) {
     const { fullKey, prefix, hash } = generateApiKey()
     const expiresAt = new Date(Date.now() + expires_in_days * 24 * 60 * 60 * 1000)
 
-    // Write canonical scopes into BOTH `scopes` (text[], read by
-    // lib/api-auth.ts) and `permissions` (jsonb, read by today's
-    // admin list UI). Chunk 4 collapses the UI to a single column;
-    // keeping both in sync now means the legacy list view still
-    // renders something coherent for these new keys.
+    // One statement writes the key and its Aegis details row, so both
+    // land or neither does. The reply keeps `permissions` (= scopes).
     const row = await queryOne(
-      `INSERT INTO api_keys
-         (organization_id, name, key_hash, key_prefix,
-          permissions, scopes,
-          rate_limit, expires_at, ai_context_level,
-          key_type, key_owner_user_id, created_by)
-       VALUES ($1, $2, $3, $4,
-               $5::jsonb, $6::text[],
-               $7, $8, $9,
-               'personal', $10, $10)
-       RETURNING id, name, key_prefix, scopes, permissions, rate_limit,
-                 expires_at, ai_context_level, key_type, key_owner_user_id,
-                 created_at`,
+      `WITH k AS (
+         INSERT INTO api_keys
+           (organization_id, name, key_hash, key_prefix, scopes,
+            rate_limit_per_minute, expires_at, key_type, account_id, created_by)
+         VALUES ($1, $2, $3, $4, $5::text[],
+                 $6, $7, 'personal', $8, $8)
+         RETURNING id, name, key_prefix, scopes, rate_limit_per_minute,
+                   expires_at, key_type, account_id, created_at
+       ), d AS (
+         INSERT INTO aegis_api_key_details (api_key_id, ai_context_level)
+         SELECT id, $9 FROM k
+         RETURNING ai_context_level
+       )
+       SELECT k.id, k.name, k.key_prefix, k.scopes, to_jsonb(k.scopes) AS permissions,
+              k.rate_limit_per_minute AS rate_limit, k.expires_at, d.ai_context_level,
+              k.key_type, k.account_id AS key_owner_user_id, k.created_at
+         FROM k, d`,
       [
         orgId,
         name,
         hash,
         prefix,
-        JSON.stringify(granted),
         granted,
         500,
         expiresAt.toISOString(),
-        'end_user',
         userId,
+        'end_user',
       ],
     )
 

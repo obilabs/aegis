@@ -18,11 +18,10 @@ export async function GET(request: NextRequest) {
     const orgId = await getOrgId()
     const userId = await getUserId(session.user.email)
 
-    // Find the contact record linked to this user. The link lives on
-    // users.contact_id (contacts has no user_id column).
+    // The person this account belongs to (accounts.person_id).
     const contactResult = await pool.query(
-      `SELECT contact_id AS id FROM users
-        WHERE organization_id = $1 AND id = $2 AND contact_id IS NOT NULL
+      `SELECT person_id AS id FROM accounts
+        WHERE organization_id = $1 AND id = $2 AND person_id IS NOT NULL
         LIMIT 1`,
       [orgId, userId]
     )

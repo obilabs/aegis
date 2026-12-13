@@ -21,10 +21,10 @@ export async function GET(request: NextRequest) {
         aw.id, aw.name, aw.description, aw.workflow_type,
         aw.escalation_enabled, aw.escalation_after_hours,
         aw.is_active, aw.created_at, aw.updated_at,
-        CONCAT(u.first_name, ' ', u.last_name) as escalation_to_name,
+        u.name as escalation_to_name,
         (SELECT COUNT(*) FROM approval_workflow_steps WHERE workflow_id = aw.id) as step_count
       FROM approval_workflows aw
-      LEFT JOIN users u ON aw.escalation_to = u.id
+      LEFT JOIN accounts u ON aw.escalation_to = u.id
       WHERE aw.organization_id = $1
       ORDER BY aw.name ASC
     `, [orgId])

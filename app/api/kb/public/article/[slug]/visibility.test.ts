@@ -33,8 +33,7 @@ vi.mock('@/lib/db', () => ({
           }],
         }
       }
-      if (/SELECT contact_id FROM users/.test(sql)) return { rows: [{ contact_id: null }] }
-      if (/SELECT ur\.permissions, u\.role_id/.test(sql)) return { rows: [{ permissions: state.role, role_id: 'role-1' }] }
+      if (/SELECT person_id AS contact_id FROM accounts/.test(sql)) return { rows: [{ contact_id: null }] }
       if (/SELECT 1 FROM kb_articles a/.test(sql)) {
         const tier = (t: string) => new RegExp(`'${t}' AND TRUE`).test(sql)
         const ok = state.visibility === 'public' || tier(state.visibility)
@@ -51,7 +50,15 @@ vi.mock('@/lib/org', () => ({
 vi.mock('@/lib/auth', () => ({
   auth: { api: { getSession: async () => (state.session ? { user: { email: 'r@example.test' } } : null) } },
 }))
-vi.mock('@/lib/permissions', () => ({ hasPermission: async () => false }))
+// The viewer's permissions come from their roles (lib/permissions.ts).
+vi.mock('@/lib/permissions', () => ({
+  hasPermission: async () => false,
+  getUserPermissions: async () => ({
+    permissions: state.role?.permissions ?? [],
+    ticketAccess: state.role?.ticket_access ?? 'own',
+    adminAccess: state.role?.permissions.includes('admin:full') ?? false,
+  }),
+}))
 
 const { GET } = await import('./route')
 

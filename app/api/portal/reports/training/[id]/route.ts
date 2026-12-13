@@ -37,7 +37,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const people = await pool.query(
       `WITH involved AS (
-         SELECT u.id FROM users u WHERE kb_article_owes($1, u.id)
+         SELECT u.id FROM accounts u WHERE kb_article_owes($1, u.id)
          UNION
          SELECT DISTINCT tc.user_id FROM training_completions tc WHERE tc.article_id = $1
        ),
@@ -62,9 +62,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           GROUP BY tc.user_id
        )
        SELECT u.id AS user_id,
-              NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS name,
+              NULLIF(u.name, '') AS name,
               u.email,
-              u.disabled_at IS NOT NULL AS disabled,
+              u.status IN ('suspended', 'locked', 'deleted') AS disabled,
               kb_article_owes($1, u.id) AS owes,
               cur.score AS best_score_current,
               COALESCE(cur.passed, false) AS passed_current,
@@ -77,10 +77,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
               agg.last_attempt_at,
               agg.time_total_current
          FROM involved i
-         JOIN users u ON u.id = i.id
+         JOIN accounts u ON u.id = i.id
+         LEFT JOIN people p ON p.id = u.person_id
          LEFT JOIN cur ON cur.user_id = u.id
          LEFT JOIN agg ON agg.user_id = u.id
-        ORDER BY kb_article_owes($1, u.id) DESC, u.last_name NULLS LAST, u.first_name NULLS LAST, u.email`,
+        ORDER BY kb_article_owes($1, u.id) DESC, p.last_name NULLS LAST, p.first_name NULLS LAST, u.email`,
       [id, article.assessment_hash],
     )
 

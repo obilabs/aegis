@@ -25,11 +25,13 @@ export async function POST(request: NextRequest) {
 
     const data = parsed.data
 
+    // A job title no longer belongs to a department; `department` is accepted
+    // and answered as null so older forms keep working.
     const result = await pool.query(`
-      INSERT INTO job_titles (organization_id, name, department, is_active)
-      VALUES ($1, $2, $3, true)
-      RETURNING id, name, department
-    `, [orgId, data.name.trim(), data.department?.trim() || null])
+      INSERT INTO job_titles (organization_id, name, is_active, created_by)
+      VALUES ($1, $2, true, $3)
+      RETURNING id, name, NULL::text AS department
+    `, [orgId, data.name.trim(), admin.userId])
 
     return NextResponse.json(result.rows[0], { status: 201 })
   } catch (error: any) {

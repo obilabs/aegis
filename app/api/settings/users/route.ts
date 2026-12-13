@@ -25,8 +25,8 @@ export async function GET(request: NextRequest) {
 
   const orgId = await getOrgId()
   const itsmUser = await queryOne<{ id: string }>(
-    'SELECT id FROM users WHERE email = $1 AND organization_id = $2 LIMIT 1',
-    [session.user.email, orgId]
+    "SELECT id FROM accounts WHERE id = $1 AND organization_id = $2 AND status = 'active'",
+    [session.user.id, orgId]
   )
   if (!itsmUser || !(await isAdmin(itsmUser.id))) {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
@@ -36,14 +36,14 @@ export async function GET(request: NextRequest) {
     const result = await pool.query(
       `SELECT
          u.id,
-         TRIM(u.first_name || ' ' || COALESCE(u.last_name, '')) AS name,
+         u.name,
          u.email,
-         r.name AS role,
+         (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM account_roles ar
+            JOIN roles r ON r.id = ar.role_id WHERE ar.account_id = u.id) AS role,
          u.created_at
-       FROM users u
-       LEFT JOIN user_roles r ON r.id = u.role_id
+       FROM accounts u
        WHERE u.organization_id = $1
-         AND u.status <> 'disabled'
+         AND u.status IN ('active', 'invited')
        ORDER BY name ASC`,
       [orgId]
     )

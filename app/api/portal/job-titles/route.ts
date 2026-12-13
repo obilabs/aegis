@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     const orgId = await getOrgId()
 
     const result = await pool.query(`
-      SELECT jt.id, jt.name, jt.department, jt.description
+      SELECT jt.id, jt.name, NULL::text AS department, jt.description
       FROM job_titles jt
       WHERE jt.organization_id = $1 AND jt.is_active = true
       ORDER BY jt.name ASC

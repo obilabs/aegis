@@ -108,8 +108,7 @@ export async function PUT(
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  // App users.id (UUID), resolved from the session email — session.user.id is a
-  // Better Auth id (non-UUID) and would throw in the UUID-typed queries below.
+  // The caller's account id, resolved from the session email.
   const userId = await getUserId(session.user.email).catch(() => null)
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -340,8 +339,7 @@ export async function DELETE(
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  // App users.id (UUID), resolved from the session email — session.user.id is a
-  // Better Auth id (non-UUID) and would throw in the UUID-typed queries below.
+  // The caller's account id, resolved from the session email.
   const userId = await getUserId(session.user.email).catch(() => null)
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 

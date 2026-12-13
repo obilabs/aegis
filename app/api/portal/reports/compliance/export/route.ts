@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const userCountResult = await pool.query(
-      `SELECT COUNT(*) as total FROM users WHERE organization_id = $1 AND status = 'active'`,
+      `SELECT COUNT(*) as total FROM accounts WHERE organization_id = $1 AND status = 'active'`,
       [orgId]
     )
     const totalUsers = parseInt(userCountResult.rows[0].total, 10)

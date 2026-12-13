@@ -52,7 +52,7 @@ export function generateInstanceId(): string {
  */
 export async function getInstanceId(organizationId: string): Promise<string> {
   const org = await queryOne<{ instance_id: string | null }>(
-    'SELECT instance_id FROM organizations WHERE id = $1',
+    'SELECT instance_id FROM aegis_organization_details WHERE organization_id = $1',
     [organizationId]
   )
 
@@ -60,7 +60,8 @@ export async function getInstanceId(organizationId: string): Promise<string> {
 
   const instanceId = generateInstanceId()
   await query(
-    'UPDATE organizations SET instance_id = $1 WHERE id = $2',
+    `INSERT INTO aegis_organization_details (organization_id, instance_id) VALUES ($2, $1)
+     ON CONFLICT (organization_id) DO UPDATE SET instance_id = EXCLUDED.instance_id, updated_at = now()`,
     [instanceId, organizationId]
   )
   return instanceId
@@ -146,7 +147,7 @@ export async function buildUsageHeartbeat(
       [organizationId]
     ),
     queryOne<{ count: string }>(
-      'SELECT COUNT(*)::text as count FROM users WHERE organization_id = $1 AND status = \'active\'',
+      'SELECT COUNT(*)::text as count FROM accounts WHERE organization_id = $1 AND status = \'active\'',
       [organizationId]
     ),
     query<{ name: string; count: string }>(
@@ -267,7 +268,7 @@ export async function sendTelemetry(
 /** Send the Tier 0 install ping (called from setup/complete) */
 export async function sendInstallPing(organizationId: string): Promise<void> {
   const org = await queryOne<{ instance_id: string; license_key: string | null }>(
-    'SELECT instance_id, license_key FROM organizations WHERE id = $1',
+    'SELECT instance_id, license_key FROM aegis_organization_details WHERE organization_id = $1',
     [organizationId]
   )
   // Community installs have license_key = NULL — the ping still fires (when
@@ -289,7 +290,7 @@ export async function sendInstallPing(organizationId: string): Promise<void> {
  */
 export async function sendAlivePing(organizationId: string): Promise<void> {
   const org = await queryOne<{ instance_id: string; license_key: string | null }>(
-    'SELECT instance_id, license_key FROM organizations WHERE id = $1',
+    'SELECT instance_id, license_key FROM aegis_organization_details WHERE organization_id = $1',
     [organizationId]
   )
   if (!org?.instance_id) return
@@ -324,7 +325,7 @@ export async function sendUsageHeartbeat(organizationId: string): Promise<void> 
 /** Get the telemetry tier for an organization */
 export async function getTelemetryTier(organizationId: string): Promise<number> {
   const org = await queryOne<{ telemetry_tier: number }>(
-    'SELECT telemetry_tier FROM organizations WHERE id = $1',
+    'SELECT telemetry_tier FROM aegis_organization_details WHERE organization_id = $1',
     [organizationId]
   )
   return org?.telemetry_tier ?? 0
@@ -334,7 +335,8 @@ export async function getTelemetryTier(organizationId: string): Promise<number> 
 export async function setTelemetryTier(organizationId: string, tier: number): Promise<void> {
   if (tier < 0 || tier > 2) throw new Error('Invalid telemetry tier')
   await query(
-    'UPDATE organizations SET telemetry_tier = $1 WHERE id = $2',
+    `INSERT INTO aegis_organization_details (organization_id, telemetry_tier) VALUES ($2, $1)
+     ON CONFLICT (organization_id) DO UPDATE SET telemetry_tier = EXCLUDED.telemetry_tier, updated_at = now()`,
     [tier, organizationId]
   )
 }

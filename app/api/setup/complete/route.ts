@@ -11,14 +11,16 @@ import { seedProcedureArticles } from '@/lib/seed-procedures'
 import { getPresetsForProfile } from '@/lib/features'
 import { generateInstanceId, sendInstallPing, sendSetupSnapshot, setTelemetryTier } from '@/lib/telemetry'
 import { setTelemetryEnabled } from '@/lib/telemetry-consent'
-import { STARTING_ROLES, SETUP_OWNER_ROLE } from '@/lib/roles'
+import { createStartingRoles, grantBootstrapOwner } from '@/lib/role-store'
 
 /**
  * Complete the setup wizard — creates organization + default data.
  *
- * Called by /portal/setup/wizard after admin account already exists.
- * Requires an authenticated session (the admin user).
- * Only works when no organization exists yet.
+ * Called by /portal/setup/wizard after the first account exists (signing up
+ * on first run created the organization, with a placeholder name, and the
+ * account's person). Requires that account's session and the one-time setup
+ * token. Only works while setup is not complete
+ * (organizations.setup_completed_at is NULL).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -27,9 +29,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Only allow if no organization exists yet
-    const orgCheck = await pool.query('SELECT COUNT(*) as count FROM organizations')
-    if (parseInt(orgCheck.rows[0].count, 10) > 0) {
+    // Only while setup is open, and only for an account of the organization.
+    const orgCheck = await pool.query(
+      `SELECT o.id, o.setup_completed_at
+         FROM organizations o JOIN accounts ac ON ac.organization_id = o.id
+        WHERE ac.id = $1 AND ac.status = 'active'`,
+      [session.user.id],
+    )
+    const org = orgCheck.rows[0]
+    if (!org) {
+      return NextResponse.json({ error: 'No account for this session' }, { status: 403 })
+    }
+    if (org.setup_completed_at) {
       return NextResponse.json(
         { error: 'Organization already exists' },
         { status: 409 }
@@ -47,118 +58,67 @@ export async function POST(request: NextRequest) {
     const orgName = company_name?.trim() || 'My Organization'
     const instanceId = generateInstanceId()
     const tier = typeof telemetry_tier === 'number' ? Math.min(Math.max(telemetry_tier, 0), 2) : 0
+    const orgId: string = org.id
+    const accountId: string = session.user.id
 
     // Compute preset feature defaults, then merge with admin overrides from the wizard
     const { defaults: presetDefaults } = getPresetsForProfile(industry, team_size, primary_use_case)
     const mergedFeatures = { ...presetDefaults, ...(features || {}) }
 
-    // Create organization with instance_id and telemetry tier.
-    // license_key stays NULL — community installs have no key and fail safe
-    // to community mode. A key is only ever issued by the control plane
-    // (the old self-minted AEGIS-* key had no server-side landing; deleted).
-    const orgResult = await pool.query(
-      `INSERT INTO organizations (name, instance_id, telemetry_tier, settings)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id`,
-      [
-        orgName,
-        instanceId,
-        tier,
-        JSON.stringify({
-          industry: industry || 'other',
-          team_size: team_size || '1-5',
-          primary_use_case: primary_use_case || 'all',
-          features: mergedFeatures,
-        }),
-      ]
-    )
-    const orgId = orgResult.rows[0].id
-    // The organization now exists, so setup is closed: the one-time token has
-    // done its job.
-    destroySetupToken()
-
-    // Create ITSM user entry linked to the organization.
-    //
-    // Better Auth's user.id is a random text string (e.g.,
-    // "8qGN3G08DKkZVku3yukZ1UcsSnPWd1FK"), NOT a UUID. The app's
-    // `users.id` is `uuid DEFAULT gen_random_uuid()`. The two live in
-    // separate tables (Better Auth `"user"`, app `users`) and are
-    // bridged everywhere else in the codebase by matching on
-    // `email` — see `lib/audit.ts` for the canonical resolver.
-    //
-    // Prior versions of this route tried to force
-    // `INSERT INTO users (id, …) VALUES ($1::uuid, …)` with the Better
-    // Auth id, which raises `invalid input syntax for type uuid`. The
-    // fix is to let `users.id` auto-generate and keep the email link.
-    //
-    // The user gets a contact record too, as every account created in
-    // Settings > Users does: a person holds roles (service owner,
-    // catalog item owner) as a contact, so without one the first
-    // administrator could not own anything (migration 110 backfilled
-    // existing installs). This grants nothing; the role is set below.
-    const firstName = session.user.name?.split(' ')[0] || 'Admin'
-    const lastName = session.user.name?.split(' ').slice(1).join(' ') || ''
-    const existingUser = await pool.query(
-      `SELECT contact_id FROM users WHERE organization_id = $1 AND email = $2`,
-      [orgId, session.user.email]
-    )
-    let adminContactId: string | null = existingUser.rows[0]?.contact_id ?? null
-    if (!adminContactId) {
-      const contact = await pool.query(
-        `INSERT INTO contacts (organization_id, first_name, last_name, email, contact_type, has_portal_access)
-         VALUES ($1, $2, $3, $4, 'employee', true)
-         RETURNING id`,
-        [orgId, firstName, lastName || null, session.user.email]
+    // Name the organization, record Aegis's details (instance id, telemetry
+    // tier, wizard answers), create the starting roles and make the person
+    // running setup the owner (core's one bootstrap grant), in one
+    // transaction. license_key stays NULL: community installs have no key and
+    // a key is only ever issued by the control plane.
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const closed = await client.query(
+        `UPDATE organizations SET name = $2, setup_completed_at = now()
+          WHERE id = $1 AND setup_completed_at IS NULL`,
+        [orgId, orgName],
       )
-      adminContactId = contact.rows[0].id
+      if (closed.rowCount === 0) {
+        await client.query('ROLLBACK')
+        return NextResponse.json({ error: 'Organization already exists' }, { status: 409 })
+      }
+      await client.query(
+        `INSERT INTO aegis_organization_details (organization_id, instance_id, telemetry_tier, settings)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (organization_id) DO UPDATE SET
+           instance_id = EXCLUDED.instance_id,
+           telemetry_tier = EXCLUDED.telemetry_tier,
+           settings = EXCLUDED.settings,
+           updated_at = now()`,
+        [
+          orgId,
+          instanceId,
+          tier,
+          JSON.stringify({
+            industry: industry || 'other',
+            team_size: team_size || '1-5',
+            primary_use_case: primary_use_case || 'all',
+            features: mergedFeatures,
+          }),
+        ],
+      )
+      await createStartingRoles(client, orgId, accountId)
+      await grantBootstrapOwner(client, orgId, accountId)
+      await client.query('COMMIT')
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      client.release()
     }
-    await pool.query(
-      `INSERT INTO users (organization_id, email, first_name, last_name, status, email_verified, contact_id)
-       VALUES ($1, $2, $3, $4, 'active', true, $5)
-       ON CONFLICT (organization_id, email) DO UPDATE SET
-         first_name = EXCLUDED.first_name,
-         last_name = EXCLUDED.last_name,
-         status = 'active',
-         email_verified = true,
-         contact_id = COALESCE(users.contact_id, EXCLUDED.contact_id)`,
-      [orgId, session.user.email, firstName, lastName, adminContactId]
-    )
+    // Setup is closed: the one-time token has done its job.
+    destroySetupToken()
 
     // Initialize ticket statuses from templates (migration 025)
     // This copies all 15 status templates (New, Open, In Progress, Escalated,
     // Pending User, Pending Vendor, Pending Internal, Pending Approval,
     // Scheduled, Blocked, On Order, On Hold, Resolved, Closed, Cancelled)
     await pool.query('SELECT initialize_ticket_statuses($1)', [orgId])
-
-    // The roles the organization starts with (lib/roles.ts is their one
-    // definition). The person running setup is the owner.
-    let ownerRoleId: string | null = null
-    for (const role of STARTING_ROLES) {
-      const roleResult = await pool.query(
-        `INSERT INTO user_roles (organization_id, name, description, permissions, is_system)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (organization_id, name) DO UPDATE SET permissions = $4
-         RETURNING id`,
-        [
-          orgId,
-          role.name,
-          role.description,
-          JSON.stringify({ permissions: role.permissions, ticket_access: role.ticket_access }),
-          role.is_built_in,
-        ]
-      )
-      if (role.name === SETUP_OWNER_ROLE) {
-        ownerRoleId = roleResult.rows[0].id
-      }
-    }
-
-    if (ownerRoleId) {
-      await pool.query(
-        `UPDATE users SET role_id = $1
-         WHERE organization_id = $2 AND email = $3`,
-        [ownerRoleId, orgId, session.user.email]
-      )
-    }
 
     // Seed default status transitions (which status changes are allowed)
     // Uses status names to look up IDs since they were just created by initialize_ticket_statuses()
@@ -471,7 +431,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Seed default retention policies (manual_only for all entity types)
-    const entityTypes = ['contacts', 'tickets', 'assets', 'credentials', 'kb_articles', 'documents']
+    const entityTypes = ['tickets', 'assets', 'credentials', 'kb_articles', 'documents']
     for (const entityType of entityTypes) {
       await pool.query(
         `INSERT INTO data_retention_policies (organization_id, entity_type, retention_mode, retention_days)
@@ -485,15 +445,7 @@ export async function POST(request: NextRequest) {
     // telemetry_settings.enabled + appends a telemetry_consent_log row
     // marked source='setup_wizard' (action='acknowledged' or 'disabled'
     // depending on choice). Append-only per PRINCIPLES.md #6.
-    // telemetry_consent_log.user_id references the APP users.id (UUID) — NOT
-    // the Better Auth session.user.id (a non-UUID string), which previously
-    // threw `invalid input syntax for type uuid` and silently dropped consent.
-    const appUserRes = await pool.query(
-      'SELECT id FROM users WHERE organization_id = $1 AND email = $2 LIMIT 1',
-      [orgId, session.user.email],
-    )
-    const consentUserId = appUserRes.rows[0]?.id ?? null
-
+    const consentUserId = accountId
     await setTelemetryEnabled(
       orgId,
       telemetryEnabled,

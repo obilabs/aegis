@@ -13,7 +13,8 @@
 
 import { query, queryOne } from './db'
 import type { AccessContext, DepthLevel } from './access-context'
-import { permissionsFromRole, permits } from './roles'
+import { getUserPermissions } from './permissions'
+import { permits, type UserPermissions } from './roles'
 
 export type { AccessContext, DepthLevel } from './access-context'
 
@@ -72,15 +73,7 @@ export async function determineAccessContext(
   _organizationId: string,
   providerAccessGrantId?: string,
 ): Promise<AccessContext> {
-  const userRole = await queryOne<{ permissions: Record<string, unknown> }>(
-    `SELECT r.permissions
-     FROM users u
-     JOIN user_roles r ON u.role_id = r.id
-     WHERE u.id = $1`,
-    [userId],
-  )
-
-  const depth = depthFromPermissions(userRole?.permissions)
+  const depth = depthFromPermissions(await getUserPermissions(userId))
 
   if (providerAccessGrantId) {
     return {
@@ -95,9 +88,7 @@ export async function determineAccessContext(
   return { depth, crossOrg: false }
 }
 
-function depthFromPermissions(p: Record<string, unknown> | undefined): DepthLevel {
-  if (!p) return 'end_user'
-  const perms = permissionsFromRole(p)
+function depthFromPermissions(perms: UserPermissions): DepthLevel {
   if (perms.adminAccess) return 'admin'
   if (permits(perms, 'settings:write') || permits(perms, 'accounts:write')) return 'admin'
   if (permits(perms, 'tickets:write') || permits(perms, 'tickets:delete')) return 'technician'

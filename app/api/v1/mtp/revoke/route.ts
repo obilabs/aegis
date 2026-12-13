@@ -6,7 +6,7 @@
  * Touches ONLY api_keys (via revokePairing) + audit_log — NEVER any ITSM data
  * (design D5: revoke severs MSP access; it does not offboard/delete anything else).
  *
- * Auth: bearer aegis-mtp-pairing key. requireScope authenticates it, confines
+ * Auth: bearer Aegis MTP pairing key (key_type mtp_pairing). requireScope authenticates it, confines
  * it to /api/v1/mtp/*, and forces the 412 missing-action-context contract.
  * A self-revoke is inherent to ANY pairing key regardless of granted scope, so
  * this gates on the always-held 'tickets:read' scope + requireActorAssertion

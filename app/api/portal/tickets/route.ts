@@ -82,9 +82,12 @@ export async function GET(request: NextRequest) {
         ts.name as status,
         ts.color as status_color,
         tc.name as category,
-        CONCAT(u.first_name, ' ', u.last_name) as assigned_to_name,
-        CONCAT(c.first_name, ' ', c.last_name) as contact_name,
-        c.is_deleted as contact_is_deleted,
+        u.name as assigned_to_name,
+        -- The name the person goes by; the page adds "(Deleted)" itself.
+        CASE WHEN c.id IS NULL THEN NULL
+             WHEN c.erased_at IS NOT NULL THEN 'Deleted user'
+             ELSE concat_ws(' ', COALESCE(NULLIF(btrim(c.preferred_name), ''), c.first_name), c.last_name) END as contact_name,
+        (c.deleted_at IS NOT NULL) as contact_is_deleted,
         COALESCE(t.is_scheduled, false) as is_scheduled,
         t.scheduled_for,
         t.scheduling_active_from,
@@ -93,8 +96,8 @@ export async function GET(request: NextRequest) {
       FROM tickets t
       LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
       LEFT JOIN ticket_categories tc ON t.category_id = tc.id
-      LEFT JOIN contacts c ON t.contact_id = c.id
-      LEFT JOIN users u ON t.assigned_to = u.id
+      LEFT JOIN people c ON t.contact_id = c.id
+      LEFT JOIN accounts u ON t.assigned_to = u.id
       WHERE ${where}
       ORDER BY t.created_at DESC
       LIMIT $${paramIndex++} OFFSET $${paramIndex++}
@@ -106,7 +109,7 @@ export async function GET(request: NextRequest) {
       FROM tickets t
       LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
       LEFT JOIN ticket_categories tc ON t.category_id = tc.id
-      LEFT JOIN contacts c ON t.contact_id = c.id
+      LEFT JOIN people c ON t.contact_id = c.id
       WHERE ${where}
     `, values)
 
@@ -264,7 +267,7 @@ export async function POST(request: NextRequest) {
     const lookupEmail = contact_email || session.user.email
     if (lookupEmail) {
       const contactResult = await pool.query(
-        'SELECT id FROM contacts WHERE organization_id = $1 AND email = $2',
+        'SELECT id FROM people WHERE organization_id = $1 AND email = $2 ORDER BY deleted_at NULLS FIRST LIMIT 1',
         [orgId, lookupEmail]
       )
       contactId = contactResult.rows[0]?.id || null

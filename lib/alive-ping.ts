@@ -5,7 +5,7 @@
  * `instances.last_heartbeat_at` (`active_*_30d`). Two client paths refresh that column and
  * NEITHER fires for a community install after first boot:
  *   - lib/license-heartbeat.ts validates every ~20 min, but early-returns when
- *     `organizations.license_key IS NULL` (nothing to validate);
+ *     `aegis_organization_details.license_key IS NULL` (nothing to validate);
  *   - lib/telemetry.ts sends the Tier-0 install ping ONCE, and the recurring Tier-2 usage
  *     heartbeat is opt-in (and runs on pg-boss).
  * So a community install reports once, at install, then goes silent and ages out of the

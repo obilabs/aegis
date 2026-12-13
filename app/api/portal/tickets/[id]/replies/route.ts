@@ -53,8 +53,9 @@ export async function POST(
 
     // Look up the ITSM user (staff member)
     const userResult = await pool.query(
-      `SELECT id, first_name, last_name, email FROM users
-       WHERE organization_id = $1 AND email = $2`,
+      `SELECT ac.id, p.first_name, p.last_name, ac.email
+         FROM accounts ac JOIN people p ON p.id = ac.person_id
+        WHERE ac.organization_id = $1 AND ac.email = $2`,
       [orgId, session.user.email]
     )
     const itsmUser = userResult.rows[0]
@@ -139,7 +140,7 @@ export async function POST(
           `SELECT t.ticket_number, t.prefix, t.subject, t.contact_id, t.source_mailbox_id,
                   c.email as contact_email
            FROM tickets t
-           LEFT JOIN contacts c ON t.contact_id = c.id
+           LEFT JOIN people c ON t.contact_id = c.id
            WHERE t.id = $1`,
           [ticketId]
         )

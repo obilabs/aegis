@@ -177,7 +177,7 @@ test('admin assigns the end user ticket to the technician, who works it to close
   await page.getByRole('button', { name: 'Save Changes' }).click()
   expect((await saved).status()).toBe(200)
   await expect(page.getByText(`${TECH.first} ${TECH.last}`).first()).toBeVisible()
-  expect(sql(`SELECT u.email FROM tickets t JOIN users u ON u.id = t.assigned_to WHERE t.id = '${id}'`)).toBe(TECH.email)
+  expect(sql(`SELECT u.email FROM tickets t JOIN accounts u ON u.id = t.assigned_to WHERE t.id = '${id}'`)).toBe(TECH.email)
   await admin.close()
 
   // The technician moves it through the workflow.

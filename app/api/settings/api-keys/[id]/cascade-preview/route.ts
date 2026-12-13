@@ -2,8 +2,8 @@
  * GET /api/settings/api-keys/[id]/cascade-preview
  *
  * Returns the read-only counts the confirmation modal shows before
- * the admin commits: how many child keys, msp_provisioned users,
- * live sessions, and (safe-to-keep) customer_linked_to_msp users
+ * the admin commits: how many child keys, msp_provisioned accounts,
+ * live sessions, and (safe-to-keep) customer_linked_to_msp accounts
  * are on this pairing.
  *
  * Admin-only. Zero side effects.
@@ -39,9 +39,9 @@ export async function GET(
   if (!target) {
     return NextResponse.json({ error: 'API key not found' }, { status: 404 })
   }
-  if (target.key_type !== 'aegis-mtp-pairing') {
+  if (target.key_type !== 'mtp_pairing') {
     return NextResponse.json(
-      { error: 'Cascade preview only applies to aegis-mtp-pairing keys' },
+      { error: 'Cascade preview only applies to Aegis MTP pairing keys' },
       { status: 400 },
     )
   }

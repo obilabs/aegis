@@ -187,7 +187,7 @@ async function handleSlaCheck(): Promise<void> {
      FROM tickets t
      JOIN ticket_statuses ts ON t.status_id = ts.id
      LEFT JOIN ticket_types tt ON t.type_id = tt.id
-     LEFT JOIN users u ON t.assigned_to = u.id
+     LEFT JOIN accounts u ON t.assigned_to = u.id
      WHERE ts.base_status IN ('open', 'pending')
        AND COALESCE(t.is_deleted, false) = false
        AND (tt.sla_response_minutes IS NOT NULL OR tt.sla_resolution_minutes IS NOT NULL)

@@ -36,7 +36,7 @@ import { runRetentionPurge } from './retention-purge'
 
 const POLICY = {
   organization_id: 'org-1',
-  entity_type: 'contacts',
+  entity_type: 'assets',
   retention_days: 365,
   exempt_if_closed: true,
 }
@@ -61,7 +61,7 @@ function mockClient(opts: { deleted?: number; failAuditInsert?: boolean; auditRo
         }
         return { rows: [], rowCount: opts.auditRowCount ?? 1 }
       }
-      if (sql.startsWith('DELETE FROM contacts')) {
+      if (sql.startsWith('DELETE FROM assets')) {
         return { rows: [], rowCount: opts.deleted ?? 2 }
       }
       return { rows: [], rowCount: 0 }
@@ -75,7 +75,7 @@ function mockClient(opts: { deleted?: number; failAuditInsert?: boolean; auditRo
 function mockPoolQueries(ids: string[], policies = [POLICY]) {
   query.mockImplementation(async (sql: string) => {
     if (sql.includes('FROM data_retention_policies')) return { rows: policies, rowCount: policies.length }
-    if (sql.includes('FROM contacts')) return { rows: ids.map(id => ({ id })), rowCount: ids.length }
+    if (sql.includes('FROM assets')) return { rows: ids.map(id => ({ id })), rowCount: ids.length }
     if (sql.startsWith('INSERT INTO audit_log')) return { rows: [], rowCount: 1 }
     return { rows: [], rowCount: 0 }
   })
@@ -111,7 +111,7 @@ describe('runRetentionPurge', () => {
 
     const order = sqlOf(calls)
     const begin = order.indexOf('BEGIN')
-    const del = order.findIndex(s => s.startsWith('DELETE FROM contacts'))
+    const del = order.findIndex(s => s.startsWith('DELETE FROM assets'))
     const audit = order.findIndex(s => s.startsWith('INSERT INTO audit_log'))
     const commit = order.indexOf('COMMIT')
 
@@ -195,7 +195,7 @@ describe('runRetentionPurge', () => {
 
     await expect(runRetentionPurge()).rejects.toThrow()
 
-    const deletes = sqlOf(calls).filter(s => s.startsWith('DELETE FROM contacts'))
+    const deletes = sqlOf(calls).filter(s => s.startsWith('DELETE FROM assets'))
     expect(deletes).toHaveLength(1)
     expect(connect).toHaveBeenCalledTimes(1)
   })
@@ -222,7 +222,7 @@ describe('runRetentionPurge', () => {
     query.mockReset()
     query.mockImplementation(async (sql: string) => {
       if (sql.includes('FROM data_retention_policies')) return { rows: [POLICY], rowCount: 1 }
-      if (sql.includes('FROM contacts')) return { rows: [{ id: 'c-1' }], rowCount: 1 }
+      if (sql.includes('FROM assets')) return { rows: [{ id: 'c-1' }], rowCount: 1 }
       throw new Error('audit_log is unreachable')
     })
     connect.mockResolvedValue(mockClient({ deleted: 1, failAuditInsert: true }).client)
@@ -238,20 +238,32 @@ describe('runRetentionPurge', () => {
     query.mockImplementation(async (sql: string) => {
       if (sql.includes('FROM data_retention_policies')) {
         return {
-          rows: [POLICY, { ...POLICY, entity_type: 'assets' }],
+          rows: [POLICY, { ...POLICY, entity_type: 'credentials' }],
           rowCount: 2,
         }
       }
-      if (sql.includes('FROM contacts') || sql.includes('FROM assets')) {
+      if (sql.includes('FROM assets') || sql.includes('FROM credentials')) {
         return { rows: [{ id: 'x-1' }], rowCount: 1 }
       }
       return { rows: [], rowCount: 1 }
     })
 
-    // `assets` is independent of `contacts` and still gets purged...
+    // `credentials` is independent of `assets` and still gets purged...
     await expect(runRetentionPurge()).rejects.toThrow(/1 of 2 retention policies failed/)
     expect(sqlOf(good.calls)).toContain('COMMIT')
     // ...but the run does not report success.
+  })
+
+  it('never hard-deletes people: a contacts policy is skipped', async () => {
+    const { client, calls } = mockClient()
+    connect.mockResolvedValue(client)
+    mockPoolQueries(['p-1'], [{ ...POLICY, entity_type: 'contacts' }])
+
+    await expect(runRetentionPurge()).resolves.toBeUndefined()
+    expect(calls).toHaveLength(0)
+    const sql = query.mock.calls.map(([q]) => String(q)).join('\n')
+    expect(sql).not.toMatch(/FROM (contacts|people|accounts|companies)\b/)
+    expect(sql).not.toMatch(/DELETE FROM/)
   })
 
   it('refuses to purge an entity type outside the allow-list', async () => {

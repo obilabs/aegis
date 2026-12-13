@@ -43,23 +43,19 @@ beforeEach(() => {
   client.release.mockReset()
 })
 
-/** The newest migration that redefines a constraint or function, as text. */
-async function latestMigrationWith(marker: string): Promise<string> {
-  const { readFileSync, readdirSync } = await import('node:fs')
+/** The schema (database/init.sql) as text, checked to hold the marker. */
+async function schemaWith(marker: string): Promise<string> {
+  const { readFileSync } = await import('node:fs')
   const { join } = await import('node:path')
-  const dir = join(__dirname, '..', 'database', 'migrations')
-  const files = readdirSync(dir).filter(f => f.endsWith('.sql')).sort().reverse()
-  for (const f of files) {
-    const sql = readFileSync(join(dir, f), 'utf8')
-    if (sql.includes(marker)) return sql
-  }
-  throw new Error(`no migration contains ${marker}`)
+  const sql = readFileSync(join(__dirname, '..', 'database', 'init.sql'), 'utf8')
+  if (!sql.includes(marker)) throw new Error(`database/init.sql does not contain ${marker}`)
+  return sql
 }
 
 describe('item types', () => {
-  it('matches the CHECK constraint in the newest migration that sets it (110)', async () => {
-    const sql = await latestMigrationWith('item_links_a_type_check CHECK')
-    const check = sql.match(/item_links_a_type_check CHECK \(a_type IN \(([\s\S]*?)\)\)/)
+  it('matches the CHECK constraint in the schema', async () => {
+    const sql = await schemaWith('item_links_a_type_check CHECK')
+    const check = sql.match(/item_links_a_type_check CHECK \(\(a_type = ANY \(ARRAY\[([\s\S]*?)\]\)\)\)/)
     expect(check).not.toBeNull()
     const inSql = [...check![1].matchAll(/'([a-z_]+)'/g)].map(m => m[1])
     expect([...inSql].sort()).toEqual([...ITEM_TYPES].sort())
@@ -245,8 +241,8 @@ describe('removeAllLinksOf', () => {
 })
 
 describe('people roles', () => {
-  it('fit the same item types as item_link_people_role_types() in the newest migration (111)', async () => {
-    const sql = await latestMigrationWith('item_link_people_role_types(p_role text)')
+  it('fit the same item types as item_link_people_role_types() in the schema', async () => {
+    const sql = await schemaWith('item_link_people_role_types(p_role text)')
     const inSql = Object.fromEntries(
       [...sql.matchAll(/WHEN '([a-z_]+)' THEN ARRAY\[([^\]]*)\]/g)].map(m => [
         m[1], [...m[2].matchAll(/'([a-z_]+)'/g)].map(x => x[1]).sort(),
@@ -306,7 +302,7 @@ describe('people roles', () => {
     query.mockResolvedValueOnce({ rows: [{ settings: {} }], rowCount: 1 }) // every role tracked
     query.mockResolvedValueOnce({ rows: [{ id: 'new' }], rowCount: 1 })
     expect(await addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'sme' })).toBe(true)
-    expect(String(query.mock.calls[0][0])).toContain('FROM organizations')
+    expect(String(query.mock.calls[0][0])).toMatch(/FROM (organizations|aegis_organization_details)/)
     expect(query.mock.calls[1][1].slice(3, 8)).toEqual(['asset', LOW, 'contact', CONTACT, 'sme'])
 
     await expect(addPerson({ orgId: ORG, item: { type: 'asset', id: LOW }, contactId: CONTACT, role: 'site_contact' }))
@@ -317,7 +313,7 @@ describe('people roles', () => {
 
   it('replaces the service owner in one transaction', async () => {
     client.query.mockImplementation(async (sql: string) => {
-      if (sql.includes('JOIN contacts c')) {
+      if (sql.includes('JOIN people c')) {
         return { rows: [{ id: 'old', role: 'service_owner', contact_id: OTHER_CONTACT, name: 'Old', email: null, company_name: null, former: false }], rowCount: 1 }
       }
       if (sql.includes('INSERT INTO item_links')) return { rows: [{ id: 'new' }], rowCount: 1 }
@@ -357,7 +353,7 @@ describe('people roles', () => {
 
     // A role one person holds at a time is checked inside its transaction, which is rolled back.
     client.query.mockImplementation(async (sql: string) =>
-      sql.includes('FROM organizations')
+      /FROM (organizations|aegis_organization_details)/.test(sql)
         ? { rows: [{ settings: { people_roles_tracked: [] } }], rowCount: 1 }
         : { rows: [], rowCount: 0 })
     await expect(addPerson({ orgId: ORG, item: { type: 'service', id: LOW }, contactId: CONTACT, role: 'service_owner' }))
@@ -370,7 +366,7 @@ describe('people roles', () => {
   it('lists only tracked roles, reading the setting in the same query', async () => {
     await listPeople({ orgId: ORG, item: { type: 'service', id: LOW } })
     const sql = String(query.mock.calls[0][0])
-    expect(sql).toContain('JOIN organizations org ON org.id = $1')
+    expect(sql).toContain('LEFT JOIN aegis_organization_details org ON org.organization_id = $1')
     expect(sql).toContain("org.settings -> 'people_roles_tracked'")
   })
 
@@ -379,7 +375,7 @@ describe('people roles', () => {
     expect(await serviceOwnerUserId(ORG, LOW)).toBe(USER)
     const [sql, params] = query.mock.calls[0]
     expect(sql).toContain("il.role = 'service_owner'")
-    expect(sql).toContain('u.contact_id = il.a_id')
+    expect(sql).toContain('u.person_id = il.a_id')
     expect(params).toEqual([ORG, LOW])
     expect(await serviceOwnerUserId(ORG, LOW)).toBeNull()
     expect(await serviceOwnerUserId(ORG, 'not-a-uuid')).toBeNull()

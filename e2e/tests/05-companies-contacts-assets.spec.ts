@@ -40,7 +40,7 @@ test('company, contact and asset are created in the UI and linked to a ticket', 
   await page.getByRole('button', { name: 'Create Contact' }).click()
   await page.waitForURL(/\/portal\/contacts\/[0-9a-f-]{36}$/)
   const contactId = page.url().split('/').pop()!
-  expect(sql(`SELECT company_id FROM contacts WHERE id = '${contactId}'`)).toBe(companyId)
+  expect(sql(`SELECT company_id FROM people WHERE id = '${contactId}'`)).toBe(companyId)
 
   // Asset assigned to the contact, from the Assets list's "Add Asset".
   const assetName = `LAPTOP-${tag.toUpperCase()}`

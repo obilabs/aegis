@@ -51,21 +51,40 @@ for i in $(seq 1 $MAX_WAIT); do
     sleep 1
 done
 
-# Check if schema already exists (organizations table is a reliable marker)
+# Aegis's own schema is there once `tickets` exists. Checked before the core
+# SQL runs, because the core creates `organizations` and the rest.
 echo ""
-SCHEMA_EXISTS=$(psql "$DATABASE_URL" -t -A -c "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'organizations');" 2>/dev/null || echo "f")
+SCHEMA_EXISTS=$(psql "$DATABASE_URL" -t -A -c "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'tickets');" 2>/dev/null || echo "f")
+if [ "$SCHEMA_EXISTS" = "t" ]; then
+    ON_CORE=$(psql "$DATABASE_URL" -t -A -c "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'accounts');" 2>/dev/null || echo "f")
+    if [ "$ON_CORE" != "t" ]; then
+        echo "ERROR: this database was created by an Aegis build from before the"
+        echo "       move to @obilabs/core. That schema is not upgraded in place;"
+        echo "       start from an empty database (see README, Upgrading)."
+        exit 1
+    fi
+fi
 
 # Enable pgvector extension (idempotent — safe to run every startup)
 echo "Enabling pgvector extension..."
 psql "$DATABASE_URL" -c "CREATE EXTENSION IF NOT EXISTS vector;" 2>/dev/null || echo "  pgvector extension already enabled or not available"
+
+# The @obilabs/core SQL (organizations, people, accounts, roles, ...) always
+# comes first. Idempotent; records core/NNN in schema_migrations.
+echo "Applying @obilabs/core SQL..."
+node /app/apply-core.mjs
 
 if [ "$SCHEMA_EXISTS" = "t" ]; then
     echo "Database schema already exists, skipping init.sql."
 else
     echo "Fresh database detected — applying schema (init.sql)..."
     if [ -f /app/init.sql ]; then
-        psql "$DATABASE_URL" -f /app/init.sql 2>&1 | tail -5
-        echo "  Schema applied."
+        if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f /app/init.sql > /dev/null; then
+            echo "  Schema applied."
+        else
+            echo "  ERROR: init.sql failed; aborting boot."
+            exit 1
+        fi
     else
         echo "  ERROR: No init.sql found!"
         exit 1
@@ -77,8 +96,6 @@ fi
 # corrupts data on re-runs. We aborted that pattern on 2026-05-06 when MTP's
 # audit caught it; same fix applied here. Boot now ABORTS on migration failure
 # rather than continuing with a partially-applied schema.
-psql "$DATABASE_URL" -c "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());" > /dev/null 2>&1
-
 MIGRATION_COUNT=0
 for migration in /app/migrations/*.sql; do
     if [ -f "$migration" ]; then

@@ -18,11 +18,11 @@ const K1 = '44444444-4444-4444-8444-444444444444'
 const P1 = '55555555-5555-4555-8555-555555555555'
 
 const kb: KbViewer = {
-  userId: USER, isStaff: false, userRoleId: null, contactId: null, companyId: null,
+  userId: USER, isStaff: false, contactId: null, companyId: null,
   locationId: null, departmentId: null, jobTitleId: null, employmentTypeId: null,
 }
 const viewer = (perms: Partial<RelatedViewer['perms']>): RelatedViewer => ({
-  userId: USER, orgId: ORG, sessionRole: 'user', kb,
+  userId: USER, orgId: ORG, roleNames: ['member'], kb,
   perms: { permissions: [], ticketAccess: 'own', adminAccess: false, ...perms },
 })
 const endUser = viewer({})
@@ -148,7 +148,7 @@ describe('seeItems: each type\'s own rule', () => {
     await seeItems(tech, 'document', [A1])
     const [sql, params] = query.mock.calls[0]
     expect(String(sql)).toContain('folder_permissions')
-    expect(params).toContain('user')
+    expect(params).toContainEqual(['member'])
   })
 
   it('tickets apply the viewer\'s ticket access filter', async () => {

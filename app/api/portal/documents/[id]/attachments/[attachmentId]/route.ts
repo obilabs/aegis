@@ -23,7 +23,7 @@ export async function GET(
   // RBAC read scoping (audit 2026-07-23): gate the attachment download by the
   // PARENT document's folder permissions (the shared predicate in
   // lib/folder-access). Inaccessible → 404 (never leak existence).
-  const access = folderAccess(ctx.perms, session.user.role)
+  const access = folderAccess(ctx.perms, ctx.roleNames)
   const folder = folderAccessFilter(access, 4, { folderId: 'd.folder_id', nullable: true })
   const attachment = await queryOne(
     `SELECT da.storage_key, da.file_name, da.file_type

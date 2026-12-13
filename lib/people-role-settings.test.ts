@@ -98,7 +98,7 @@ describe('roleTrackedSql', () => {
 describe('reader and writer', () => {
   const ORG = '00000000-0000-4000-8000-000000000001'
 
-  it('reads organizations.settings', async () => {
+  it('reads the organization settings from aegis_organization_details', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ settings: { people_roles_tracked: ['sme'] } }] })
     expect(await getTrackedRoles(ORG, { query })).toEqual(['sme', 'license_holder'])
     expect(query.mock.calls[0][1]).toEqual([ORG])
@@ -112,7 +112,9 @@ describe('reader and writer', () => {
     expect(r.before).toEqual([...PEOPLE_ROLES])
     expect(r.after).toEqual(['owner', 'license_holder'])
     const [sql, params] = query.mock.calls[0]
-    expect(sql).toContain("jsonb_set(COALESCE(o.settings, '{}'::jsonb), '{people_roles_tracked}'")
+    expect(sql).toContain("jsonb_set(COALESCE(d.settings, '{}'::jsonb), '{people_roles_tracked}'")
+    expect(sql).toContain('INSERT INTO aegis_organization_details')
+    expect(sql).toContain('ON CONFLICT (organization_id) DO UPDATE')
     expect(sql).not.toMatch(/item_links/)
     expect(params).toEqual([ORG, '["owner"]'])
   })

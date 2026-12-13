@@ -47,7 +47,7 @@ async function resolve(request: NextRequest, params: Params['params']): Promise<
   const session = await auth.api.getSession({ headers: request.headers }).catch(() => null)
   const viewer = await relatedViewer({
     userId: ctx.userId, orgId: ctx.orgId, perms: ctx.perms,
-    sessionRole: (session?.user as { role?: string } | undefined)?.role ?? null,
+    roleNames: ctx.roleNames,
   })
   const ref: ItemRef = { type, id: id.toLowerCase() }
   // An item the viewer cannot see answers 404, so its existence is not confirmed.

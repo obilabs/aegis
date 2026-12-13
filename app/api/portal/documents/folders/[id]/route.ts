@@ -31,7 +31,7 @@ export async function GET(
   const orgId = await getOrgId()
   const { id } = await params
 
-  const access = folderAccess(ctx.perms, session.user.role)
+  const access = folderAccess(ctx.perms, ctx.roleNames)
   // Same predicate, same $3, for both the folder itself and its children.
   const scope = folderAccessFilter(access, 3, { folderId: 'f.id' })
 

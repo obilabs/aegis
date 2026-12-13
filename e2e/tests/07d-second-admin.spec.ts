@@ -49,7 +49,7 @@ test('an admin grants the admin role to another account, which then reaches admi
   await page.waitForURL(/\/portal\/login/, { timeout: 30_000 })
   await signIn(page, SECOND.email, password)
 
-  // Their Better Auth role is still 'user'; access comes from the application role.
+  // There is no Better Auth role (no admin plugin); access comes from the account's roles.
   const session = await (await page.request.get('/api/auth/get-session')).json()
   expect(session.user.role).not.toBe('admin')
 

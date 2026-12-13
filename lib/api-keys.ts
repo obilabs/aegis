@@ -90,11 +90,11 @@ export interface ApiKeyRecord {
   organization_id: string
   name: string
   key_prefix: string
-  permissions: string[]
-  rate_limit: number
+  key_type: string
+  scopes: string[]
+  rate_limit_per_minute: number | null
   expires_at: string | null
   last_used_at: string | null
-  is_active: boolean
   created_by: string | null
   created_at: string
   ai_context_level: string
@@ -102,16 +102,18 @@ export interface ApiKeyRecord {
 
 /**
  * Validate a raw API key against the database.
- * Returns the key record if valid, or null if not found / inactive / expired.
+ * Returns the key record if valid, or null if not found / revoked / expired.
  */
 export async function validateApiKeyFromHash(rawKey: string): Promise<ApiKeyRecord | null> {
   const hash = hashApiKey(rawKey)
 
   const row = await queryOne<ApiKeyRecord>(
-    `SELECT id, organization_id, name, key_prefix, permissions, rate_limit,
-            expires_at, last_used_at, is_active, created_by, created_at, ai_context_level
-     FROM api_keys
-     WHERE key_hash = $1 AND is_active = true`,
+    `SELECT k.id, k.organization_id, k.name, k.key_prefix, k.key_type, k.scopes,
+            k.rate_limit_per_minute, k.expires_at, k.last_used_at, k.created_by,
+            k.created_at, COALESCE(d.ai_context_level, 'end_user') AS ai_context_level
+     FROM api_keys k
+     LEFT JOIN aegis_api_key_details d ON d.api_key_id = k.id
+     WHERE k.key_hash = $1 AND k.revoked_at IS NULL`,
     [hash]
   )
 

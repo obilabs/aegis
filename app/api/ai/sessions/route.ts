@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
       // Rate limit check for API key requests
       if (apiKeyId) {
         const keyRow = await queryOne<{ rate_limit: number }>(
-          'SELECT rate_limit FROM api_keys WHERE id = $1',
+          'SELECT rate_limit_per_minute AS rate_limit FROM api_keys WHERE id = $1',
           [apiKeyId]
         )
         const limit = keyRow?.rate_limit ?? 0

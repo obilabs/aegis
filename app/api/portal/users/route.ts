@@ -1,4 +1,3 @@
-import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
@@ -6,7 +5,8 @@ import { hasPermission } from '@/lib/permissions'
 import { decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { randomBytes } from 'node:crypto'
+import { personTypeFor } from '@/lib/people-sql'
+import { setAccountRoles } from '@/lib/role-store'
 import { mintToken, publicBaseUrl } from '@/lib/setup-tokens'
 
 const createUserSchema = z.object({
@@ -37,45 +37,44 @@ export async function GET(request: NextRequest) {
   const guard = await requireStaff(request)
   if (guard instanceof NextResponse) return guard
   try {
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
     const orgId = await getOrgId()
     const url = new URL(request.url)
     const assignableOnly = url.searchParams.get('assignable') === 'true'
+    // all=true (Settings > Users): every account that is not deleted.
+    const statusFilter = url.searchParams.get('all') === 'true' ? `ac.status <> 'deleted'` : `ac.status = 'active'`
 
-    // When assignable=true, only return users whose role has ticket_access != 'own'
-    const assignableFilter = assignableOnly
-      ? `AND ur.permissions->>'ticket_access' IS NOT NULL AND ur.permissions->>'ticket_access' != 'own'`
-      : ''
+    // assignable=true: only accounts whose roles see more than their own tickets.
+    const assignableFilter = assignableOnly ? `AND aegis_account_ticket_access(ac.id) <> 'own'` : ''
 
     const result = await pool.query(`
       SELECT
-        u.id,
-        u.email,
-        u.first_name,
-        u.last_name,
-        u.role_id,
-        ur.name as role_name,
-        u.status,
-        u.contact_id,
-        u.auth_method,
-        u.last_login_at,
-        u.created_at,
-        c.contact_type,
-        c.department_id,
+        ac.id,
+        ac.email,
+        p.first_name,
+        p.last_name,
+        p.preferred_name,
+        (SELECT ar.role_id FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+          WHERE ar.account_id = ac.id ORDER BY r.is_built_in DESC, r.name LIMIT 1) AS role_id,
+        (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+          WHERE ar.account_id = ac.id) AS role_name,
+        ac.status,
+        ac.person_id AS contact_id,
+        ac.last_sign_in_at AS last_login_at,
+        ac.created_at,
+        CASE WHEN p.person_type = 'staff' THEN 'employee'
+             WHEN co.company_type IN ('vendor', 'partner') THEN co.company_type
+             ELSE 'customer' END AS contact_type,
+        p.department_id,
         d.name as department_name,
-        c.job_title_id,
+        p.job_title_id,
         jt.name as job_title_name
-      FROM users u
-      LEFT JOIN user_roles ur ON u.role_id = ur.id
-      LEFT JOIN contacts c ON u.contact_id = c.id
-      LEFT JOIN departments d ON c.department_id = d.id
-      LEFT JOIN job_titles jt ON c.job_title_id = jt.id
-      WHERE u.organization_id = $1 AND u.status = 'active' ${assignableFilter}
-      ORDER BY u.first_name ASC, u.last_name ASC
+      FROM accounts ac
+      JOIN people p ON p.id = ac.person_id
+      LEFT JOIN companies co ON co.id = p.company_id
+      LEFT JOIN departments d ON p.department_id = d.id
+      LEFT JOIN job_titles jt ON p.job_title_id = jt.id
+      WHERE ac.organization_id = $1 AND ${statusFilter} ${assignableFilter}
+      ORDER BY p.first_name ASC, p.last_name ASC
     `, [orgId])
 
     return NextResponse.json({ users: result.rows })
@@ -130,8 +129,8 @@ export async function POST(request: NextRequest) {
 
     // Check email isn't already taken
     const existingUser = await pool.query(
-      'SELECT id FROM users WHERE email = $1 AND organization_id = $2',
-      [data.email, orgId]
+      `SELECT id FROM accounts WHERE lower(email) = lower($1) AND status <> 'deleted'`,
+      [data.email]
     )
     if (existingUser.rows.length > 0) {
       return NextResponse.json({ error: 'A user with this email already exists' }, { status: 409 })
@@ -143,38 +142,36 @@ export async function POST(request: NextRequest) {
 
       let contactId = data.contact_id || null
 
-      // Create contact if not linking to existing one
+      // The account's person: an existing one, or a new one from the form.
       if (!contactId) {
-        const contactType = data.contact_type || 'employee'
-
+        const personType = personTypeFor(data.contact_type || 'employee')
         const contactResult = await client.query(`
-          INSERT INTO contacts (
-            organization_id, first_name, last_name, email,
-            contact_type, department_id, job_title_id, location_id,
-            company_id, phone, has_portal_access
+          INSERT INTO people (
+            organization_id, person_type, first_name, last_name, email,
+            department_id, job_title_id, location_id, company_id, work_phone, created_by
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
           RETURNING id
         `, [
           orgId,
+          personType,
           data.first_name.trim(),
           data.last_name.trim(),
           data.email.trim(),
-          contactType,
           data.department_id || null,
           data.job_title_id || null,
           data.location_id || null,
-          data.company_id || null,
+          personType === 'contact' ? data.company_id || null : null,
           data.phone?.trim() || null,
+          ctx.userId,
         ])
         contactId = contactResult.rows[0].id
       }
 
-      // Derive cascade fields — if msp_pairing_key_id is set, default
-      // user_origin to msp_provisioned (that's what the dropdown is
-      // for). Explicit user_origin wins so admin can also mark
-      // customer_linked_to_msp — customer employees who happen to use
-      // the MSP's SSO surface but keep their account on cascade.
+      // If msp_pairing_key_id is set, user_origin defaults to msp_provisioned
+      // (that's what the dropdown is for). An explicit user_origin wins so an
+      // admin can also mark customer_linked_to_msp — customer employees who
+      // use the MSP's SSO but keep their account on cascade.
       const derivedUserOrigin: 'msp_provisioned' | 'customer_native' | 'customer_linked_to_msp' =
         data.user_origin
           ? data.user_origin
@@ -182,38 +179,34 @@ export async function POST(request: NextRequest) {
           ? 'msp_provisioned'
           : 'customer_native'
 
-      // Create internal user record
-      const userResult = await client.query(`
-        INSERT INTO users (
-          organization_id, email, first_name, last_name,
-          role_id, contact_id, auth_method, status,
-          user_origin, msp_pairing_key_id
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, 'local', 'active', $7, $8)
-        RETURNING id, email, first_name, last_name, role_id, contact_id, status, created_at,
-                  user_origin, msp_pairing_key_id
-      `, [
-        orgId,
-        data.email.trim(),
-        data.first_name.trim(),
-        data.last_name.trim(),
-        data.role_id || null,
-        contactId,
-        derivedUserOrigin,
-        data.msp_pairing_key_id || null,
-      ])
-
-      const user = userResult.rows[0]
-
-      // Create the Better Auth login identity WITHOUT a credential — the user
-      // sets their own password via a one-time link, so no admin ever knows it
+      // The account is invited: it has no password until the person sets one
+      // through a one-time link, so no admin ever knows it
       // (spec: admin-password-onboarding).
-      const baUserId = `user-${randomBytes(12).toString('hex')}`
-      await client.query(
-        `INSERT INTO "user" (id, email, name, role, "emailVerified", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, 'user', true, NOW(), NOW())`,
-        [baUserId, data.email.trim(), `${data.first_name.trim()} ${data.last_name.trim()}`]
-      )
+      const userResult = await client.query(`
+        INSERT INTO accounts (organization_id, person_id, email, email_verified, status, created_by)
+        VALUES ($1, $2, $3, true, 'invited', $4)
+        RETURNING id, email, person_id AS contact_id, status, created_at
+      `, [orgId, contactId, data.email.trim(), ctx.userId])
+      const user = {
+        ...userResult.rows[0],
+        first_name: data.first_name.trim(),
+        last_name: data.last_name.trim(),
+        role_id: data.role_id || null,
+        user_origin: derivedUserOrigin,
+        msp_pairing_key_id: data.msp_pairing_key_id || null,
+      }
+
+      if (derivedUserOrigin !== 'customer_native' || data.msp_pairing_key_id) {
+        await client.query(
+          `INSERT INTO aegis_account_details (account_id, user_origin, msp_pairing_key_id)
+           VALUES ($1, $2, $3)`,
+          [user.id, derivedUserOrigin, data.msp_pairing_key_id || null],
+        )
+      }
+
+      if (data.role_id) {
+        await setAccountRoles(client, user.id, [data.role_id], ctx.userId)
+      }
 
       await client.query('COMMIT')
 
@@ -238,6 +231,10 @@ export async function POST(request: NextRequest) {
       client.release()
     }
   } catch (error: any) {
+    if (error?.code === 'P0001' && typeof error.message === 'string') {
+      // Core's grant rules (only an owner or admin grants a role).
+      return NextResponse.json({ error: error.message }, { status: 403 })
+    }
     if (error?.code === '23505') {
       return NextResponse.json({ error: 'A user with this email already exists' }, { status: 409 })
     }

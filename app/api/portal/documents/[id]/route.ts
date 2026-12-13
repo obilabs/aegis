@@ -39,15 +39,15 @@ export async function GET(
     // a doc in a restricted folder is readable only by a role with a
     // folder_permissions grant (admins bypass). Inaccessible → 404 (never leak
     // existence).
-    const access = folderAccess(ctx.perms, session.user.role)
+    const access = folderAccess(ctx.perms, ctx.roleNames)
     const folder = folderAccessFilter(access, 3, { folderId: 'd.folder_id', nullable: true })
     const doc = await queryOne(
       `SELECT d.*, f.name AS folder_name, co.name AS company_name,
-        COALESCE(u.first_name || ' ' || u.last_name, u.email) AS created_by_name
+        COALESCE(u.name, u.email) AS created_by_name
        FROM documents d
        LEFT JOIN folders f ON d.folder_id = f.id
        LEFT JOIN companies co ON d.company_id = co.id
-       LEFT JOIN users u ON d.created_by = u.id
+       LEFT JOIN accounts u ON d.created_by = u.id
        WHERE d.id = $1 AND d.organization_id = $2 AND d.is_deleted = false ${folder.clause}`,
       [id, orgId, ...folder.params]
     )
@@ -62,9 +62,9 @@ export async function GET(
     // Get version history
     const versions = await query(
       `SELECT dv.id, dv.version_number, dv.title, dv.change_summary, dv.created_at,
-        COALESCE(u.first_name || ' ' || u.last_name, u.email) AS created_by_name
+        COALESCE(u.name, u.email) AS created_by_name
        FROM document_versions dv
-       LEFT JOIN users u ON dv.created_by = u.id
+       LEFT JOIN accounts u ON dv.created_by = u.id
        WHERE dv.document_id = $1
        ORDER BY dv.version_number DESC`,
       [id]
@@ -73,9 +73,9 @@ export async function GET(
     // Get attachments
     const attachments = await query(
       `SELECT da.id, da.file_name, da.file_type, da.file_size, da.created_at,
-        COALESCE(u.first_name || ' ' || u.last_name, u.email) AS uploaded_by_name
+        COALESCE(u.name, u.email) AS uploaded_by_name
        FROM document_attachments da
-       LEFT JOIN users u ON da.uploaded_by = u.id
+       LEFT JOIN accounts u ON da.uploaded_by = u.id
        WHERE da.document_id = $1 AND da.organization_id = $2
        ORDER BY da.created_at DESC`,
       [id, orgId]

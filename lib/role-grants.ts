@@ -11,13 +11,16 @@
  *   - Nobody changes their own role.
  *   - The last active admin cannot be removed.
  *
+ * The database (core account_roles) also refuses a grant by anyone but an
+ * active owner or admin, a self-grant and removing the last owner.
+ *
  * The decision functions are pure so the policy is unit-tested directly; the
  * routes resolve the facts (is the role admin? is the target admin?) and call
  * them.
  */
 
 import { pool } from '@/lib/db'
-import { roleIsAdminSql } from '@/lib/roles'
+import { accountIsAdminSql, roleIsAdminSql } from '@/lib/roles'
 
 /** 403 for a refused grant; 409 for the last-admin conflict. */
 export type GrantDecision = { ok: true } | { ok: false; status: 403 | 409; error: string }
@@ -79,14 +82,13 @@ export async function lookupRole(
 ): Promise<{ adminAccess: boolean } | null> {
   const res = await pool.query(
     `SELECT ${roleIsAdminSql('r')} AS is_admin
-       FROM user_roles r WHERE r.id = $1 AND r.organization_id = $2`,
+       FROM roles r WHERE r.id = $1 AND r.organization_id = $2`,
     [roleId, orgId],
   )
   if (res.rows.length === 0) return null
   return { adminAccess: res.rows[0].is_admin === true }
 }
 
-/** Does this user currently hold an administrator role (admin:full)? */
 /**
  * Last-admin guard (PRINCIPLES.md: never lock out administration). Refuses an
  * update that would take admin access off the FINAL active administrator, by
@@ -121,11 +123,12 @@ export async function decideLastAdmin(
   }
 }
 
+/** Does this account hold an administrator role (admin:full)? */
 export async function userHasAdminRole(userId: string, orgId: string): Promise<boolean> {
   const res = await pool.query(
-    `SELECT ${roleIsAdminSql('ur')} AS is_admin
-       FROM users u LEFT JOIN user_roles ur ON u.role_id = ur.id
-      WHERE u.id = $1 AND u.organization_id = $2`,
+    `SELECT ${accountIsAdminSql('ac.id')} AS is_admin
+       FROM accounts ac
+      WHERE ac.id = $1 AND ac.organization_id = $2`,
     [userId, orgId],
   )
   return res.rows[0]?.is_admin === true

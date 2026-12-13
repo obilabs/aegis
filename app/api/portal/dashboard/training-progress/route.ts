@@ -21,8 +21,7 @@ export async function GET(request: NextRequest) {
   }
 
   const orgId = await getOrgId()
-  // App users.id (UUID) resolved from the session email; session.user.id is the
-  // Better Auth id (not a UUID) and made every My Hub widget fail.
+  // The caller's account id, resolved from the session email.
   const userId = await getUserId(session.user.email).catch(() => null)
   if (!userId) {
     return NextResponse.json({ error: 'No application user for this session' }, { status: 403 })

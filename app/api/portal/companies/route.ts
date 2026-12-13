@@ -2,12 +2,22 @@ import { pool } from '@/lib/db'
 import { requireStaff } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { logAudit, getClientIp } from '@/lib/audit'
+import { coreCompanyType } from '@/lib/people-sql'
+import { hasAddress, placeColumnsSql, saveSite } from '@/lib/location-places'
+import {
+  COMPANY_REQUEST_TYPES,
+  COMPANY_SELECT,
+  INTERNAL_COMPANY_REFUSAL,
+  saveCompanyDetails,
+} from '@/lib/people-directory'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
+const companyTypeSchema = z.enum(COMPANY_REQUEST_TYPES)
+
 const createCompanySchema = z.object({
   name: z.string().min(1).max(200),
-  type: z.enum(['internal', 'client', 'customer', 'vendor', 'partner', 'prospect']).default('customer'),
+  type: companyTypeSchema.default('customer'),
   email: z.string().email().optional().nullable(),
   phone: z.string().max(50).optional().nullable(),
   website: z.string().max(500).optional().nullable(),
@@ -35,43 +45,27 @@ export async function GET(request: NextRequest) {
       SELECT
         c.id,
         c.name,
-        c.abbreviation,
-        c.type,
-        c.website,
+        d.abbreviation,
+        c.company_type as type,
+        c.website_url as website,
         c.phone,
         c.email,
-        c.city,
-        c.state,
-        c.country,
-        c.industry,
-        c.employee_count,
-        c.is_active,
+        ${placeColumnsSql('l')},
+        d.industry,
+        d.employee_count,
+        (c.deleted_at IS NULL) as is_active,
         c.created_at,
-        COALESCE(contact_counts.cnt, 0)::int as contact_count,
-        COALESCE(asset_counts.cnt, 0)::int as asset_count,
-        COALESCE(ticket_counts.cnt, 0)::int as open_tickets
+        (SELECT COUNT(*)::int FROM people p
+          WHERE p.company_id = c.id AND p.deleted_at IS NULL) as contact_count,
+        (SELECT COUNT(*)::int FROM assets a
+          WHERE a.company_id = c.id AND a.organization_id = $1 AND a.is_deleted = false) as asset_count,
+        (SELECT COUNT(*)::int FROM tickets t
+           JOIN ticket_statuses ts ON t.status_id = ts.id
+           JOIN people p ON p.id = t.contact_id
+          WHERE p.company_id = c.id AND t.organization_id = $1 AND ts.base_status != 'closed') as open_tickets
       FROM companies c
-      LEFT JOIN (
-        SELECT company_id, COUNT(*) as cnt
-        FROM contacts
-        WHERE organization_id = $1 AND is_deleted = false
-        GROUP BY company_id
-      ) contact_counts ON c.id = contact_counts.company_id
-      LEFT JOIN (
-        SELECT company_id, COUNT(*) as cnt
-        FROM assets
-        WHERE organization_id = $1 AND is_deleted = false
-        GROUP BY company_id
-      ) asset_counts ON c.id = asset_counts.company_id
-      LEFT JOIN (
-        SELECT t.contact_id, COUNT(*) as cnt
-        FROM tickets t
-        JOIN ticket_statuses ts ON t.status_id = ts.id
-        WHERE t.organization_id = $1 AND ts.base_status != 'closed'
-        GROUP BY t.contact_id
-      ) ticket_counts ON ticket_counts.contact_id IN (
-        SELECT co.id FROM contacts co WHERE co.company_id = c.id
-      )
+      LEFT JOIN aegis_company_details d ON d.company_id = c.id
+      LEFT JOIN locations l ON l.id = c.location_id
       WHERE c.organization_id = $1
       ORDER BY c.name ASC
     `, [orgId])
@@ -101,31 +95,42 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data
+    if (data.type === 'internal') {
+      return NextResponse.json({ error: INTERNAL_COMPANY_REFUSAL }, { status: 400 })
+    }
 
-    const result = await pool.query(`
-      INSERT INTO companies (
-        organization_id, name, type, email, phone, website,
-        address, city, state, zip, country, industry, notes
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-      RETURNING *
-    `, [
-      orgId,
-      data.name.trim(),
-      data.type,
-      data.email?.trim() || null,
-      data.phone?.trim() || null,
-      data.website?.trim() || null,
-      data.address?.trim() || null,
-      data.city?.trim() || null,
-      data.state?.trim() || null,
-      data.zip?.trim() || null,
-      data.country?.trim() || null,
-      data.industry?.trim() || null,
-      data.notes?.trim() || null,
-    ])
+    const client = await pool.connect()
+    let company: any
+    try {
+      await client.query('BEGIN')
+      const name = data.name.trim()
+      const siteId = hasAddress(data) ? await saveSite(client, orgId, null, name, data) : null
+      const inserted = await client.query(`
+        INSERT INTO companies (organization_id, name, company_type, email, phone, website_url, location_id, notes, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        RETURNING id
+      `, [
+        orgId,
+        name,
+        coreCompanyType(data.type),
+        data.email?.trim() || null,
+        data.phone?.trim() || null,
+        data.website?.trim() || null,
+        siteId,
+        data.notes?.trim() || null,
+        userId,
+      ])
+      const id = inserted.rows[0].id
+      await saveCompanyDetails(client, id, { industry: data.industry === undefined ? undefined : data.industry?.trim() || null })
+      company = (await client.query(`${COMPANY_SELECT} WHERE c.id = $1`, [id])).rows[0]
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
+    }
 
-    const company = result.rows[0]
     logAudit({
       orgId, userId, action: 'company.create', actionCategory: 'create',
       entityType: 'companies', entityId: company.id, entityName: data.name,

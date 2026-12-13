@@ -23,7 +23,7 @@ export async function GET(
 
     // Verify contact belongs to org
     const contactCheck = await pool.query(
-      'SELECT id FROM contacts WHERE id = $1 AND organization_id = $2',
+      'SELECT id FROM people WHERE id = $1 AND organization_id = $2',
       [id, orgId]
     )
     if (contactCheck.rows.length === 0) {
@@ -31,7 +31,7 @@ export async function GET(
     }
 
     const result = await pool.query(
-      'SELECT contact_deletion_impact($1) as impact',
+      'SELECT person_erasure_impact($1) as impact',
       [id]
     )
 

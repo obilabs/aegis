@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
           COALESCE(l.name, a.physical_location) as location
         FROM assets a
         LEFT JOIN asset_types at ON a.type_id = at.id
-        LEFT JOIN contacts c ON a.contact_id = c.id
+        LEFT JOIN people c ON a.contact_id = c.id
         LEFT JOIN locations l ON a.location_id = l.id
         WHERE ${where}
         ORDER BY a.updated_at DESC

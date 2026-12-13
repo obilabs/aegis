@@ -21,9 +21,9 @@ export async function GET(
     const res = await pool.query(
       `SELECT ta.id, COALESCE(ta.original_filename, ta.filename) AS file_name,
               ta.mime_type AS file_type, ta.file_size, ta.created_at,
-              NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), '') AS uploaded_by_name
+              NULLIF(btrim(u.name), '') AS uploaded_by_name
          FROM ticket_attachments ta
-         LEFT JOIN users u ON u.id = ta.uploaded_by
+         LEFT JOIN accounts u ON u.id = ta.uploaded_by
         WHERE ta.ticket_id = $1
         ORDER BY ta.created_at ASC`,
       [id],

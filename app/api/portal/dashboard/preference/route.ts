@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { accountRoleShapeSql } from '@/lib/roles'
 
 /**
  * GET /api/portal/dashboard/preference
@@ -19,15 +20,14 @@ export async function GET(request: NextRequest) {
   try {
     const result = await pool.query(`
       SELECT
-        u.dashboard_view_preference,
-        u.first_name,
-        u.last_name,
-        r.permissions
-      FROM users u
-      LEFT JOIN user_roles r ON u.role_id = r.id
-      WHERE u.organization_id = $1 AND u.email = $2
+        pr.dashboard_view_preference,
+        ac.name,
+        ${accountRoleShapeSql('ac.id')} AS permissions
+      FROM accounts ac
+      LEFT JOIN aegis_account_preferences pr ON pr.account_id = ac.id
+      WHERE ac.organization_id = $1 AND ac.id = $2
       LIMIT 1
-    `, [orgId, session.user.email])
+    `, [orgId, userId])
 
     const user = result.rows[0]
     if (!user) {
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       view: user.dashboard_view_preference || (ticketAccess === 'own' ? 'my-hub' : 'ops'),
       ticket_access: ticketAccess,
       can_switch: ticketAccess !== 'own',
-      user_name: [user.first_name, user.last_name].filter(Boolean).join(' ') || session.user.name || 'User',
+      user_name: user.name || session.user.name || 'User',
     })
   } catch (error) {
     console.error('Dashboard preference fetch error:', error)
@@ -66,6 +66,7 @@ export async function POST(request: NextRequest) {
   }
 
   const orgId = await getOrgId()
+  const userId = (session.user as { id: string }).id
 
   try {
     const body = await request.json()
@@ -76,9 +77,11 @@ export async function POST(request: NextRequest) {
     }
 
     await pool.query(
-      `UPDATE users SET dashboard_view_preference = $1
-       WHERE organization_id = $2 AND email = $3`,
-      [view, orgId, session.user.email]
+      `INSERT INTO aegis_account_preferences (account_id, dashboard_view_preference)
+       SELECT ac.id, $1 FROM accounts ac WHERE ac.organization_id = $2 AND ac.id = $3
+       ON CONFLICT (account_id) DO UPDATE
+          SET dashboard_view_preference = EXCLUDED.dashboard_view_preference, updated_at = NOW()`,
+      [view, orgId, userId]
     )
 
     return NextResponse.json({ success: true, view })

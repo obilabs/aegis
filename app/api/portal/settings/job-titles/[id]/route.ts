@@ -22,9 +22,10 @@ export async function GET(
 
     const jobTitleResult = await pool.query(`
       SELECT jt.*,
-        CONCAT(u.first_name, ' ', u.last_name) as created_by_name
+        NULL::text as department,
+        u.name as created_by_name
       FROM job_titles jt
-      LEFT JOIN users u ON jt.created_by = u.id
+      LEFT JOIN accounts u ON jt.created_by = u.id
       WHERE jt.id = $1 AND jt.organization_id = $2
     `, [id, orgId])
 
@@ -72,10 +73,6 @@ export async function PATCH(
       updates.push(`name = $${paramIndex++}`)
       values.push(body.name.trim())
     }
-    if (body.department !== undefined) {
-      updates.push(`department = $${paramIndex++}`)
-      values.push(body.department?.trim() || null)
-    }
     if (body.description !== undefined) {
       updates.push(`description = $${paramIndex++}`)
       values.push(body.description?.trim() || null)
@@ -95,7 +92,7 @@ export async function PATCH(
     const result = await pool.query(
       `UPDATE job_titles SET ${updates.join(', ')}
        WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}
-       RETURNING *`,
+       RETURNING *, NULL::text AS department`,
       values
     )
 

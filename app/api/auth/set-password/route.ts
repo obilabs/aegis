@@ -3,7 +3,6 @@ import { pool } from '@/lib/db'
 import { consumeToken } from '@/lib/setup-tokens'
 import { hashPassword } from '@/lib/password'
 import { z } from 'zod'
-import { randomBytes } from 'node:crypto'
 
 /**
  * POST /api/auth/set-password  { token, password }
@@ -39,36 +38,28 @@ export async function POST(request: NextRequest) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const baUser = await client.query<{ id: string }>(
-      `SELECT id FROM "user" WHERE email = $1`,
-      [consumed.email],
-    )
-    if (baUser.rows.length === 0) {
-      await client.query('ROLLBACK')
-      return NextResponse.json({ error: 'Account not found.' }, { status: 400 })
-    }
-    const baUserId = baUser.rows[0].id
+    // The token names the account; its sign-in rows are core's auth_accounts
+    // (provider 'credential') and auth_sessions.
+    const accountId = consumed.userId
     const hashed = await hashPassword(password)
-
-    const existing = await client.query<{ id: string }>(
-      `SELECT id FROM "account" WHERE "userId" = $1 AND "providerId" = 'credential'`,
-      [baUserId],
+    await client.query(
+      `INSERT INTO auth_accounts (account_id, provider_id, provider_account_id, password)
+       VALUES ($1, 'credential', $3, $2)
+       ON CONFLICT (provider_id, provider_account_id)
+       DO UPDATE SET password = EXCLUDED.password, updated_at = now()`,
+      // provider_account_id is the account id as text: its own parameter,
+      // because one parameter cannot be both uuid and text.
+      [accountId, hashed, String(accountId)],
     )
-    if (existing.rows.length > 0) {
-      await client.query(
-        `UPDATE "account" SET password = $1, "updatedAt" = NOW() WHERE id = $2`,
-        [hashed, existing.rows[0].id],
-      )
-    } else {
-      await client.query(
-        `INSERT INTO "account" (id, "userId", "accountId", "providerId", password, "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, 'credential', $4, NOW(), NOW())`,
-        [`acct-${randomBytes(12).toString('hex')}`, baUserId, baUserId, hashed],
-      )
-    }
+    // An invited account becomes active once it has a password; a suspended
+    // one stays suspended.
+    await client.query(
+      `UPDATE accounts SET status = 'active', email_verified = true WHERE id = $1 AND status = 'invited'`,
+      [accountId],
+    )
 
     // Drop any existing sessions — a reset must not leave old sessions valid.
-    await client.query(`DELETE FROM "session" WHERE "userId" = $1`, [baUserId])
+    await client.query(`DELETE FROM auth_sessions WHERE account_id = $1`, [accountId])
 
     await client.query('COMMIT')
   } catch (err) {

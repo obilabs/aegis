@@ -9,15 +9,22 @@ import { join } from 'node:path'
 
 const state = { orgs: 0, users: 1 }
 
+async function fakeQuery(sql: string) {
+  if (/FROM organizations o JOIN accounts ac/.test(sql)) {
+    return { rows: [{ id: 'org-1', setup_completed_at: state.orgs > 0 ? new Date() : null }] }
+  }
+  if (/UPDATE organizations SET name/.test(sql)) return { rows: [], rowCount: state.orgs > 0 ? 0 : 1 }
+  return { rows: [{ id: 'row-1' }], rowCount: 1 }
+}
 vi.mock('@/lib/db', () => ({
   pool: {
-    query: async (sql: string) => {
-      if (/FROM organizations/.test(sql)) return { rows: [{ n: state.orgs, count: String(state.orgs) }] }
-      if (/COUNT\(\*\) as count FROM "user"/.test(sql)) return { rows: [{ count: String(state.users) }] }
-      if (/SELECT id FROM "user" WHERE id/.test(sql)) return { rows: [{ id: 'ba-1' }] }
-      return { rows: [{ id: 'row-1' }] }
-    },
+    query: fakeQuery,
+    connect: async () => ({ query: fakeQuery, release: () => {} }),
   },
+}))
+vi.mock('@/lib/role-store', () => ({
+  createStartingRoles: vi.fn(async () => {}),
+  grantBootstrapOwner: vi.fn(async () => {}),
 }))
 vi.mock('@/lib/auth', () => ({
   auth: { api: { getSession: async () => ({ user: { id: 'ba-1', email: 'owner@example.com', name: 'Owner' } }) } },
@@ -37,7 +44,6 @@ vi.mock('@/lib/telemetry', () => ({
 vi.mock('@/lib/telemetry-consent', () => ({ setTelemetryEnabled: vi.fn(async () => {}) }))
 
 const { ensureSetupToken, setupTokenPath, SETUP_TOKEN_HEADER } = await import('@/lib/first-run-token')
-const setAdmin = await import('./set-admin/route')
 const complete = await import('./complete/route')
 
 function req(url: string, body: unknown, token?: string) {
@@ -64,30 +70,6 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-describe('POST /api/setup/set-admin', () => {
-  it('refuses without the setup token', async () => {
-    const res = await setAdmin.POST(req('/api/setup/set-admin', { userId: 'ba-1' }))
-    expect(res.status).toBe(403)
-    expect((await res.json()).code).toBe('setup_token_invalid')
-  })
-
-  it('refuses a wrong setup token', async () => {
-    const res = await setAdmin.POST(req('/api/setup/set-admin', { userId: 'ba-1' }, 'nope'))
-    expect(res.status).toBe(403)
-  })
-
-  it('accepts the correct setup token', async () => {
-    const res = await setAdmin.POST(req('/api/setup/set-admin', { userId: 'ba-1' }, token))
-    expect(res.status).toBe(200)
-  })
-
-  it('is closed once an organization exists, token or not', async () => {
-    state.orgs = 1
-    const res = await setAdmin.POST(req('/api/setup/set-admin', { userId: 'ba-1' }, token))
-    expect(res.status).toBe(403)
-  })
-})
-
 describe('POST /api/setup/complete', () => {
   it('refuses without the setup token', async () => {
     const res = await complete.POST(req('/api/setup/complete', { company_name: 'Acme' }))
@@ -98,6 +80,12 @@ describe('POST /api/setup/complete', () => {
   it('refuses a wrong setup token', async () => {
     const res = await complete.POST(req('/api/setup/complete', { company_name: 'Acme' }, token + 'x'))
     expect(res.status).toBe(403)
+  })
+
+  it('refuses once setup is complete, token or not', async () => {
+    state.orgs = 1
+    const res = await complete.POST(req('/api/setup/complete', { company_name: 'Acme' }, token))
+    expect(res.status).toBe(409)
   })
 
   it('with the correct token proceeds and destroys the token', async () => {

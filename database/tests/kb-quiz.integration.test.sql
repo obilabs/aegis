@@ -34,8 +34,7 @@ DECLARE
   v_assessment_y jsonb := '{"questions": [{"id": "q1", "type": "single", "prompt": "What is 2+2?", "options": [{"id":"a","label":"3"},{"id":"b","label":"4"}], "correct": "a"}], "passing_score": 80}'::jsonb;
   v_invalid_type text;
 BEGIN
-  SELECT id INTO v_org_id FROM organizations LIMIT 1;
-  ASSERT v_org_id IS NOT NULL, 'Setup: no organization';
+  INSERT INTO organizations (name) VALUES ('kb quiz test org') RETURNING id INTO v_org_id;
 
   -- T01: INSERT with assessment NULL → hash NULL
   INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, article_type)
@@ -91,12 +90,12 @@ BEGIN
   ASSERT v_invalid_type = 'rejected', format('T07: article_type CHECK should reject pamphlet, but: %s', v_invalid_type);
 
   -- T08: v_training_best_attempt picks highest score per (user, article)
-  --      Need a real user with a real contact since training_completions has FKs.
-  INSERT INTO contacts (organization_id, contact_type, first_name, last_name, email, start_date)
-    VALUES (v_org_id, 'employee', 'Quiz', 'Tester', 'kbquiz.tester@local', CURRENT_DATE)
+  --      Need a real account on a real person since training_completions has FKs.
+  INSERT INTO people (organization_id, person_type, first_name, last_name, email, start_date)
+    VALUES (v_org_id, 'staff', 'Quiz', 'Tester', 'kbquiz.tester@local', CURRENT_DATE)
     RETURNING id INTO v_emp_contact;
-  INSERT INTO users (organization_id, email, first_name, last_name, contact_id)
-    VALUES (v_org_id, 'kbquiz.tester@local', 'Quiz', 'Tester', v_emp_contact)
+  INSERT INTO accounts (organization_id, person_id, email, status)
+    VALUES (v_org_id, v_emp_contact, 'kbquiz.tester@local', 'active')
     RETURNING id INTO v_emp_user;
 
   -- Restore assessment so we have something to test against.

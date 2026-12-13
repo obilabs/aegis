@@ -3,26 +3,27 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { isSessionBlocked } from './account-status'
 
-function db(rows: Array<{ status: string | null; disabled_at: Date | null }>) {
+function db(rows: Array<{ status: string }>) {
   return { query: async <T,>() => ({ rows: rows as unknown as T[] }) }
 }
 
 describe('isSessionBlocked', () => {
-  it('blocks a cascade-disabled MSP account', async () => {
-    expect(await isSessionBlocked(db([{ status: 'disabled', disabled_at: new Date() }]), 'u1')).toBe(true)
+  it('blocks a suspended account (an administrator, or a cascade revoke)', async () => {
+    expect(await isSessionBlocked(db([{ status: 'suspended' }]), 'a1')).toBe(true)
   })
 
-  it('blocks inactive and suspended accounts', async () => {
-    expect(await isSessionBlocked(db([{ status: 'inactive', disabled_at: null }]), 'u1')).toBe(true)
-    expect(await isSessionBlocked(db([{ status: 'suspended', disabled_at: null }]), 'u1')).toBe(true)
+  it('blocks invited, locked and deleted accounts', async () => {
+    for (const status of ['invited', 'locked', 'deleted']) {
+      expect(await isSessionBlocked(db([{ status }]), 'a1'), status).toBe(true)
+    }
   })
 
   it('allows an active account', async () => {
-    expect(await isSessionBlocked(db([{ status: 'active', disabled_at: null }]), 'u1')).toBe(false)
+    expect(await isSessionBlocked(db([{ status: 'active' }]), 'a1')).toBe(false)
   })
 
-  it('allows when no app account exists yet (first run)', async () => {
-    expect(await isSessionBlocked(db([]), 'u1')).toBe(false)
+  it('refuses an account that is not there', async () => {
+    expect(await isSessionBlocked(db([]), 'a1')).toBe(true)
   })
 })
 

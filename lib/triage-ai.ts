@@ -287,11 +287,11 @@ export async function classifyActionStateAI(
       t.subject,
       COALESCE(t.priority, 'medium') as priority,
       ts.name as status_name,
-      CONCAT(u.first_name, ' ', u.last_name) as assigned_agent_name,
+      u.name as assigned_agent_name,
       t.created_at
     FROM tickets t
     JOIN ticket_statuses ts ON t.status_id = ts.id
-    LEFT JOIN users u ON t.assigned_to = u.id
+    LEFT JOIN accounts u ON t.assigned_to = u.id
     WHERE t.id = $1`,
     [ticketId]
   )
@@ -309,11 +309,12 @@ export async function classifyActionStateAI(
   }>(
     `SELECT
       r.user_id, r.contact_id, r.content, r.created_at,
-      u.first_name,
+      up.first_name,
       c.first_name as contact_name
     FROM ticket_replies r
-    LEFT JOIN users u ON r.user_id = u.id
-    LEFT JOIN contacts c ON r.contact_id = c.id
+    LEFT JOIN accounts u ON r.user_id = u.id
+    LEFT JOIN people up ON up.id = u.person_id
+    LEFT JOIN people c ON r.contact_id = c.id
     WHERE r.ticket_id = $1 AND r.is_internal = false
     ORDER BY r.created_at DESC
     LIMIT 5`,

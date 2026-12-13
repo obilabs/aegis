@@ -38,7 +38,7 @@ export async function POST(
 
     // Verify delegate user exists in the same org
     const userResult = await pool.query(
-      `SELECT id FROM users WHERE id = $1 AND organization_id = $2`,
+      `SELECT id FROM accounts WHERE id = $1 AND organization_id = $2 AND status <> 'deleted'`,
       [delegate_to, orgId]
     )
 

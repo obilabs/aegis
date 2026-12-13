@@ -18,7 +18,7 @@
 
 import type { AegisPermission } from '@obilabs/core'
 import { query, queryOne } from './db'
-import { parseRolePermissions } from './roles'
+import { accountRoleShapeSql, parseRolePermissions } from './roles'
 
 export const PERSONAL_KEY_QUOTA = 5
 
@@ -35,10 +35,9 @@ const BASELINE_SCOPES: AegisPermission[] = ['kb:read', 'ai:write']
  */
 export async function userMaxScopes(userId: string): Promise<AegisPermission[]> {
   const row = await queryOne<{ permissions: unknown }>(
-    `SELECT ur.permissions
-       FROM users u
-       LEFT JOIN user_roles ur ON ur.id = u.role_id
-      WHERE u.id = $1`,
+    `SELECT ${accountRoleShapeSql('ac.id')} AS permissions
+       FROM accounts ac
+      WHERE ac.id = $1`,
     [userId],
   )
   const role = parseRolePermissions(row?.permissions)
@@ -67,17 +66,17 @@ export interface PersonalKeyList {
  * the list itself. Used both by the quota check (count) and the
  * non-admin list view (keys).
  *
- * Non-revoked = is_active = true AND (expires_at IS NULL OR expires_at > NOW()).
+ * Non-revoked = revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW()).
  * Revoked keys don't count toward the per-user quota.
  */
 export async function personalKeysForUser(userId: string): Promise<PersonalKeyList> {
   const keys = await query<PersonalKeyListItem>(
     `SELECT id, key_prefix, name, scopes, last_used_at, expires_at,
-            created_at, is_active
+            created_at, (revoked_at IS NULL) AS is_active
        FROM api_keys
       WHERE key_type = 'personal'
-        AND key_owner_user_id = $1
-        AND is_active = true
+        AND account_id = $1
+        AND revoked_at IS NULL
         AND (expires_at IS NULL OR expires_at > NOW())
       ORDER BY created_at DESC`,
     [userId],

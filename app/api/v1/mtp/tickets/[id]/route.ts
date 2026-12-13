@@ -139,7 +139,7 @@ export async function GET(
          ts.name AS status,
          ts.base_status,
          t.priority,
-         COALESCE(u.first_name || ' ' || u.last_name, '') AS assignee_name,
+         COALESCE(u.name, '') AS assignee_name,
          t.updated_at,
          t.description,
          t.sla_first_response_due_at,
@@ -160,7 +160,7 @@ export async function GET(
          ''::text AS _placeholder
        FROM tickets t
        LEFT JOIN ticket_statuses ts ON ts.id = t.status_id
-       LEFT JOIN users u ON u.id = t.assigned_to
+       LEFT JOIN accounts u ON u.id = t.assigned_to
        LEFT JOIN ticket_types tt ON tt.id = t.type_id
        ${queueJoin}
        WHERE t.id = $1
@@ -200,8 +200,8 @@ export async function GET(
            -- has always allowed it; nothing could produce it until now.
            (CASE WHEN tr.via_pairing_key_id IS NOT NULL THEN 'msp' ELSE 'user' END) AS actor_type,
            NULLIF(TRIM(COALESCE(
-             u.first_name || ' ' || u.last_name,
-             c.first_name || ' ' || c.last_name,
+             NULLIF(u.name, ''),
+             CASE WHEN c.id IS NOT NULL THEN person_display_name(c) END,
              -- Falls back to the asserted MSP technician so an MSP reply is
              -- never rendered anonymously when their tech has no local user row.
              tr.msp_actor_email,
@@ -212,8 +212,8 @@ export async function GET(
            tr.created_at,
            tr.via_pairing_key_id
          FROM ticket_replies tr
-         LEFT JOIN users u ON u.id = tr.user_id
-         LEFT JOIN contacts c ON c.id = tr.contact_id
+         LEFT JOIN accounts u ON u.id = tr.user_id
+         LEFT JOIN people c ON c.id = tr.contact_id
          WHERE tr.ticket_id = $1
 
          UNION ALL
@@ -226,13 +226,13 @@ export async function GET(
               WHEN 'queue_id'    THEN 'queue_change'
             END) AS kind,
            (CASE WHEN tfc.changed_by IS NOT NULL THEN 'user' ELSE 'system' END) AS actor_type,
-           NULLIF(TRIM(COALESCE(cu.first_name || ' ' || cu.last_name, '')), '') AS actor_name,
+           NULLIF(TRIM(COALESCE(cu.name, '')), '') AS actor_name,
            NULL::text AS body,
            false AS is_internal_note,
            tfc.created_at,
            NULL::uuid AS via_pairing_key_id
          FROM ticket_field_changes tfc
-         LEFT JOIN users cu ON cu.id = tfc.changed_by
+         LEFT JOIN accounts cu ON cu.id = tfc.changed_by
          WHERE tfc.ticket_id = $1
            AND tfc.organization_id = $2
            AND tfc.field_name IN ('status_id', 'assigned_to', 'queue_id')

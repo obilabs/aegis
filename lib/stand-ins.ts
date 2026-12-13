@@ -63,14 +63,14 @@ export async function createStandIn(input: NewStandIn): Promise<{ ok: true; row:
     await client.query('BEGIN')
     // Both people are accounts of this organization; the stand-in is active.
     const people = await client.query(
-      `SELECT u.id, u.status, u.disabled_at, COALESCE(NULLIF(btrim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email) AS name
-         FROM users u WHERE u.organization_id = $1 AND u.id = ANY($2::uuid[])`,
+      `SELECT u.id, u.status, COALESCE(NULLIF(btrim(u.name), ''), u.email) AS name
+         FROM accounts u WHERE u.organization_id = $1 AND u.id = ANY($2::uuid[])`,
       [input.orgId, [input.delegatorId, input.delegateId]],
     )
     const away = people.rows.find(r => r.id === input.delegatorId)
     const standIn = people.rows.find(r => r.id === input.delegateId)
     if (!away) { await client.query('ROLLBACK'); return refuse(400, 'That person is not in this organization') }
-    if (!standIn || standIn.status !== 'active' || standIn.disabled_at) {
+    if (!standIn || standIn.status !== 'active') {
       await client.query('ROLLBACK')
       return refuse(400, 'The stand-in must be an active user')
     }
@@ -169,7 +169,7 @@ export async function endStandIn(opts: {
   }
 }
 
-const name = (a: string) => `COALESCE(NULLIF(btrim(concat_ws(' ', ${a}.first_name, ${a}.last_name)), ''), ${a}.email)`
+const name = (a: string) => `COALESCE(NULLIF(btrim(${a}.name), ''), ${a}.email)`
 
 /**
  * For My Account: the person's own approval stand-ins that are current or
@@ -182,7 +182,7 @@ export async function myStandIns(orgId: string, userId: string) {
             (dt.created_by IS DISTINCT FROM dt.delegator_id) AS set_by_admin,
             ${STAND_IN_ACTIVE} AS active_now
        FROM delegation_transfers dt
-       JOIN users d ON d.id = dt.delegate_id
+       JOIN accounts d ON d.id = dt.delegate_id
       WHERE dt.organization_id = $1 AND dt.delegator_id = $2 AND dt.is_active = true
         AND dt.ends_at > now() AND ${COVERS_APPROVALS}
       ORDER BY dt.starts_at`,
@@ -191,7 +191,7 @@ export async function myStandIns(orgId: string, userId: string) {
   const forOthers = await pool.query(
     `SELECT dt.id, ${name('a')} AS delegator_name, dt.starts_at, dt.ends_at
        FROM delegation_transfers dt
-       JOIN users a ON a.id = dt.delegator_id
+       JOIN accounts a ON a.id = dt.delegator_id
       WHERE dt.organization_id = $1 AND dt.delegate_id = $2 AND dt.is_active = true
         AND dt.ends_at > now() AND ${COVERS_APPROVALS}
       ORDER BY dt.starts_at`,
@@ -199,8 +199,8 @@ export async function myStandIns(orgId: string, userId: string) {
   )
   const people = await pool.query(
     `SELECT u.id, ${name('u')} AS name, u.email
-       FROM users u
-      WHERE u.organization_id = $1 AND u.id <> $2 AND u.status = 'active' AND u.disabled_at IS NULL
+       FROM accounts u
+      WHERE u.organization_id = $1 AND u.id <> $2 AND u.status = 'active'
       ORDER BY 2`,
     [orgId, userId],
   )

@@ -112,7 +112,6 @@ export const TRACKED_TICKET_FIELDS = [
   'priority',
   'category_id',
   'assigned_to',
-  'assigned_team',
   'subject',
   'description',
   'type',

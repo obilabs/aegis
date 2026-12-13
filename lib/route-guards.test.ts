@@ -276,7 +276,7 @@ describe('API route access checks', () => {
     // — here the string matched against folder_permissions.role — is allowed,
     // and so is every application-role check.
     const allowed = [
-      '  const access = folderAccess(ctx.perms, session.user.role)',
+      '  const access = folderAccess(ctx.perms, ctx.roleNames)',
       "  if (!allows(ctx.perms, { level: 'staff' })) return forbidden()",
       "  const chat = messages.filter((m) => m.role === 'user')",
       '  const perms = await getUserPermissions(userId)',

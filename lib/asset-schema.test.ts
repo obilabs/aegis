@@ -6,9 +6,9 @@ import { ASSET_OWNERSHIPS, createAssetSchema, ownershipProblem, updateAssetSchem
 const CO = '11111111-1111-4111-8111-111111111111'
 
 describe('asset ownership', () => {
-  it('matches the CHECK in migration 109', () => {
-    const sql = readFileSync(join(__dirname, '..', 'database', 'migrations', '109_people_roles_and_asset_ownership.sql'), 'utf8')
-    const check = sql.match(/assets_ownership_check\s+CHECK \(ownership IN \(([^)]*)\)\)/)
+  it('matches the CHECK in database/init.sql', () => {
+    const sql = readFileSync(join(__dirname, '..', 'database', 'init.sql'), 'utf8')
+    const check = sql.match(/assets_ownership_check CHECK \(\(\(ownership\)::text = ANY \(ARRAY\[([^\]]*)\]/)
     expect(check).not.toBeNull()
     expect([...check![1].matchAll(/'([a-z_]+)'/g)].map(m => m[1])).toEqual([...ASSET_OWNERSHIPS])
   })

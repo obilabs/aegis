@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { personTypeFor } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -32,20 +33,22 @@ export async function POST(request: NextRequest) {
 
     const data = parsed.data
 
+    const personType = personTypeFor(data.contact_type)
     const result = await pool.query(`
-      INSERT INTO contacts (organization_id, first_name, last_name, email, contact_type, company_id)
+      INSERT INTO people (organization_id, person_type, first_name, last_name, email, company_id)
       VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING id, first_name, last_name, email, contact_type
+      RETURNING id, first_name, last_name, email
     `, [
       orgId,
+      personType,
       data.first_name.trim(),
       data.last_name.trim(),
       data.email?.trim() || null,
-      data.contact_type,
-      data.company_id || null,
+      // A staff person belongs to the organization, not a company.
+      personType === 'staff' ? null : data.company_id || null,
     ])
 
-    return NextResponse.json(result.rows[0], { status: 201 })
+    return NextResponse.json({ ...result.rows[0], contact_type: data.contact_type }, { status: 201 })
   } catch (error: any) {
     if (error?.code === '23505') {
       return NextResponse.json({ error: 'A contact with this email already exists' }, { status: 409 })

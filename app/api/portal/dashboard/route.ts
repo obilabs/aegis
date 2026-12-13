@@ -67,8 +67,8 @@ export async function GET(request: NextRequest) {
       SELECT
         COUNT(*) as total,
         COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days') as new_this_month
-      FROM contacts
-      WHERE organization_id = $1
+      FROM people
+      WHERE organization_id = $1 AND deleted_at IS NULL
     `, [orgId])
 
     // Recent activity (recent tickets + status changes)
@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
           t.priority,
           '/portal/tickets/' || t.id as link
         FROM tickets t
-        LEFT JOIN contacts c ON t.contact_id = c.id
+        LEFT JOIN people c ON t.contact_id = c.id
         WHERE t.organization_id = $1
         ORDER BY t.created_at DESC
         LIMIT 5
@@ -94,13 +94,13 @@ export async function GET(request: NextRequest) {
           t.id,
           CASE WHEN ts.base_status = 'closed' THEN 'ticket_resolved' ELSE 'ticket_created' END as type,
           'Ticket ' || COALESCE(ts.name, 'updated') || ': ' || t.subject as title,
-          COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') as description,
+          COALESCE(NULLIF(u.name, ''), 'System') as description,
           t.updated_at as timestamp,
           t.priority,
           '/portal/tickets/' || t.id as link
         FROM tickets t
         LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
-        LEFT JOIN users u ON t.assigned_to = u.id
+        LEFT JOIN accounts u ON t.assigned_to = u.id
         WHERE t.organization_id = $1 AND t.updated_at != t.created_at
         ORDER BY t.updated_at DESC
         LIMIT 5

@@ -12,6 +12,7 @@
 
 import { pool } from './db'
 import { generateEmbedding } from './embeddings'
+import { contactTypeSql } from './people-sql'
 import { getTicketAccessFilter } from './permissions'
 
 export type SearchTable = 'kb_articles' | 'tickets' | 'contacts'
@@ -254,30 +255,33 @@ async function ftsSearchContacts(
 ): Promise<SearchResult[]> {
   const result = await pool.query(
     `SELECT
-      c.id,
-      COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '') as title,
-      COALESCE(c.email, '') || CASE WHEN c.title IS NOT NULL THEN ' - ' || c.title ELSE '' END as excerpt,
-      c.email,
-      c.title as job_title,
-      c.contact_type,
+      p.id,
+      person_display_name(p) as title,
+      COALESCE(p.email, '') || CASE WHEN jt.name IS NOT NULL THEN ' - ' || jt.name ELSE '' END as excerpt,
+      p.email,
+      jt.name as job_title,
+      ${contactTypeSql('p', 'co')} as contact_type,
       ts_rank(
         to_tsvector('english',
-          COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '') || ' ' ||
-          COALESCE(c.email, '') || ' ' || COALESCE(c.notes, '')
+          COALESCE(p.first_name, '') || ' ' || COALESCE(p.preferred_name, '') || ' ' ||
+          COALESCE(p.last_name, '') || ' ' || COALESCE(p.email, '') || ' ' || COALESCE(p.notes, '')
         ),
         plainto_tsquery('english', $2)
       ) as relevance
-    FROM contacts c
-    WHERE c.organization_id = $1
-      AND c.is_deleted = false
+    FROM people p
+    LEFT JOIN companies co ON co.id = p.company_id
+    LEFT JOIN job_titles jt ON jt.id = p.job_title_id
+    WHERE p.organization_id = $1
+      AND p.deleted_at IS NULL
       AND (
         to_tsvector('english',
-          COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '') || ' ' ||
-          COALESCE(c.email, '') || ' ' || COALESCE(c.notes, '')
+          COALESCE(p.first_name, '') || ' ' || COALESCE(p.preferred_name, '') || ' ' ||
+          COALESCE(p.last_name, '') || ' ' || COALESCE(p.email, '') || ' ' || COALESCE(p.notes, '')
         )
         @@ plainto_tsquery('english', $2)
-        OR (c.first_name || ' ' || c.last_name) ILIKE '%' || $2 || '%'
-        OR c.email ILIKE '%' || $2 || '%'
+        OR concat_ws(' ', p.first_name, p.last_name) ILIKE '%' || $2 || '%'
+        OR concat_ws(' ', p.preferred_name, p.last_name) ILIKE '%' || $2 || '%'
+        OR p.email ILIKE '%' || $2 || '%'
       )
     ORDER BY relevance DESC
     LIMIT $3`,
@@ -497,18 +501,21 @@ async function vectorSearchContacts(
 ): Promise<SearchResult[]> {
   const result = await pool.query(
     `SELECT
-      c.id,
-      COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '') as title,
-      COALESCE(c.email, '') || CASE WHEN c.title IS NOT NULL THEN ' - ' || c.title ELSE '' END as excerpt,
-      c.email,
-      c.title as job_title,
-      c.contact_type,
-      (c.embedding <=> $2::vector) as distance
-    FROM contacts c
-    WHERE c.organization_id = $1
-      AND c.is_deleted = false
-      AND c.embedding IS NOT NULL
-      AND c.embedding_status = 'complete'
+      p.id,
+      person_display_name(p) as title,
+      COALESCE(p.email, '') || CASE WHEN jt.name IS NOT NULL THEN ' - ' || jt.name ELSE '' END as excerpt,
+      p.email,
+      jt.name as job_title,
+      ${contactTypeSql('p', 'co')} as contact_type,
+      (e.embedding <=> $2::vector) as distance
+    FROM people p
+    JOIN aegis_person_embeddings e ON e.person_id = p.id
+    LEFT JOIN companies co ON co.id = p.company_id
+    LEFT JOIN job_titles jt ON jt.id = p.job_title_id
+    WHERE p.organization_id = $1
+      AND p.deleted_at IS NULL
+      AND e.embedding IS NOT NULL
+      AND e.embedding_status = 'complete'
     ORDER BY distance ASC
     LIMIT $3`,
     [organizationId, vectorStr, limit]

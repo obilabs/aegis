@@ -28,6 +28,12 @@ RUN pnpm install --frozen-lockfile
 # ---- Stage 2: source + build --------------------------------------------------
 COPY . .
 RUN pnpm build
+# The entrypoint applies the @obilabs/core SQL (scripts/apply-core.mjs), which
+# reads the package's sql/ folder; the standalone trace only keeps the files the
+# app imports. Put the whole package (same version) in its place.
+RUN rm -rf .next/standalone/node_modules/@obilabs/core \
+    && mkdir -p .next/standalone/node_modules/@obilabs \
+    && cp -rL node_modules/@obilabs/core .next/standalone/node_modules/@obilabs/core
 
 # ==============================================================================
 FROM node:20-alpine AS runner
@@ -56,6 +62,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/database/init.sql ./init.sql
 COPY --from=builder --chown=nextjs:nodejs /app/database/migrations ./migrations
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/seed-admin.mjs ./seed-admin.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/apply-core.mjs ./apply-core.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/docker-entrypoint.sh ./
 
 RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh

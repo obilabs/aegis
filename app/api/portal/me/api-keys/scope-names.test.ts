@@ -10,7 +10,7 @@ const inserted: unknown[][] = []
 vi.mock('@/lib/db', () => ({
   queryOne: async (_sql: string, params: unknown[]) => {
     inserted.push(params)
-    return { id: 'key-1', scopes: params[5] }
+    return { id: 'key-1', scopes: params[4] }
   },
 }))
 vi.mock('@/lib/org', () => ({
@@ -44,6 +44,6 @@ describe('POST /api/portal/me/api-keys scope names', () => {
     const res = await create(['people:read'])
     expect(res.status).toBe(201)
     expect((await res.json()).granted).toEqual(['people:read'])
-    expect(inserted[0][5]).toEqual(['people:read'])
+    expect(inserted[0][4]).toEqual(['people:read'])
   })
 })

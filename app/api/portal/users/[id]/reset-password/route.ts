@@ -32,11 +32,11 @@ export async function POST(
     return NextResponse.json({ error: 'Requires the accounts:write permission' }, { status: 403 })
   }
 
-  // Policy toggle (organizations.settings.admin_password_reset_enabled, default
+  // Policy toggle (organization settings admin_password_reset_enabled, default
   // true when absent). Off → resets are disallowed for this org.
   const settingRes = await pool.query<{ enabled: boolean }>(
     `SELECT COALESCE((settings->>'admin_password_reset_enabled')::boolean, true) AS enabled
-       FROM organizations WHERE id = $1`,
+       FROM aegis_organization_details WHERE organization_id = $1`,
     [ctx.orgId],
   )
   if (settingRes.rows[0] && settingRes.rows[0].enabled === false) {
@@ -50,7 +50,7 @@ export async function POST(
   }
 
   const target = await pool.query<{ email: string }>(
-    `SELECT email FROM users WHERE id = $1 AND organization_id = $2`,
+    `SELECT email FROM accounts WHERE id = $1 AND organization_id = $2 AND status <> 'deleted'`,
     [id, ctx.orgId],
   )
   if (target.rows.length === 0) {
@@ -63,9 +63,9 @@ export async function POST(
   // user completes the link, so a lost link never locks anyone out.
   if (parsed.data.revoke_current) {
     await pool.query(
-      `UPDATE "account" SET password = NULL, "updatedAt" = NOW()
-       WHERE "providerId" = 'credential' AND "userId" = (SELECT id FROM "user" WHERE email = $1)`,
-      [email],
+      `UPDATE auth_accounts SET password = NULL, updated_at = now()
+       WHERE provider_id = 'credential' AND account_id = $1`,
+      [id],
     )
   }
 
