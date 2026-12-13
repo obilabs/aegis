@@ -106,4 +106,15 @@ describe('replies', () => {
     expect(res.status).toBe(503)
     expect(errorReply.parse(await res.json()).error.code).toBe('unavailable')
   })
+
+  it('the healthcheck answers 503 until the database answers, then 200', async () => {
+    const { pool } = await import('@/lib/db')
+    const { GET } = await import('@/app/api/v1/health/route')
+    vi.mocked(pool.query).mockRejectedValueOnce(poolTimeout())
+    const down = await GET()
+    expect(down.status).toBe(503)
+    expect(errorReply.parse(await down.json()).error.code).toBe('unavailable')
+    vi.mocked(pool.query).mockResolvedValueOnce({ rows: [{ '?column?': 1 }] } as never)
+    expect((await GET()).status).toBe(200)
+  })
 })
