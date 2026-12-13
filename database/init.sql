@@ -32,7 +32,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict eMsl1BlVeIATNFNQchFUGfFCxlyRBZTbRewPLeWwrjCSy95BmmuxAUxJmfoetre
+\restrict Dwby3QNqjkTHkYGhauOOJqVOk3v0DQnimZYg87ZVFQZ4KEfTa1W90mPgSHua7dg
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
@@ -286,6 +286,75 @@ CREATE FUNCTION public.aegis_account_ticket_access(p_account_id uuid) RETURNS te
 $$;
 
 --
+-- Name: aegis_add_asset_group_member(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_add_asset_group_member(p_group uuid, p_asset uuid, p_actor uuid, p_source text DEFAULT 'assigned'::text) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g     public.aegis_asset_groups%ROWTYPE;
+  v_row public.aegis_asset_group_members%ROWTYPE;
+BEGIN
+  SELECT * INTO g FROM public.aegis_asset_groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'aegis_add_asset_group_member: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.assets a WHERE a.id = p_asset AND a.organization_id = g.organization_id) THEN
+    RAISE EXCEPTION 'aegis_add_asset_group_member: not an asset of this organization'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'aegis_asset_group_member_asset';
+  END IF;
+  INSERT INTO public.aegis_asset_group_members (group_id, asset_id, membership_source, rule_matched_at, created_by)
+  VALUES (p_group, p_asset, p_source, CASE WHEN p_source = 'dynamic' THEN now() END, p_actor)
+  ON CONFLICT (group_id, asset_id) DO NOTHING
+  RETURNING * INTO v_row;
+  IF v_row.id IS NULL THEN
+    RETURN false;
+  END IF;
+  PERFORM public.aegis_group_audit(g.organization_id, p_actor, 'asset_group_member.add', 'create',
+    'asset_group', g.id, g.name, NULL, to_jsonb(v_row));
+  RETURN true;
+END;
+$$;
+
+--
+-- Name: aegis_add_group_member(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_add_group_member(p_group uuid, p_person uuid, p_actor uuid, p_source text DEFAULT 'assigned'::text) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g   public.groups%ROWTYPE;
+  v_row public.group_members%ROWTYPE;
+BEGIN
+  SELECT * INTO g FROM public.groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'aegis_add_group_member: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.aegis_builtin_groups WHERE group_id = p_group) THEN
+    RAISE EXCEPTION 'aegis_add_group_member: the members of a built-in group are computed'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'aegis_builtin_group_membership';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.people p
+                  WHERE p.id = p_person AND p.organization_id = g.organization_id AND p.deleted_at IS NULL) THEN
+    RAISE EXCEPTION 'aegis_add_group_member: not a current person of this organization'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'aegis_group_member_person';
+  END IF;
+  INSERT INTO public.group_members (group_id, person_id, membership_source, rule_matched_at, created_by)
+  VALUES (p_group, p_person, p_source, CASE WHEN p_source = 'dynamic' THEN now() END, p_actor)
+  ON CONFLICT (group_id, person_id) DO NOTHING
+  RETURNING * INTO v_row;
+  IF v_row.id IS NULL THEN
+    RETURN false;
+  END IF;
+  PERFORM public.aegis_group_audit(g.organization_id, p_actor, 'group_member.add', 'create',
+    'group', g.id, g.name, NULL, to_jsonb(v_row));
+  RETURN true;
+END;
+$$;
+
+--
 -- Name: aegis_api_key_details_flat_cascade(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -306,6 +375,17 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+
+--
+-- Name: aegis_asset_group_rule_fields(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_asset_group_rule_fields() RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT ARRAY['type_id', 'subtype_id', 'model_id', 'vendor_id', 'os_id', 'status',
+               'location_id', 'external_source', 'is_managed'];
+$$;
 
 --
 -- Name: aegis_check_reports_to(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -352,6 +432,64 @@ BEGIN
 END $$;
 
 --
+-- Name: aegis_delete_group(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_delete_group(p_group uuid, p_actor uuid) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g     public.groups%ROWTYPE;
+  v_person uuid;
+  v_rules jsonb;
+BEGIN
+  SELECT * INTO g FROM public.groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.aegis_builtin_groups WHERE group_id = p_group) THEN
+    RAISE EXCEPTION 'aegis_delete_group: a built-in group cannot be deleted'
+      USING ERRCODE = 'restrict_violation', CONSTRAINT = 'aegis_builtin_groups_group_id_fkey';
+  END IF;
+  FOR v_person IN SELECT person_id FROM public.group_members WHERE group_id = p_group LOOP
+    PERFORM public.aegis_remove_group_member(p_group, v_person, p_actor, 'group deleted');
+  END LOOP;
+  SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.sort_order), '[]'::jsonb) INTO v_rules
+    FROM public.group_rules r WHERE r.group_id = p_group;
+  DELETE FROM public.groups WHERE id = p_group;
+  PERFORM public.aegis_group_audit(g.organization_id, p_actor, 'group.delete', 'delete',
+    'group', g.id, g.name, to_jsonb(g) || jsonb_build_object('rules', v_rules), NULL);
+  RETURN true;
+END;
+$$;
+
+--
+-- Name: aegis_ensure_builtin_groups(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_ensure_builtin_groups(p_org uuid) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_id uuid;
+BEGIN
+  SELECT group_id INTO v_id FROM public.aegis_builtin_groups
+   WHERE organization_id = p_org AND builtin = 'all_staff';
+  IF v_id IS NOT NULL THEN
+    RETURN v_id;
+  END IF;
+  INSERT INTO public.groups (organization_id, name, description, membership_type, is_system)
+  VALUES (p_org, 'All staff',
+          'Everyone who works here. Kept current automatically; external contacts are never members.',
+          'dynamic', true)
+  RETURNING id INTO v_id;
+  INSERT INTO public.aegis_builtin_groups (group_id, organization_id, builtin)
+  VALUES (v_id, p_org, 'all_staff');
+  RETURN v_id;
+END;
+$$;
+
+--
 -- Name: aegis_erase_person(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -383,8 +521,6 @@ BEGIN
 
   DELETE FROM item_links WHERE (a_type = 'contact' AND a_id = p_person_id) OR (b_type = 'contact' AND b_id = p_person_id);
   GET DIAGNOSTICS v_n = ROW_COUNT;  v_counts := v_counts || jsonb_build_object('item_links', v_n);
-  DELETE FROM dynamic_group_members WHERE contact_id = p_person_id OR (v_account IS NOT NULL AND user_id = v_account);
-  GET DIAGNOSTICS v_n = ROW_COUNT;  v_counts := v_counts || jsonb_build_object('dynamic_group_members', v_n);
   DELETE FROM kb_contributors WHERE contact_id = p_person_id OR (v_account IS NOT NULL AND user_id = v_account);
   GET DIAGNOSTICS v_n = ROW_COUNT;  v_counts := v_counts || jsonb_build_object('kb_contributors', v_n);
   DELETE FROM kb_permissions WHERE contact_id = p_person_id OR (v_account IS NOT NULL AND user_id = v_account);
@@ -413,6 +549,240 @@ BEGIN
 END $$;
 
 --
+-- Name: aegis_evaluate_asset_group(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_evaluate_asset_group(p_group uuid, p_actor uuid) RETURNS TABLE(added integer, removed integer, unchanged integer)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g         public.aegis_asset_groups%ROWTYPE;
+  r         record;
+  v_rule    uuid[];
+  v_match   uuid[];
+  v_first   boolean := true;
+  v_current uuid[];
+  v_id      uuid;
+  v_added   integer := 0;
+  v_removed integer := 0;
+BEGIN
+  SELECT * INTO g FROM public.aegis_asset_groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'aegis_evaluate_asset_group: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF g.membership_type <> 'dynamic' THEN
+    RETURN QUERY SELECT 0, 0, (SELECT count(*)::int FROM public.aegis_asset_group_members WHERE group_id = p_group);
+    RETURN;
+  END IF;
+
+  FOR r IN SELECT * FROM public.aegis_asset_group_rules WHERE group_id = p_group ORDER BY sort_order, created_at LOOP
+    v_rule := public.aegis_group_rule_matches('assets', g.organization_id, r.field, r.operator, r.value);
+    CONTINUE WHEN v_rule IS NULL;
+    IF v_first THEN
+      v_match := v_rule;
+      v_first := false;
+    ELSIF g.rule_logic = 'and' THEN
+      v_match := ARRAY(SELECT unnest(v_match) INTERSECT SELECT unnest(v_rule));
+    ELSE
+      v_match := ARRAY(SELECT unnest(v_match) UNION SELECT unnest(v_rule));
+    END IF;
+  END LOOP;
+  v_match := COALESCE(v_match, '{}'::uuid[]);
+
+  v_current := ARRAY(SELECT asset_id FROM public.aegis_asset_group_members
+                      WHERE group_id = p_group AND membership_source = 'dynamic');
+
+  FOR v_id IN SELECT unnest(v_match) EXCEPT SELECT unnest(v_current) LOOP
+    IF public.aegis_add_asset_group_member(p_group, v_id, p_actor, 'dynamic') THEN
+      v_added := v_added + 1;
+    END IF;
+  END LOOP;
+  FOR v_id IN SELECT unnest(v_current) EXCEPT SELECT unnest(v_match) LOOP
+    IF public.aegis_remove_asset_group_member(p_group, v_id, p_actor, 'no longer matches the group rules') THEN
+      v_removed := v_removed + 1;
+    END IF;
+  END LOOP;
+
+  UPDATE public.aegis_asset_groups SET last_evaluated_at = now(), updated_at = now() WHERE id = p_group;
+  RETURN QUERY SELECT v_added, v_removed, COALESCE(array_length(v_match, 1), 0) - v_added;
+END;
+$$;
+
+--
+-- Name: aegis_evaluate_group(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_evaluate_group(p_group uuid, p_actor uuid) RETURNS TABLE(added integer, removed integer, unchanged integer)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g         public.groups%ROWTYPE;
+  r         record;
+  v_rule    uuid[];
+  v_match   uuid[];
+  v_first   boolean := true;
+  v_current uuid[];
+  v_id      uuid;
+  v_added   integer := 0;
+  v_removed integer := 0;
+BEGIN
+  SELECT * INTO g FROM public.groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'aegis_evaluate_group: no such group' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF g.membership_type <> 'dynamic'
+     OR EXISTS (SELECT 1 FROM public.aegis_builtin_groups WHERE group_id = p_group) THEN
+    RETURN QUERY SELECT 0, 0, (SELECT count(*)::int FROM public.aegis_group_person_ids(p_group));
+    RETURN;
+  END IF;
+
+  FOR r IN SELECT * FROM public.group_rules WHERE group_id = p_group ORDER BY sort_order, created_at LOOP
+    v_rule := public.aegis_group_rule_matches('people', g.organization_id, r.field, r.operator, r.value);
+    CONTINUE WHEN v_rule IS NULL;
+    IF v_first THEN
+      v_match := v_rule;
+      v_first := false;
+    ELSIF g.rule_logic = 'and' THEN
+      v_match := ARRAY(SELECT unnest(v_match) INTERSECT SELECT unnest(v_rule));
+    ELSE
+      v_match := ARRAY(SELECT unnest(v_match) UNION SELECT unnest(v_rule));
+    END IF;
+  END LOOP;
+  v_match := COALESCE(v_match, '{}'::uuid[]);
+
+  v_current := ARRAY(SELECT person_id FROM public.group_members
+                      WHERE group_id = p_group AND membership_source = 'dynamic');
+
+  FOR v_id IN SELECT unnest(v_match) EXCEPT SELECT unnest(v_current) LOOP
+    IF public.aegis_add_group_member(p_group, v_id, p_actor, 'dynamic') THEN
+      v_added := v_added + 1;
+    END IF;
+  END LOOP;
+  FOR v_id IN SELECT unnest(v_current) EXCEPT SELECT unnest(v_match) LOOP
+    IF public.aegis_remove_group_member(p_group, v_id, p_actor, 'no longer matches the group rules') THEN
+      v_removed := v_removed + 1;
+    END IF;
+  END LOOP;
+
+  UPDATE public.groups SET last_evaluated_at = now() WHERE id = p_group;
+  RETURN QUERY SELECT v_added, v_removed, COALESCE(array_length(v_match, 1), 0) - v_added;
+END;
+$$;
+
+--
+-- Name: aegis_group_audit(uuid, uuid, text, text, text, uuid, text, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_group_audit(p_org uuid, p_actor uuid, p_action text, p_category text, p_entity_type text, p_entity_id uuid, p_entity_name text, p_old jsonb, p_new jsonb) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_user_id uuid;
+  v_email   text;
+  v_name    text;
+BEGIN
+  IF p_actor IS NOT NULL THEN
+    SELECT ac.id, ac.email, ac.name INTO v_user_id, v_email, v_name
+      FROM public.accounts ac WHERE ac.id = p_actor;
+  END IF;
+  INSERT INTO public.audit_log (
+    organization_id, actor_type, user_id, actor_email, actor_name, actor_ip,
+    action, action_category, entity_type, entity_id, entity_name,
+    old_values, new_values, success)
+  VALUES (
+    p_org,
+    CASE WHEN v_user_id IS NULL THEN 'system' ELSE 'user' END,
+    v_user_id, v_email, COALESCE(NULLIF(v_name, ''), v_email),
+    left(NULLIF(current_setting('aegis.actor_ip', true), ''), 45),
+    p_action, p_category, p_entity_type, p_entity_id, left(p_entity_name, 255),
+    p_old, p_new, true);
+END;
+$$;
+
+--
+-- Name: aegis_group_person_ids(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_group_person_ids(p_group uuid) RETURNS SETOF uuid
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT p.id
+    FROM public.aegis_builtin_groups b
+    JOIN public.people p ON p.organization_id = b.organization_id
+   WHERE b.group_id = p_group AND b.builtin = 'all_staff'
+     AND p.person_type = 'staff' AND p.deleted_at IS NULL
+  UNION ALL
+  SELECT gm.person_id
+    FROM public.group_members gm
+   WHERE gm.group_id = p_group
+     AND NOT EXISTS (SELECT 1 FROM public.aegis_builtin_groups b WHERE b.group_id = p_group);
+$$;
+
+--
+-- Name: aegis_group_rule_fields(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_group_rule_fields() RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT ARRAY['department_id', 'location_id', 'job_title_id', 'employment_type_id',
+               'company_id', 'person_type', 'email', 'reports_to_id'];
+$$;
+
+--
+-- Name: aegis_group_rule_matches(text, uuid, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_group_rule_matches(p_table text, p_org uuid, p_field text, p_operator text, p_value text) RETURNS uuid[]
+    LANGUAGE plpgsql STABLE
+    AS $_$
+DECLARE
+  v_sql  text;
+  v_col  text := quote_ident(p_field);
+  v_out  uuid[];
+BEGIN
+  IF p_table = 'people' THEN
+    IF NOT (p_field = ANY (public.aegis_group_rule_fields())) THEN RETURN NULL; END IF;
+    v_sql := 'SELECT id FROM public.people WHERE organization_id = $1 AND deleted_at IS NULL';
+  ELSIF p_table = 'assets' THEN
+    IF NOT (p_field = ANY (public.aegis_asset_group_rule_fields())) THEN RETURN NULL; END IF;
+    v_sql := 'SELECT id FROM public.assets WHERE organization_id = $1 AND COALESCE(is_deleted, false) = false';
+  ELSE
+    RAISE EXCEPTION 'aegis_group_rule_matches: unknown table %', p_table;
+  END IF;
+
+  CASE p_operator
+    WHEN 'equals' THEN v_sql := v_sql || ' AND ' || v_col || '::text = $2';
+    WHEN 'not_equals' THEN v_sql := v_sql || ' AND ' || v_col || '::text IS DISTINCT FROM $2';
+    WHEN 'contains' THEN v_sql := v_sql || ' AND ' || v_col || '::text ILIKE ''%'' || $2 || ''%''';
+    WHEN 'starts_with' THEN v_sql := v_sql || ' AND ' || v_col || '::text ILIKE $2 || ''%''';
+    WHEN 'in_list' THEN v_sql := v_sql || ' AND ' || v_col || '::text = ANY (ARRAY(SELECT jsonb_array_elements_text($2::jsonb)))';
+    WHEN 'is_empty' THEN v_sql := v_sql || ' AND (' || v_col || ' IS NULL OR ' || v_col || '::text = '''')';
+    WHEN 'is_not_empty' THEN v_sql := v_sql || ' AND ' || v_col || ' IS NOT NULL AND ' || v_col || '::text <> ''''';
+    WHEN 'is_under' THEN
+      IF p_field = 'department_id' THEN
+        v_sql := v_sql || ' AND department_id IN (WITH RECURSIVE t AS (
+                   SELECT id FROM public.departments WHERE id = $2::uuid
+                   UNION ALL SELECT d.id FROM public.departments d JOIN t ON d.parent_id = t.id)
+                 SELECT id FROM t)';
+      ELSIF p_field = 'location_id' THEN
+        v_sql := v_sql || ' AND location_id IN (WITH RECURSIVE t AS (
+                   SELECT id FROM public.locations WHERE id = $2::uuid
+                   UNION ALL SELECT l.id FROM public.locations l JOIN t ON l.parent_id = t.id)
+                 SELECT id FROM t)';
+      ELSE
+        RETURN NULL;
+      END IF;
+    ELSE
+      RETURN NULL;
+  END CASE;
+
+  EXECUTE 'SELECT ARRAY(' || v_sql || ')' INTO v_out USING p_org, p_value;
+  RETURN COALESCE(v_out, '{}'::uuid[]);
+END;
+$_$;
+
+--
 -- Name: aegis_location_ancestor(uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -426,6 +796,78 @@ CREATE FUNCTION public.aegis_location_ancestor(p_location_id uuid, p_type text) 
      WHERE up.depth < 10
   )
   SELECT name FROM up WHERE type = p_type ORDER BY depth LIMIT 1;
+$$;
+
+--
+-- Name: aegis_person_group_ids(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_person_group_ids(p_person uuid) RETURNS uuid[]
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT COALESCE(array_agg(DISTINCT g.id), '{}'::uuid[])
+    FROM (
+      SELECT gm.group_id AS id FROM public.group_members gm WHERE gm.person_id = p_person
+      UNION
+      SELECT b.group_id
+        FROM public.aegis_builtin_groups b
+        JOIN public.people p ON p.id = p_person AND p.organization_id = b.organization_id
+       WHERE b.builtin = 'all_staff' AND p.person_type = 'staff' AND p.deleted_at IS NULL
+    ) g;
+$$;
+
+--
+-- Name: aegis_remove_asset_group_member(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_remove_asset_group_member(p_group uuid, p_asset uuid, p_actor uuid, p_reason text DEFAULT NULL::text) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g     public.aegis_asset_groups%ROWTYPE;
+  v_row public.aegis_asset_group_members%ROWTYPE;
+BEGIN
+  SELECT * INTO g FROM public.aegis_asset_groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  DELETE FROM public.aegis_asset_group_members WHERE group_id = p_group AND asset_id = p_asset
+  RETURNING * INTO v_row;
+  IF v_row.id IS NULL THEN
+    RETURN false;
+  END IF;
+  PERFORM public.aegis_group_audit(g.organization_id, p_actor, 'asset_group_member.remove', 'delete',
+    'asset_group', g.id, g.name, to_jsonb(v_row),
+    CASE WHEN p_reason IS NULL THEN NULL ELSE jsonb_build_object('reason', left(p_reason, 255)) END);
+  RETURN true;
+END;
+$$;
+
+--
+-- Name: aegis_remove_group_member(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_remove_group_member(p_group uuid, p_person uuid, p_actor uuid, p_reason text DEFAULT NULL::text) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  g     public.groups%ROWTYPE;
+  v_row public.group_members%ROWTYPE;
+BEGIN
+  SELECT * INTO g FROM public.groups WHERE id = p_group;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  DELETE FROM public.group_members WHERE group_id = p_group AND person_id = p_person
+  RETURNING * INTO v_row;
+  IF v_row.id IS NULL THEN
+    RETURN false;
+  END IF;
+  PERFORM public.aegis_group_audit(g.organization_id, p_actor, 'group_member.remove', 'delete',
+    'group', g.id, g.name, to_jsonb(v_row),
+    CASE WHEN p_reason IS NULL THEN NULL ELSE jsonb_build_object('reason', left(p_reason, 255)) END);
+  RETURN true;
+END;
 $$;
 
 --
@@ -918,151 +1360,6 @@ BEGIN
             ELSE 'Feature enabled'
         END
     );
-END;
-$$;
-
---
--- Name: evaluate_dynamic_group(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.evaluate_dynamic_group(p_group_id uuid) RETURNS TABLE(added integer, removed integer, unchanged integer)
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_group RECORD;
-    v_rule RECORD;
-    v_matching_ids UUID[];
-    v_rule_matches UUID[];
-    v_current_dynamic UUID[];
-    v_to_add UUID[];
-    v_to_remove UUID[];
-    v_added INT := 0;
-    v_removed INT := 0;
-    v_unchanged INT := 0;
-    v_first_rule BOOLEAN := true;
-    v_sql TEXT;
-BEGIN
-    SELECT * INTO v_group FROM dynamic_groups WHERE id = p_group_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Group not found';
-    END IF;
-
-    FOR v_rule IN
-        SELECT * FROM dynamic_group_rules WHERE group_id = p_group_id ORDER BY sort_order
-    LOOP
-        IF v_group.group_type = 'asset' THEN
-            v_sql := 'SELECT id FROM assets WHERE organization_id = ' ||
-                     quote_literal(v_group.organization_id);
-        ELSE
-            v_sql := 'SELECT id FROM people WHERE organization_id = ' ||
-                     quote_literal(v_group.organization_id) ||
-                     ' AND deleted_at IS NULL';
-        END IF;
-
-        CASE v_rule.operator
-            WHEN 'equals' THEN
-                v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || '::text = ' || quote_literal(v_rule.value);
-            WHEN 'not_equals' THEN
-                v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || '::text != ' || quote_literal(v_rule.value);
-            WHEN 'contains' THEN
-                v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || '::text ILIKE ' || quote_literal('%' || v_rule.value || '%');
-            WHEN 'starts_with' THEN
-                v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || '::text ILIKE ' || quote_literal(v_rule.value || '%');
-            WHEN 'in_list' THEN
-                v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || '::text = ANY(ARRAY(SELECT jsonb_array_elements_text(' || quote_literal(v_rule.value) || '::jsonb)))';
-            WHEN 'is_empty' THEN
-                v_sql := v_sql || ' AND (' || quote_ident(v_rule.field_name) || ' IS NULL OR ' || quote_ident(v_rule.field_name) || '::text = '''')';
-            WHEN 'is_not_empty' THEN
-                v_sql := v_sql || ' AND ' || quote_ident(v_rule.field_name) || ' IS NOT NULL AND ' || quote_ident(v_rule.field_name) || '::text != ''''';
-            WHEN 'is_under' THEN
-                IF v_rule.field_name = 'department_id' THEN
-                    v_sql := v_sql || ' AND department_id IN (
-                        WITH RECURSIVE dept_tree AS (
-                            SELECT id FROM departments WHERE id = ' || quote_literal(v_rule.value) || '::uuid
-                            UNION ALL
-                            SELECT d.id FROM departments d JOIN dept_tree dt ON d.parent_id = dt.id
-                        ) SELECT id FROM dept_tree
-                    )';
-                ELSIF v_rule.field_name = 'location_id' THEN
-                    v_sql := v_sql || ' AND location_id IN (
-                        WITH RECURSIVE loc_tree AS (
-                            SELECT id FROM locations WHERE id = ' || quote_literal(v_rule.value) || '::uuid
-                            UNION ALL
-                            SELECT l.id FROM locations l JOIN loc_tree lt ON l.parent_id = lt.id
-                        ) SELECT id FROM loc_tree
-                    )';
-                ELSE
-                    CONTINUE;
-                END IF;
-            ELSE
-                CONTINUE;
-        END CASE;
-
-        EXECUTE 'SELECT ARRAY(' || v_sql || ')' INTO v_rule_matches;
-
-        IF v_first_rule THEN
-            v_matching_ids := v_rule_matches;
-            v_first_rule := false;
-        ELSIF v_group.rule_logic = 'AND' THEN
-            SELECT ARRAY(SELECT unnest(v_matching_ids) INTERSECT SELECT unnest(v_rule_matches)) INTO v_matching_ids;
-        ELSE
-            SELECT ARRAY(SELECT DISTINCT unnest(v_matching_ids) UNION SELECT unnest(v_rule_matches)) INTO v_matching_ids;
-        END IF;
-    END LOOP;
-
-    IF v_matching_ids IS NULL THEN
-        v_matching_ids := ARRAY[]::UUID[];
-    END IF;
-
-    IF v_group.group_type = 'asset' THEN
-        SELECT ARRAY(
-            SELECT asset_id FROM dynamic_group_members
-            WHERE group_id = p_group_id AND membership_source = 'dynamic' AND is_active = true
-        ) INTO v_current_dynamic;
-    ELSE
-        SELECT ARRAY(
-            SELECT contact_id FROM dynamic_group_members
-            WHERE group_id = p_group_id AND membership_source = 'dynamic' AND is_active = true
-        ) INTO v_current_dynamic;
-    END IF;
-    IF v_current_dynamic IS NULL THEN
-        v_current_dynamic := ARRAY[]::UUID[];
-    END IF;
-
-    SELECT ARRAY(SELECT unnest(v_matching_ids) EXCEPT SELECT unnest(v_current_dynamic)) INTO v_to_add;
-    SELECT ARRAY(SELECT unnest(v_current_dynamic) EXCEPT SELECT unnest(v_matching_ids)) INTO v_to_remove;
-
-    IF v_group.group_type = 'asset' THEN
-        INSERT INTO dynamic_group_members (group_id, asset_id, membership_source, rule_matched_at)
-        SELECT p_group_id, unnest(v_to_add), 'dynamic', NOW()
-        ON CONFLICT (group_id, asset_id) DO UPDATE SET is_active = true, rule_matched_at = NOW(), removed_at = NULL;
-    ELSE
-        INSERT INTO dynamic_group_members (group_id, contact_id, membership_source, rule_matched_at)
-        SELECT p_group_id, unnest(v_to_add), 'dynamic', NOW()
-        ON CONFLICT (group_id, contact_id) DO UPDATE SET is_active = true, rule_matched_at = NOW(), removed_at = NULL;
-    END IF;
-    v_added := COALESCE(array_length(v_to_add, 1), 0);
-
-    UPDATE dynamic_group_members
-    SET is_active = false, removed_at = NOW()
-    WHERE group_id = p_group_id
-      AND membership_source = 'dynamic'
-      AND is_active = true
-      AND (
-          (v_group.group_type = 'asset' AND asset_id = ANY(v_to_remove)) OR
-          (v_group.group_type <> 'asset' AND contact_id = ANY(v_to_remove))
-      );
-    v_removed := COALESCE(array_length(v_to_remove, 1), 0);
-
-    v_unchanged := COALESCE(array_length(v_matching_ids, 1), 0) - v_added;
-
-    UPDATE dynamic_groups
-    SET last_evaluated_at = NOW(),
-        member_count = (SELECT COUNT(*) FROM dynamic_group_members WHERE group_id = p_group_id AND is_active = true),
-        updated_at = NOW()
-    WHERE id = p_group_id;
-
-    RETURN QUERY SELECT v_added, v_removed, v_unchanged;
 END;
 $$;
 
@@ -1886,7 +2183,7 @@ CREATE FUNCTION public.person_erasure_impact(p_person_id uuid) RETURNS jsonb
                         WHERE t.contact_id = p_person_id AND ts.name IN ('Closed', 'Resolved')),
     'credentials', (SELECT COUNT(*) FROM item_links il WHERE il.a_type = 'contact' AND il.a_id = p_person_id AND il.b_type = 'credential'),
     'kb_articles', (SELECT COUNT(*) FROM kb_contributors WHERE contact_id = p_person_id),
-    'group_memberships', (SELECT COUNT(*) FROM dynamic_group_members WHERE contact_id = p_person_id AND is_active = true),
+    'group_memberships', (SELECT COUNT(*) FROM group_members WHERE person_id = p_person_id),
     'documents', (SELECT COUNT(*) FROM documents d JOIN accounts ac ON ac.id = d.created_by WHERE ac.person_id = p_person_id),
     'asset_assignments', (SELECT COUNT(*) FROM item_links il WHERE il.a_type = 'asset' AND il.b_type = 'contact' AND il.b_id = p_person_id),
     'onboarding_requests', (SELECT COUNT(*) FROM onboarding_requests WHERE contact_id = p_person_id),
@@ -1984,6 +2281,8 @@ DECLARE
     v_person_department_id UUID;
     v_person_job_title_id UUID;
     v_person_employment_type_id UUID;
+    v_person_id UUID := p_contact_id;
+    v_person_group_ids UUID[] := '{}';
 BEGIN
     -- Staff (may read `internal` articles): admin:full or ticket access team
     -- or all, the same rule as lib/access-policy.ts and lib/kb-visibility.ts.
@@ -1997,6 +2296,15 @@ BEGIN
                v_person_job_title_id, v_person_employment_type_id
           FROM people p
          WHERE p.id = p_contact_id;
+    END IF;
+
+    -- Groups (private articles): the viewer's person, from the contact or the
+    -- account. lib/kb-visibility.ts resolves it the same way.
+    IF v_person_id IS NULL AND p_user_id IS NOT NULL THEN
+        SELECT ac.person_id INTO v_person_id FROM accounts ac WHERE ac.id = p_user_id;
+    END IF;
+    IF v_person_id IS NOT NULL THEN
+        v_person_group_ids := aegis_person_group_ids(v_person_id);
     END IF;
 
     RETURN QUERY
@@ -2058,6 +2366,7 @@ BEGIN
                   OR (v_person_department_id IS NOT NULL AND v_person_department_id = ANY(a.visible_to_departments))
                   OR (v_person_job_title_id IS NOT NULL AND v_person_job_title_id = ANY(a.visible_to_job_titles))
                   OR (v_person_employment_type_id IS NOT NULL AND v_person_employment_type_id = ANY(a.visible_to_employment_types))
+                  OR a.visible_to_groups && v_person_group_ids
               )
           )
       )
@@ -2449,7 +2758,7 @@ CREATE TABLE public.aegis_account_details (
     msp_pairing_key_id uuid,
     key_version bigint DEFAULT 0 NOT NULL,
     CONSTRAINT aegis_account_details_msp_needs_pairing CHECK ((((user_origin)::text = 'customer_native'::text) OR (msp_pairing_key_id IS NOT NULL))),
-    CONSTRAINT aegis_account_details_user_origin_check CHECK (((user_origin)::text = ANY ((ARRAY['msp_provisioned'::character varying, 'customer_native'::character varying, 'customer_linked_to_msp'::character varying])::text[])))
+    CONSTRAINT aegis_account_details_user_origin_check CHECK (((user_origin)::text = ANY (ARRAY[('msp_provisioned'::character varying)::text, ('customer_native'::character varying)::text, ('customer_linked_to_msp'::character varying)::text])))
 );
 
 --
@@ -2499,6 +2808,75 @@ CREATE TABLE public.aegis_api_key_details (
 --
 
 COMMENT ON TABLE public.aegis_api_key_details IS 'Aegis-only fields of an API key: AI context, provider, cascade parent.';
+
+--
+-- Name: aegis_asset_group_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aegis_asset_group_members (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    group_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    membership_source text DEFAULT 'assigned'::text NOT NULL,
+    rule_matched_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    CONSTRAINT aegis_asset_group_members_source_check CHECK ((membership_source = ANY (ARRAY['assigned'::text, 'dynamic'::text])))
+);
+
+--
+-- Name: aegis_asset_group_rules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aegis_asset_group_rules (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    group_id uuid NOT NULL,
+    field text NOT NULL,
+    operator text NOT NULL,
+    value text,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid
+);
+
+--
+-- Name: aegis_asset_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aegis_asset_groups (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    name text NOT NULL,
+    description text,
+    membership_type text DEFAULT 'assigned'::text NOT NULL,
+    rule_logic text DEFAULT 'and'::text NOT NULL,
+    refresh_interval_minutes integer,
+    last_evaluated_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    CONSTRAINT aegis_asset_groups_membership_type_check CHECK ((membership_type = ANY (ARRAY['assigned'::text, 'dynamic'::text]))),
+    CONSTRAINT aegis_asset_groups_refresh_interval_positive CHECK (((refresh_interval_minutes IS NULL) OR (refresh_interval_minutes > 0))),
+    CONSTRAINT aegis_asset_groups_rule_logic_check CHECK ((rule_logic = ANY (ARRAY['and'::text, 'or'::text])))
+);
+
+--
+-- Name: aegis_builtin_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aegis_builtin_groups (
+    group_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    builtin text NOT NULL,
+    CONSTRAINT aegis_builtin_groups_builtin_check CHECK ((builtin = 'all_staff'::text))
+);
+
+--
+-- Name: TABLE aegis_builtin_groups; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.aegis_builtin_groups IS 'Groups Aegis creates itself. all_staff: membership is computed (every staff person not deleted), never stored in group_members.';
 
 --
 -- Name: aegis_company_details; Type: TABLE; Schema: public; Owner: -
@@ -2618,7 +2996,7 @@ COMMENT ON TABLE public.aegis_person_embeddings IS 'Search vectors for people (A
 CREATE TABLE public.aegis_role_settings (
     role_id uuid NOT NULL,
     ticket_access character varying(10) DEFAULT 'own'::character varying NOT NULL,
-    CONSTRAINT aegis_role_settings_ticket_access_check CHECK (((ticket_access)::text = ANY ((ARRAY['own'::character varying, 'team'::character varying, 'all'::character varying])::text[])))
+    CONSTRAINT aegis_role_settings_ticket_access_check CHECK (((ticket_access)::text = ANY (ARRAY[('own'::character varying)::text, ('team'::character varying)::text, ('all'::character varying)::text])))
 );
 
 --
@@ -3741,59 +4119,6 @@ CREATE TABLE public.domains (
 );
 
 --
--- Name: dynamic_group_members; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dynamic_group_members (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    group_id uuid NOT NULL,
-    contact_id uuid,
-    user_id uuid,
-    asset_id uuid,
-    membership_source character varying(20) DEFAULT 'dynamic'::character varying NOT NULL,
-    rule_matched_at timestamp with time zone,
-    is_active boolean DEFAULT true,
-    joined_at timestamp with time zone DEFAULT now(),
-    removed_at timestamp with time zone
-);
-
---
--- Name: dynamic_group_rules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dynamic_group_rules (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    group_id uuid NOT NULL,
-    field_name character varying(100) NOT NULL,
-    operator character varying(30) NOT NULL,
-    value text,
-    sort_order integer DEFAULT 0,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
---
--- Name: dynamic_groups; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.dynamic_groups (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    description text,
-    group_type character varying(50) DEFAULT 'user'::character varying NOT NULL,
-    membership_type character varying(20) DEFAULT 'dynamic'::character varying NOT NULL,
-    rule_logic character varying(10) DEFAULT 'AND'::character varying,
-    refresh_interval_minutes integer DEFAULT 60,
-    last_evaluated_at timestamp with time zone,
-    member_count integer DEFAULT 0,
-    is_active boolean DEFAULT true,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    created_by uuid
-);
-
---
 -- Name: email_attempts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4195,6 +4520,7 @@ CREATE TABLE public.kb_articles (
     visible_to_departments uuid[] DEFAULT '{}'::uuid[],
     visible_to_job_titles uuid[] DEFAULT '{}'::uuid[],
     content_format character varying(20) DEFAULT 'html'::character varying NOT NULL,
+    visible_to_groups uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     CONSTRAINT kb_articles_article_type_chk CHECK (((article_type)::text = ANY (ARRAY[('standard'::character varying)::text, ('policy'::character varying)::text, ('procedure'::character varying)::text, ('training'::character varying)::text]))),
     CONSTRAINT kb_articles_content_format_chk CHECK (((content_format)::text = ANY (ARRAY[('html'::character varying)::text, ('markdown'::character varying)::text]))),
     CONSTRAINT kb_articles_required_for_audience_kind_chk CHECK (((required_for_audience_kind)::text = ANY (ARRAY[('none'::character varying)::text, ('internal'::character varying)::text, ('targeted'::character varying)::text])))
@@ -5776,6 +6102,48 @@ ALTER TABLE ONLY public.aegis_api_key_details
     ADD CONSTRAINT aegis_api_key_details_pkey PRIMARY KEY (api_key_id);
 
 --
+-- Name: aegis_asset_group_members aegis_asset_group_members_group_asset_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_members
+    ADD CONSTRAINT aegis_asset_group_members_group_asset_key UNIQUE (group_id, asset_id);
+
+--
+-- Name: aegis_asset_group_members aegis_asset_group_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_members
+    ADD CONSTRAINT aegis_asset_group_members_pkey PRIMARY KEY (id);
+
+--
+-- Name: aegis_asset_group_rules aegis_asset_group_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_rules
+    ADD CONSTRAINT aegis_asset_group_rules_pkey PRIMARY KEY (id);
+
+--
+-- Name: aegis_asset_groups aegis_asset_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_groups
+    ADD CONSTRAINT aegis_asset_groups_pkey PRIMARY KEY (id);
+
+--
+-- Name: aegis_builtin_groups aegis_builtin_groups_org_builtin_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_builtin_groups
+    ADD CONSTRAINT aegis_builtin_groups_org_builtin_key UNIQUE (organization_id, builtin);
+
+--
+-- Name: aegis_builtin_groups aegis_builtin_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_builtin_groups
+    ADD CONSTRAINT aegis_builtin_groups_pkey PRIMARY KEY (group_id);
+
+--
 -- Name: aegis_company_details aegis_company_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6222,55 +6590,6 @@ ALTER TABLE ONLY public.documents
 
 ALTER TABLE ONLY public.domains
     ADD CONSTRAINT domains_pkey PRIMARY KEY (id);
-
---
--- Name: dynamic_group_members dynamic_group_members_group_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_group_id_asset_id_key UNIQUE (group_id, asset_id);
-
---
--- Name: dynamic_group_members dynamic_group_members_group_id_contact_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_group_id_contact_id_key UNIQUE (group_id, contact_id);
-
---
--- Name: dynamic_group_members dynamic_group_members_group_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_group_id_user_id_key UNIQUE (group_id, user_id);
-
---
--- Name: dynamic_group_members dynamic_group_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_pkey PRIMARY KEY (id);
-
---
--- Name: dynamic_group_rules dynamic_group_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_pkey PRIMARY KEY (id);
-
---
--- Name: dynamic_groups dynamic_groups_organization_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_groups
-    ADD CONSTRAINT dynamic_groups_organization_id_name_key UNIQUE (organization_id, name);
-
---
--- Name: dynamic_groups dynamic_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_groups
-    ADD CONSTRAINT dynamic_groups_pkey PRIMARY KEY (id);
 
 --
 -- Name: email_attempts email_attempts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -6955,6 +7274,24 @@ CREATE INDEX aegis_account_details_msp_pairing_key_id_idx ON public.aegis_accoun
 --
 
 CREATE INDEX aegis_api_key_details_parent_key_id_idx ON public.aegis_api_key_details USING btree (parent_key_id) WHERE (parent_key_id IS NOT NULL);
+
+--
+-- Name: aegis_asset_group_members_asset_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX aegis_asset_group_members_asset_id_idx ON public.aegis_asset_group_members USING btree (asset_id);
+
+--
+-- Name: aegis_asset_group_rules_group_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX aegis_asset_group_rules_group_id_idx ON public.aegis_asset_group_rules USING btree (group_id);
+
+--
+-- Name: aegis_asset_groups_organization_name_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX aegis_asset_groups_organization_name_key ON public.aegis_asset_groups USING btree (organization_id, lower(name));
 
 --
 -- Name: aegis_location_details_company_id_idx; Type: INDEX; Schema: public; Owner: -
@@ -7675,54 +8012,6 @@ CREATE INDEX idx_domains_expires ON public.domains USING btree (expires_at);
 --
 
 CREATE INDEX idx_domains_organization ON public.domains USING btree (organization_id);
-
---
--- Name: idx_dynamic_group_members_asset; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_group_members_asset ON public.dynamic_group_members USING btree (asset_id) WHERE (is_active = true);
-
---
--- Name: idx_dynamic_group_members_contact; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_group_members_contact ON public.dynamic_group_members USING btree (contact_id) WHERE (is_active = true);
-
---
--- Name: idx_dynamic_group_members_group; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_group_members_group ON public.dynamic_group_members USING btree (group_id) WHERE (is_active = true);
-
---
--- Name: idx_dynamic_group_members_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_group_members_user ON public.dynamic_group_members USING btree (user_id) WHERE (is_active = true);
-
---
--- Name: idx_dynamic_group_rules_group; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_group_rules_group ON public.dynamic_group_rules USING btree (group_id);
-
---
--- Name: idx_dynamic_groups_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_groups_org ON public.dynamic_groups USING btree (organization_id);
-
---
--- Name: idx_dynamic_groups_refresh; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_groups_refresh ON public.dynamic_groups USING btree (last_evaluated_at) WHERE (((membership_type)::text = 'dynamic'::text) AND (refresh_interval_minutes > 0));
-
---
--- Name: idx_dynamic_groups_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_dynamic_groups_type ON public.dynamic_groups USING btree (group_type);
 
 --
 -- Name: idx_email_attempts_attempted_at; Type: INDEX; Schema: public; Owner: -
@@ -9158,6 +9447,69 @@ ALTER TABLE ONLY public.aegis_api_key_details
     ADD CONSTRAINT aegis_api_key_details_parent_key_id_fkey FOREIGN KEY (parent_key_id) REFERENCES public.api_keys(id) ON DELETE RESTRICT;
 
 --
+-- Name: aegis_asset_group_members aegis_asset_group_members_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_members
+    ADD CONSTRAINT aegis_asset_group_members_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
+
+--
+-- Name: aegis_asset_group_members aegis_asset_group_members_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_members
+    ADD CONSTRAINT aegis_asset_group_members_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_asset_group_members aegis_asset_group_members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_members
+    ADD CONSTRAINT aegis_asset_group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.aegis_asset_groups(id) ON DELETE CASCADE;
+
+--
+-- Name: aegis_asset_group_rules aegis_asset_group_rules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_rules
+    ADD CONSTRAINT aegis_asset_group_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_asset_group_rules aegis_asset_group_rules_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_group_rules
+    ADD CONSTRAINT aegis_asset_group_rules_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.aegis_asset_groups(id) ON DELETE CASCADE;
+
+--
+-- Name: aegis_asset_groups aegis_asset_groups_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_groups
+    ADD CONSTRAINT aegis_asset_groups_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_asset_groups aegis_asset_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_asset_groups
+    ADD CONSTRAINT aegis_asset_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_builtin_groups aegis_builtin_groups_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_builtin_groups
+    ADD CONSTRAINT aegis_builtin_groups_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_builtin_groups aegis_builtin_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_builtin_groups
+    ADD CONSTRAINT aegis_builtin_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
 -- Name: aegis_company_details aegis_company_details_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9750,7 +10102,7 @@ ALTER TABLE ONLY public.delegation_rules
 --
 
 ALTER TABLE ONLY public.delegation_rules
-    ADD CONSTRAINT delegation_rules_target_group_id_fkey FOREIGN KEY (target_group_id) REFERENCES public.dynamic_groups(id) ON DELETE SET NULL;
+    ADD CONSTRAINT delegation_rules_target_group_id_fkey FOREIGN KEY (target_group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
 
 --
 -- Name: delegation_transfers delegation_transfers_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9898,55 +10250,6 @@ ALTER TABLE ONLY public.domains
 
 ALTER TABLE ONLY public.domains
     ADD CONSTRAINT domains_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: dynamic_group_members dynamic_group_members_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.assets(id) ON DELETE CASCADE;
-
---
--- Name: dynamic_group_members dynamic_group_members_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.people(id) ON DELETE RESTRICT;
-
---
--- Name: dynamic_group_members dynamic_group_members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.dynamic_groups(id) ON DELETE CASCADE;
-
---
--- Name: dynamic_group_members dynamic_group_members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_members
-    ADD CONSTRAINT dynamic_group_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: dynamic_group_rules dynamic_group_rules_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_group_rules
-    ADD CONSTRAINT dynamic_group_rules_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.dynamic_groups(id) ON DELETE CASCADE;
-
---
--- Name: dynamic_groups dynamic_groups_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_groups
-    ADD CONSTRAINT dynamic_groups_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: dynamic_groups dynamic_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.dynamic_groups
-    ADD CONSTRAINT dynamic_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: email_attempts email_attempts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -11198,7 +11501,7 @@ ALTER TABLE ONLY public.user_tasks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict eMsl1BlVeIATNFNQchFUGfFCxlyRBZTbRewPLeWwrjCSy95BmmuxAUxJmfoetre
+\unrestrict Dwby3QNqjkTHkYGhauOOJqVOk3v0DQnimZYg87ZVFQZ4KEfTa1W90mPgSHua7dg
 
 -- ======== END DUMP ========
 
