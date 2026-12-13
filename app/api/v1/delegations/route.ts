@@ -1,12 +1,13 @@
 import { auth } from '@/lib/auth'
 import { requirePermission } from '@/lib/access'
-import { pool, query, queryOne } from '@/lib/db'
+import { query, queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { badRequest, conflict, created, notFound, pageOf, readJson, readListQuery, serverError, unauthorized } from '@/lib/api-reply'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
 /**
- * GET /api/portal/delegations
+ * GET /api/v1/delegations
  *
  * List delegations where current user is delegator or delegate.
  * Returns active and upcoming delegations.
@@ -14,11 +15,11 @@ import { z } from 'zod'
 export async function GET(request: Request) {
   const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
+  const q = readListQuery(request)
+  if (q instanceof NextResponse) return q
   try {
     const session = await auth.api.getSession({ headers: request.headers })
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    if (!session) return unauthorized()
 
     const orgId = await getOrgId()
 
@@ -26,9 +27,7 @@ export async function GET(request: Request) {
       `SELECT id FROM accounts WHERE email = $1 LIMIT 1`,
       [session.user.email]
     )
-    if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
-    }
+    if (!itsmUser) return notFound('User not found')
 
     const delegations = await query<{
       id: string
@@ -60,25 +59,23 @@ export async function GET(request: Request) {
       [orgId, itsmUser.id]
     )
 
-    return NextResponse.json({
-      delegations: delegations.map((d) => ({
-        id: d.id,
-        delegatorId: d.delegator_id,
-        delegatorName: d.delegator_name?.trim(),
-        delegateId: d.delegate_id,
-        delegateName: d.delegate_name?.trim(),
-        scope: d.scope,
-        reason: d.reason,
-        startsAt: d.starts_at,
-        endsAt: d.ends_at,
-        isActive: d.is_active,
-        createdAt: d.created_at,
-        isMine: d.delegator_id === itsmUser.id,
-      })),
-    })
+    return pageOf(delegations.map((d) => ({
+      id: d.id,
+      delegator_id: d.delegator_id,
+      delegator_name: d.delegator_name?.trim(),
+      delegate_id: d.delegate_id,
+      delegate_name: d.delegate_name?.trim(),
+      scope: d.scope,
+      reason: d.reason,
+      starts_at: d.starts_at,
+      ends_at: d.ends_at,
+      is_active: d.is_active,
+      created_at: d.created_at,
+      is_mine: d.delegator_id === itsmUser.id,
+    })), q)
   } catch (error) {
     console.error('Error fetching delegations:', error)
-    return NextResponse.json({ error: 'Failed to fetch delegations' }, { status: 500 })
+    return serverError('Failed to fetch delegations')
   }
 }
 
@@ -91,7 +88,7 @@ const CreateDelegationSchema = z.object({
 })
 
 /**
- * POST /api/portal/delegations
+ * POST /api/v1/delegations
  *
  * Create a new delegation. Validates no self-delegation,
  * same org, valid date range, no overlapping active delegations.
@@ -101,9 +98,7 @@ export async function POST(request: NextRequest) {
   if (guard instanceof NextResponse) return guard
   try {
     const session = await auth.api.getSession({ headers: request.headers })
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    if (!session) return unauthorized()
 
     const orgId = await getOrgId()
 
@@ -111,31 +106,24 @@ export async function POST(request: NextRequest) {
       `SELECT id FROM accounts WHERE email = $1 LIMIT 1`,
       [session.user.email]
     )
-    if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
-    }
+    if (!itsmUser) return notFound('User not found')
 
-    const body = await request.json()
+    const body = await readJson(request)
+    if (body instanceof NextResponse) return body
     const parsed = CreateDelegationSchema.safeParse(body)
-    if (!parsed.success) {
-      return NextResponse.json({ error: 'Invalid input', details: parsed.error.flatten() }, { status: 400 })
-    }
+    if (!parsed.success) return badRequest('Invalid input', parsed.error.flatten())
 
     const { delegate_id, scope, reason, starts_at, ends_at } = parsed.data
 
     // No self-delegation
-    if (delegate_id === itsmUser.id) {
-      return NextResponse.json({ error: 'Cannot delegate to yourself' }, { status: 400 })
-    }
+    if (delegate_id === itsmUser.id) return badRequest('Cannot delegate to yourself')
 
     // Validate delegate exists in same org
     const delegate = await queryOne<{ id: string }>(
       `SELECT id FROM accounts WHERE id = $1 AND organization_id = $2`,
       [delegate_id, orgId]
     )
-    if (!delegate) {
-      return NextResponse.json({ error: 'Delegate not found in organization' }, { status: 404 })
-    }
+    if (!delegate) return notFound('Delegate not found in organization')
 
     // Check for overlapping active delegations
     const overlap = await queryOne<{ id: string }>(
@@ -148,9 +136,7 @@ export async function POST(request: NextRequest) {
        LIMIT 1`,
       [orgId, itsmUser.id, starts_at, ends_at]
     )
-    if (overlap) {
-      return NextResponse.json({ error: 'Overlapping delegation already exists' }, { status: 409 })
-    }
+    if (overlap) return conflict('Overlapping delegation already exists')
 
     const result = await queryOne<{ id: string }>(
       `INSERT INTO user_delegations
@@ -160,9 +146,9 @@ export async function POST(request: NextRequest) {
       [orgId, itsmUser.id, delegate_id, scope, reason || null, starts_at, ends_at]
     )
 
-    return NextResponse.json({ id: result!.id }, { status: 201 })
+    return created({ id: result!.id })
   } catch (error) {
     console.error('Error creating delegation:', error)
-    return NextResponse.json({ error: 'Failed to create delegation' }, { status: 500 })
+    return serverError('Failed to create delegation')
   }
 }

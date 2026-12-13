@@ -10,6 +10,7 @@ import GlobalSearch from '@/components/GlobalSearch'
 import { FeatureProvider, useFeatures } from '@/lib/hooks/useFeatures'
 import { FEATURES } from '@/lib/features'
 import { VendorFooter } from '@/components/VendorFooter'
+import { api } from '@/lib/api-client'
 
 interface NavItem {
   name: string
@@ -387,10 +388,7 @@ function PortalShell({
 
   const fetchPermissions = async () => {
     try {
-      const res = await fetch('/api/portal/permissions')
-      if (res.ok) {
-        setPermissions(await res.json())
-      }
+      setPermissions(await api<{ permissions: string[]; ticketAccess: string; adminAccess: boolean }>('/api/v1/permissions'))
     } catch { /* non-critical */ }
   }
 

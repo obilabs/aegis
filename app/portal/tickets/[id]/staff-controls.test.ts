@@ -5,7 +5,7 @@
  * Edit, the Internal Note tab, Tasks and the link editor; each click was
  * refused by the API (lib/ticket-edit-policy.ts) with nothing on screen, and
  * loading the page fired requests the API refuses for them (view, triage,
- * queue, tasks). The page now asks /api/portal/permissions and keeps those
+ * queue, tasks). The page now asks /api/v1/permissions and keeps those
  * for staff.
  */
 import { describe, expect, it } from 'vitest'

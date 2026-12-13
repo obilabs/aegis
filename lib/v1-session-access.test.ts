@@ -90,6 +90,7 @@ const MEMBER_MAY_CALL: Record<string, string> = {
   'v1/ai/sessions GET': "the caller's own chat sessions (every session only for an administrator)",
   'v1/ai/sessions/[id]/messages GET': "the caller's own chat session (owner checked)",
   'v1/ai/sessions/resolve POST': "marks the caller's own chat session resolved (owner checked)",
+  'v1/permissions GET': "the caller's own role permissions and ticket access, for the navigation",
   'v1/kb/public/article/[slug] GET': 'a published article the viewer may read (kb-visibility); others are 404',
   'v1/tickets GET': "the caller's tickets by their role's ticket access (own for a member), as on the ticket pages",
   'v1/tickets POST': 'a member raises a ticket for themselves (change and problem tickets stay staff only)',

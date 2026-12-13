@@ -384,7 +384,9 @@ visibility), checked in both `search_kb_articles_for_user` and
 `aegis_asset_group_members`, `aegis_asset_group_rules`, same functions with
 `asset` in the name. Routes for both kinds are one set of handlers
 (`lib/group-routes.ts`) under `/api/portal/groups` and
-`/api/portal/asset-groups`; each route file checks the permission first.
+`/api/v1/asset-groups`, both answering in the `/api/v1` reply shapes; each
+route file checks the permission first. People groups move to
+`/api/v1/groups` with core's group shapes in a later change.
 
 ## MTP pairing model (unified into api_keys 2026-06-09)
 

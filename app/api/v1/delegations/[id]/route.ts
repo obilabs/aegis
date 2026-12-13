@@ -2,10 +2,11 @@ import { auth } from '@/lib/auth'
 import { queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { isAdmin } from '@/lib/permissions'
-import { NextRequest, NextResponse } from 'next/server'
+import { badRequest, forbidden, notFound, ok, serverError, unauthorized } from '@/lib/api-reply'
+import { NextRequest } from 'next/server'
 
 /**
- * DELETE /api/portal/delegations/[id]
+ * DELETE /api/v1/delegations/[id]
  *
  * Cancel a delegation early. Only the delegator or an admin can cancel.
  */
@@ -16,7 +17,7 @@ export async function DELETE(
   try {
     const session = await auth.api.getSession({ headers: request.headers })
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return unauthorized()
     }
 
     const { id } = await params
@@ -27,7 +28,7 @@ export async function DELETE(
       [session.user.email]
     )
     if (!itsmUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return notFound('User not found')
     }
 
     // Get delegation
@@ -38,17 +39,17 @@ export async function DELETE(
     )
 
     if (!delegation) {
-      return NextResponse.json({ error: 'Delegation not found' }, { status: 404 })
+      return notFound('Delegation not found')
     }
 
     if (!delegation.is_active) {
-      return NextResponse.json({ error: 'Delegation already cancelled' }, { status: 400 })
+      return badRequest('Delegation already cancelled')
     }
 
     // Only delegator or admin can cancel
     const userIsAdmin = await isAdmin(itsmUser.id)
     if (delegation.delegator_id !== itsmUser.id && !userIsAdmin) {
-      return NextResponse.json({ error: 'Only the delegator or an admin can cancel' }, { status: 403 })
+      return forbidden('Only the delegator or an admin can cancel')
     }
 
     await queryOne(
@@ -59,9 +60,9 @@ export async function DELETE(
       [itsmUser.id, id]
     )
 
-    return NextResponse.json({ success: true })
+    return ok({ id, is_active: false })
   } catch (error) {
     console.error('Error cancelling delegation:', error)
-    return NextResponse.json({ error: 'Failed to cancel delegation' }, { status: 500 })
+    return serverError('Failed to cancel delegation')
   }
 }

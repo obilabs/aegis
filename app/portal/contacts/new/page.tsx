@@ -1,5 +1,6 @@
 'use client'
 
+import { api, apiAll } from '@/lib/api-client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useEffect, useCallback } from 'react'
@@ -49,12 +50,12 @@ export default function NewContactPage() {
   const fetchLookups = useCallback(async () => {
     const [deptRes, jtRes, locRes, compRes] = await Promise.all([
       fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
-      fetch('/api/portal/job-titles').then(r => r.json()).catch(() => ({ items: [] })),
+      apiAll<LookupItem>('/api/v1/job-titles').catch(() => [] as LookupItem[]),
       fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
       fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
     ])
     setDepartments(deptRes.items || [])
-    setJobTitles(jtRes.items || [])
+    setJobTitles(jtRes)
     setLocations(locRes.items || [])
     setCompanies((compRes.companies || []).map((c: any) => ({ id: c.id, name: c.name, type: c.type })))
   }, [])
@@ -75,6 +76,12 @@ export default function NewContactPage() {
       throw new Error(err.error || 'Failed to create')
     }
     const item = await res.json()
+    await fetchLookups()
+    return item
+  }
+
+  async function createJobTitle(data: Record<string, string>) {
+    const item = await api<LookupItem>('/api/v1/job-titles', { method: 'POST', json: { name: data.name } })
     await fetchLookups()
     return item
   }
@@ -314,7 +321,7 @@ export default function NewContactPage() {
               placeholder="Select job title..."
               emptyMessage="No job titles configured yet."
               settingsHref="/portal/settings/job-titles"
-              onCreateNew={(data) => quickCreate('/api/portal/job-titles/quick', data)}
+              onCreateNew={(data) => createJobTitle(data)}
               createLabel="Create Job Title"
             />
 

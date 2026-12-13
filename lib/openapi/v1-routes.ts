@@ -360,3 +360,65 @@ registry.registerPath({
     409: { description: 'This feature cannot be turned off', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
 })
+
+// ---------------------------------------------------------------------------
+// Job titles and employment types (core job_titles.* / employment_types.*)
+// ---------------------------------------------------------------------------
+
+const DirectoryTermSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  is_active: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+}).openapi('DirectoryTerm')
+
+const listQuery = z.object({
+  limit: z.string().optional().openapi({ description: '1 to 500, default 100' }),
+  cursor: z.string().optional().openapi({ description: 'next_cursor of the previous page' }),
+})
+
+for (const [path, noun] of [['/api/v1/job-titles', 'job titles'], ['/api/v1/employment-types', 'employment types']] as const) {
+  registry.registerPath({
+    method: 'get',
+    path,
+    summary: `List ${noun}`,
+    description: `The active ${noun}. Staff sessions.`,
+    tags: ['Directory'],
+    request: { query: listQuery },
+    responses: {
+      200: {
+        description: `One page of ${noun}`,
+        content: { 'application/json': { schema: z.object({ data: z.array(DirectoryTermSchema), next_cursor: z.string().nullable() }) } },
+      },
+      400: { description: 'Bad limit or cursor', content: { 'application/json': { schema: CoreErrorSchema } } },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+      403: { description: 'Not staff', content: { 'application/json': { schema: CoreErrorSchema } } },
+    },
+  })
+}
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/job-titles',
+  summary: 'Add a job title',
+  description: 'Administrators only.',
+  tags: ['Directory'],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({ name: z.string(), description: z.string().nullable().optional(), is_active: z.boolean().optional() }).strict(),
+        },
+      },
+    },
+  },
+  responses: {
+    201: { description: 'The job title', content: { 'application/json': { schema: z.object({ data: DirectoryTermSchema }) } } },
+    400: { description: 'Body does not match', content: { 'application/json': { schema: CoreErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+    403: { description: 'Not an administrator', content: { 'application/json': { schema: CoreErrorSchema } } },
+    409: { description: 'A job title with this name exists', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
