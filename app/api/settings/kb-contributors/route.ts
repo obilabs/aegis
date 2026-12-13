@@ -4,13 +4,13 @@
  * Manage who can contribute to the knowledge base
  */
 
-import { requireCapability, requestAllows } from '@/lib/access'
+import { requirePermission, requestAllows } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 
 export async function GET(request: NextRequest) {
-  const guard = await requireCapability(request, 'settings')
+  const guard = await requirePermission(request, 'kb:write')
   if (guard instanceof NextResponse) return guard
   try {
     const ctx = await getAuthContext(request)
@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const guard = await requireCapability(request, 'settings')
+  const guard = await requirePermission(request, 'kb:write')
   if (guard instanceof NextResponse) return guard
   try {
     const ctx = await getAuthContext(request)
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     const { session, userId, orgId: organizationId } = ctx
 
     // Check if user is admin or manager
-    if (!(await requestAllows(request, { capability: 'reports' }))) {
+    if (!(await requestAllows(request, { permission: 'reports:read' }))) {
       return NextResponse.json({ error: 'Admin or manager access required' }, { status: 403 })
     }
 

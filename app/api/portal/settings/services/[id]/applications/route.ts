@@ -30,7 +30,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
        f.provisioning_notes ?? null, f.is_active ?? null],
     )
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'application_created', actionCategory: 'create',
+      orgId: admin.orgId, userId: admin.userId, action: 'application.create', actionCategory: 'create',
       entityType: 'application', entityId: res.rows[0].id, entityName: res.rows[0].name,
       newValues: { ...f, service_id: id, service_name: svc.rows[0].name }, actorIp: getClientIp(request.headers),
     })

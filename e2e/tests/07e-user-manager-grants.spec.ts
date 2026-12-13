@@ -1,5 +1,5 @@
 /**
- * A staff account with the user_management capability but no admin access can
+ * A staff account with the accounts:write permission but no admin access can
  * manage people and still cannot reach admin: it cannot grant an administrator
  * role to anyone, and it cannot change its own role at all.
  *
@@ -14,7 +14,7 @@ test.describe.configure({ mode: 'serial' })
 const MANAGER = { first: 'Mo', last: 'Manager', email: 'user-manager@e2e.example.com' }
 const TARGET = { first: 'Tara', last: 'Target', email: 'grant-target@e2e.example.com' }
 
-test('user_management without admin cannot grant admin, to others or to itself', async ({ browser }) => {
+test('accounts:write without admin cannot grant admin, to others or to itself', async ({ browser }) => {
   const admin = await browser.newContext({ storageState: authFile('admin') })
   const hdr = { origin: ORIGIN }
 
@@ -23,8 +23,8 @@ test('user_management without admin cannot grant admin, to others or to itself',
     headers: hdr,
     data: {
       name: 'E2E User Manager',
-      description: 'user_management capability, no admin access',
-      permissions: { capabilities: ['user_management'], ticket_access: 'all', admin_access: false },
+      description: 'accounts:write permission, not an administrator',
+      permissions: { permissions: ['accounts:read', 'accounts:write'], ticket_access: 'all' },
     },
   })
   expect(roleRes.status(), await roleRes.text()).toBe(201)
@@ -34,8 +34,8 @@ test('user_management without admin cannot grant admin, to others or to itself',
     id: string
     name: string
   }>
-  const adminRoleId = roles.find((r) => r.name === 'System Admin')!.id
-  const endUserRoleId = roles.find((r) => r.name.startsWith('End User'))!.id
+  const adminRoleId = roles.find((r) => r.name === 'admin')!.id
+  const endUserRoleId = roles.find((r) => r.name === 'member')!.id
 
   // The manager account, and an unrelated account for it to act on.
   const made = async (who: typeof MANAGER, roleId: string) => {
@@ -65,15 +65,15 @@ test('user_management without admin cannot grant admin, to others or to itself',
 
   const perms = await (await r.get('/api/portal/permissions')).json()
   expect(perms.adminAccess, 'the manager must not be an admin').toBe(false)
-  expect(perms.capabilities).toContain('user_management')
+  expect(perms.permissions).toContain('accounts:write')
 
-  // The capability does work: a non-admin role on someone else is accepted.
+  // The permission does work: a non-admin role on someone else is accepted.
   expect(
     (await r.patch(`/api/portal/users/${target.user.id}`, {
       headers: hdr,
       data: { role_id: managerRoleId },
     })).status(),
-    'user_management may assign a non-admin role',
+    'accounts:write may assign a non-admin role',
   ).toBe(200)
 
   // Granting an administrator role to someone else is refused.

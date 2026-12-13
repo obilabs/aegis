@@ -3,7 +3,7 @@ import { publishNeedsCategory, PUBLISH_NEEDS_CATEGORY_MESSAGE } from '@/lib/kb-c
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { parseAssessmentDSL } from '@/lib/assessment-parser'
 import { toPlainText } from '@/lib/article-render'
 import { z } from 'zod'
@@ -41,10 +41,10 @@ const updateArticleSchema = z.object({
   required_for_employment_types: z.array(z.string().uuid()).optional(),
 })
 
-// kb-quiz D37 RBAC: author OR `settings` capability.
+// kb-quiz D37 RBAC: author OR the kb:write permission.
 async function canEditArticle(userId: string, authorId: string | null): Promise<boolean> {
   if (authorId && userId === authorId) return true
-  return hasCapabilityOrAdmin(userId, 'settings')
+  return hasPermission(userId, 'kb:write')
 }
 
 /**
@@ -79,7 +79,7 @@ export async function GET(
 
   // Authorization (kb-attestations Phase 2, §3.3): this editor-fetch returns RAW
   // article source (for the edit form), so gate on EDIT rights — author OR the
-  // settings capability — NOT on visibility. 404 (not 403) on no-entitlement,
+  // the kb:write permission — NOT on visibility. 404 (not 403) on no-entitlement,
   // matching the public route's non-enumeration convention. Previously this
   // returned any article (private included, raw source included) to ANY
   // authenticated user.
@@ -93,7 +93,7 @@ export async function GET(
  * PUT /api/portal/kb/articles/[id]
  * kb-quiz Phase 1a (D36, D37): partial update of an existing article.
  *
- * RBAC: author OR `settings` capability. Anything else → 403.
+ * RBAC: author OR the kb:write permission. Anything else → 403.
  *
  * If `assessment_dsl` is supplied AND the article is `training`, we re-parse
  * the DSL into structured `assessment` and let the BEFORE-UPDATE trigger

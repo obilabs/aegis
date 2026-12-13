@@ -32,24 +32,6 @@ export function FeatureGate({
   }
 
   if (!isEnabled) {
-    if (showComingSoon && featureInfo?.status === 'coming_soon') {
-      return (
-        <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 p-6 text-center">
-          <div className="text-gray-400 dark:text-gray-500 mb-2">
-            <span className="text-2xl">🚀</span>
-          </div>
-          <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-1">
-            {featureInfo.name}
-          </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">
-            {featureInfo.description}
-          </p>
-          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getBadgeColorClass(featureInfo.badgeColor)}`}>
-            {featureInfo.badgeText || 'COMING SOON'}
-          </span>
-        </div>
-      );
-    }
     return <>{fallback}</>;
   }
 
@@ -87,7 +69,7 @@ interface FeatureNoticeProps {
 }
 
 /**
- * Display a notice banner for beta/alpha features
+ * Display a notice banner for preview and experimental features
  * 
  * Usage:
  * <FeatureNotice feature="sla_management" />
@@ -95,42 +77,28 @@ interface FeatureNoticeProps {
 export function FeatureNotice({ feature, className = '' }: FeatureNoticeProps) {
   const featureInfo = FEATURES[feature];
   
-  if (!featureInfo || featureInfo.status === 'stable') {
+  if (!featureInfo || featureInfo.maturity === 'stable') {
     return null;
   }
 
   const notices: Record<string, { bg: string; border: string; text: string; icon: string; message: string }> = {
-    beta: {
+    preview: {
       bg: 'bg-yellow-50 dark:bg-yellow-900/20',
       border: 'border-yellow-200 dark:border-yellow-800',
       text: 'text-yellow-800 dark:text-yellow-200',
       icon: '⚠️',
-      message: `This feature is in beta. It may have bugs or change in future versions. It will become stable in version ${featureInfo.stableVersion || 'a future release'}.`,
+      message: `This feature is in preview. It may have bugs or change in future versions. It will become stable in version ${featureInfo.stableVersion || 'a future release'}.`,
     },
-    alpha: {
+    experimental: {
       bg: 'bg-red-50 dark:bg-red-900/20',
       border: 'border-red-200 dark:border-red-800',
       text: 'text-red-800 dark:text-red-200',
       icon: '🧪',
-      message: `This feature is in alpha. Use with caution - it may have significant bugs or change dramatically. Target stable version: ${featureInfo.stableVersion || 'TBD'}.`,
-    },
-    coming_soon: {
-      bg: 'bg-gray-50 dark:bg-gray-800',
-      border: 'border-gray-200 dark:border-gray-700',
-      text: 'text-gray-600 dark:text-gray-300',
-      icon: '🚀',
-      message: 'This feature is coming soon and is not yet available.',
-    },
-    deprecated: {
-      bg: 'bg-gray-50 dark:bg-gray-800',
-      border: 'border-gray-200 dark:border-gray-700',
-      text: 'text-gray-600 dark:text-gray-300',
-      icon: '📦',
-      message: 'This feature is deprecated and will be removed in a future version.',
+      message: `This feature is experimental. Use with caution - it may have significant bugs or change dramatically. Target stable version: ${featureInfo.stableVersion || 'TBD'}.`,
     },
   };
 
-  const notice = notices[featureInfo.status];
+  const notice = notices[featureInfo.maturity];
   if (!notice) return null;
 
   return (
@@ -139,7 +107,7 @@ export function FeatureNotice({ feature, className = '' }: FeatureNoticeProps) {
         <div className="flex-shrink-0 text-lg">{notice.icon}</div>
         <div className="ml-3">
           <h3 className={`text-sm font-medium ${notice.text}`}>
-            {featureInfo.name} - {featureInfo.badgeText || featureInfo.status.toUpperCase()}
+            {featureInfo.name} - {featureInfo.badgeText || featureInfo.maturity.toUpperCase()}
           </h3>
           <p className={`mt-1 text-sm ${notice.text} opacity-80`}>
             {notice.message}

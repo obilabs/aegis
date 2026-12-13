@@ -3,7 +3,7 @@ import { publishNeedsCategory, PUBLISH_NEEDS_CATEGORY_MESSAGE } from '@/lib/kb-c
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { parseAssessmentDSL } from '@/lib/assessment-parser'
 import { toPlainText } from '@/lib/article-render'
 import { z } from 'zod'
@@ -54,8 +54,8 @@ export async function POST(request: NextRequest) {
   // Authorization (audit 2026-07-23): authoring a KB article is a content-
   // management action — matches the [id] route's canEditArticle('settings').
   const ctx = await getAuthContext(request)
-  if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'settings'))) {
-    return NextResponse.json({ error: 'Requires settings capability' }, { status: 403 })
+  if (!ctx || !(await hasPermission(ctx.userId, 'kb:write'))) {
+    return NextResponse.json({ error: 'Requires the kb:write permission' }, { status: 403 })
   }
 
   try {
@@ -241,12 +241,12 @@ export async function GET(request: NextRequest) {
 
   // Authorization (kb-attestations Phase 2, §3.2): this management list returns
   // drafts + every status + is_system, so it is an AUTHORING surface — gate on
-  // the settings capability, matching POST and the [id] route. Previously it
+  // the kb:write permission, matching POST and the [id] route. Previously it
   // returned every org article (including private/internal drafts) to ANY
   // authenticated user, regardless of visibility.
   const ctx = await getAuthContext(request)
-  if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'settings'))) {
-    return NextResponse.json({ error: 'Requires settings capability' }, { status: 403 })
+  if (!ctx || !(await hasPermission(ctx.userId, 'kb:write'))) {
+    return NextResponse.json({ error: 'Requires the kb:write permission' }, { status: 403 })
   }
 
   try {

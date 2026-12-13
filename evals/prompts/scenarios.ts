@@ -4,7 +4,8 @@
  */
 
 import type { AccessContext } from '@/lib/access-context'
-import type { Capability, TicketAccess } from '@/lib/permissions'
+import type { AegisPermission } from '@obilabs/core'
+import type { TicketAccess } from '@/lib/permissions'
 import type { SearchResult } from '@/lib/hybrid-search'
 import { checks, type Check } from './checks'
 
@@ -15,15 +16,15 @@ export interface Persona {
   key: 'end_user' | 'technician' | 'admin' | 'provider'
   label: string
   access: AccessContext
-  capabilities: Capability[]
+  permissions: AegisPermission[]
   ticketAccess: TicketAccess
 }
 
 export const PERSONAS: Persona[] = [
-  { key: 'end_user', label: 'End user', access: { depth: 'end_user', crossOrg: false }, capabilities: [], ticketAccess: 'own' },
-  { key: 'technician', label: 'Technician', access: { depth: 'technician', crossOrg: false }, capabilities: ['triage'], ticketAccess: 'team' },
-  { key: 'admin', label: 'Admin', access: { depth: 'admin', crossOrg: false }, capabilities: ['triage', 'bulk_actions', 'reports', 'settings', 'user_management'], ticketAccess: 'all' },
-  { key: 'provider', label: 'Outside provider (MSP)', access: { depth: 'technician', crossOrg: true }, capabilities: [], ticketAccess: 'all' },
+  { key: 'end_user', label: 'End user', access: { depth: 'end_user', crossOrg: false }, permissions: ['kb:read', 'ai:write'], ticketAccess: 'own' },
+  { key: 'technician', label: 'Technician', access: { depth: 'technician', crossOrg: false }, permissions: ['tickets:read', 'tickets:write'], ticketAccess: 'team' },
+  { key: 'admin', label: 'Admin', access: { depth: 'admin', crossOrg: false }, permissions: ['admin:full'], ticketAccess: 'all' },
+  { key: 'provider', label: 'Outside provider (MSP)', access: { depth: 'technician', crossOrg: true }, permissions: [], ticketAccess: 'all' },
 ]
 
 const isStaff = (p: Persona) => p.key !== 'end_user'

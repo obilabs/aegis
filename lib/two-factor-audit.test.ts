@@ -37,10 +37,10 @@ describe('two-factor and passkey audit rows', () => {
 
   it('turning two-factor on: password step, then the first code', () => {
     expect(twoFactorAuditEvent('/two-factor/enable', { failed: false, signingIn: false }).action).toBe(
-      'two_factor_setup_started',
+      'auth.two_factor.setup',
     )
     expect(twoFactorAuditEvent('/two-factor/verify-totp', { failed: false, signingIn: false })).toEqual({
-      action: 'two_factor_enabled',
+      action: 'auth.two_factor.enable',
       method: 'totp',
       success: true,
     })
@@ -48,21 +48,21 @@ describe('two-factor and passkey audit rows', () => {
 
   it('turning it off', () => {
     expect(twoFactorAuditEvent('/two-factor/disable', { failed: false, signingIn: false }).action).toBe(
-      'two_factor_disabled',
+      'auth.two_factor.disable',
     )
     expect(twoFactorAuditEvent('/two-factor/disable', { failed: true, signingIn: false }).action).toBe(
-      'two_factor_failed',
+      'auth.two_factor.failure',
     )
   })
 
   it('a code or backup code that completes a sign-in is a login, with its method', () => {
     expect(twoFactorAuditEvent('/two-factor/verify-totp', { failed: false, signingIn: true })).toEqual({
-      action: 'login',
+      action: 'auth.sign_in',
       method: 'totp',
       success: true,
     })
     expect(twoFactorAuditEvent('/two-factor/verify-backup-code', { failed: false, signingIn: true })).toEqual({
-      action: 'login',
+      action: 'auth.sign_in',
       method: 'backup_code',
       success: true,
     })
@@ -70,26 +70,26 @@ describe('two-factor and passkey audit rows', () => {
 
   it('a wrong code is a failed two-factor attempt', () => {
     expect(twoFactorAuditEvent('/two-factor/verify-totp', { failed: true, signingIn: true })).toEqual({
-      action: 'two_factor_failed',
+      action: 'auth.two_factor.failure',
       method: 'totp',
       success: false,
     })
     expect(twoFactorAuditEvent('/two-factor/verify-backup-code', { failed: true, signingIn: true }).action).toBe(
-      'two_factor_failed',
+      'auth.two_factor.failure',
     )
   })
 
   it('passkeys: added, removed, sign-in and refused sign-in', () => {
     const ok = { failed: false, signingIn: false }
-    expect(twoFactorAuditEvent('/passkey/verify-registration', ok).action).toBe('passkey_added')
-    expect(twoFactorAuditEvent('/passkey/delete-passkey', ok).action).toBe('passkey_removed')
+    expect(twoFactorAuditEvent('/passkey/verify-registration', ok).action).toBe('auth.passkey.add')
+    expect(twoFactorAuditEvent('/passkey/delete-passkey', ok).action).toBe('auth.passkey.remove')
     expect(twoFactorAuditEvent('/passkey/verify-authentication', ok)).toEqual({
-      action: 'login',
+      action: 'auth.sign_in',
       method: 'passkey',
       success: true,
     })
     expect(twoFactorAuditEvent('/passkey/verify-authentication', { failed: true, signingIn: false }).action).toBe(
-      'login_failed',
+      'auth.sign_in.failure',
     )
   })
 })

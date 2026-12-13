@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapability } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { percent, personStatus } from '@/lib/training-report'
 
 /**
@@ -11,12 +11,12 @@ import { percent, personStatus } from '@/lib/training-report'
  * owes it (kb_article_owes) plus anyone else who took it, with their best score
  * on the current version, attempts, dates and time spent.
  *
- * RBAC: requires `reports` capability, like the overview.
+ * RBAC: requires the reports:read permission, like the overview.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await getAuthContext(request)
   if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!(await hasCapability(ctx.userId, 'reports'))) {
+  if (!(await hasPermission(ctx.userId, 'reports:read'))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
   const { id } = await params

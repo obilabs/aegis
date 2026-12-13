@@ -1,13 +1,13 @@
 import { auth } from '@/lib/auth'
 import { queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { hasCapability } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { NextResponse } from 'next/server'
 
 /**
  * POST /api/portal/queue/refresh
  *
- * Triggers a full re-score of all open tickets. Requires triage capability.
+ * Triggers a full re-score of all open tickets. Requires the tickets:write permission.
  */
 export async function POST(request: Request) {
   try {
@@ -26,9 +26,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    const canTriage = await hasCapability(itsmUser.id, 'triage')
+    const canTriage = await hasPermission(itsmUser.id, 'tickets:write')
     if (!canTriage) {
-      return NextResponse.json({ error: 'Requires triage capability' }, { status: 403 })
+      return NextResponse.json({ error: 'Requires the tickets:write permission' }, { status: 403 })
     }
 
     // Enqueue a sweep job

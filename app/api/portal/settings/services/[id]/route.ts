@@ -46,7 +46,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     await pool.query(`UPDATE services SET ${set.sql} WHERE id = $1 AND organization_id = $2`, [id, admin.orgId, ...set.values])
     const old = Object.fromEntries(Object.keys(parsed.value).map(k => [k, before.rows[0][k]]))
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'service_updated', actionCategory: 'update',
+      orgId: admin.orgId, userId: admin.userId, action: 'service.update', actionCategory: 'update',
       entityType: 'service', entityId: id, entityName: parsed.value.name ?? before.rows[0].name,
       oldValues: old, newValues: parsed.value, actorIp: getClientIp(request.headers),
     })
@@ -70,7 +70,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
         WHERE id = $1 AND organization_id = $2 RETURNING name`, [id, admin.orgId])
     if (!res.rows[0]) return notFound()
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'service_deactivated', actionCategory: 'update',
+      orgId: admin.orgId, userId: admin.userId, action: 'service.deactivate', actionCategory: 'update',
       entityType: 'service', entityId: id, entityName: res.rows[0].name,
       newValues: { is_active: false }, actorIp: getClientIp(request.headers),
     })

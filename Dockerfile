@@ -1,6 +1,6 @@
 # Standalone Docker build for the aegis app (extracted from the obilabs monorepo).
 #
-# The @obilabs/* packages (email, api-scopes, documents) are PUBLIC on npmjs
+# The @obilabs/* packages (email, core, documents) are PUBLIC on npmjs
 # under the personal @obilabs scope, so they install anonymously — no token, no
 # BuildKit secret, no registry override. Build with plain: docker compose build
 #

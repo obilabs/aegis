@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { monthlyEquivalent, resolveCostScope, summarize, type CostLine, type ScopePerson } from '@/lib/license-cost-visibility'
 
-const user = { capabilities: [], ticketAccess: 'own' as const, adminAccess: false }
+import type { UserPermissions } from '@/lib/roles'
+
+const user: UserPermissions = { permissions: [], ticketAccess: 'own', adminAccess: false }
 const p = (id: string, reports_to_id: string | null, former = false, department_id: string | null = null): ScopePerson =>
   ({ id, reports_to_id, department_id, former })
 
@@ -26,10 +28,10 @@ describe('resolveCostScope', () => {
     expect(ids(resolveCostScope({ perms: user, viewerContactId: 'head', people, departments }))).toEqual(['head', 'm'])
   })
 
-  it('admins and license_costs see everyone; no contact sees nothing', () => {
-    expect(resolveCostScope({ perms: { ...user, adminAccess: true }, viewerContactId: null, people: [], departments: [] }).kind).toBe('everyone')
-    expect(resolveCostScope({ perms: { ...user, capabilities: ['license_costs'] }, viewerContactId: 'x', people: [], departments: [] }).kind).toBe('everyone')
-    expect(resolveCostScope({ perms: { ...user, capabilities: ['reports'] }, viewerContactId: null, people: [], departments: [] }).kind).toBe('none')
+  it('admins and licenses:read see everyone; no contact sees nothing', () => {
+    expect(resolveCostScope({ perms: { ...user, permissions: ['admin:full'], adminAccess: true }, viewerContactId: null, people: [], departments: [] }).kind).toBe('everyone')
+    expect(resolveCostScope({ perms: { ...user, permissions: ['licenses:read'] }, viewerContactId: 'x', people: [], departments: [] }).kind).toBe('everyone')
+    expect(resolveCostScope({ perms: { ...user, permissions: ['reports:read'] }, viewerContactId: null, people: [], departments: [] }).kind).toBe('none')
   })
 })
 

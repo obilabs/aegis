@@ -8,7 +8,7 @@ import {
   Lightbulb, Wand2, Link, Share2, Globe, Activity, AlertTriangle, Check, X,
   Info, ChevronDown, ChevronRight
 } from 'lucide-react';
-import { FEATURES, FEATURE_CATEGORIES, Feature, FeatureCategory, getBadgeColorClass, isListedFeature, SHOW_UPCOMING_FEATURES } from '@/lib/features';
+import { FEATURES, FEATURE_CATEGORIES, Feature, FeatureCategory, getBadgeColorClass, needsAcknowledgement, type FeatureMaturity } from '@/lib/features';
 
 // Icon mapping
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -23,7 +23,7 @@ interface OrganizationFeature {
   feature_name: string;
   description: string;
   category: string;
-  status: string;
+  maturity: FeatureMaturity;
   icon: string;
   badge_text?: string;
   badge_color?: string;
@@ -54,23 +54,23 @@ export default function FeaturesSettingsPage() {
     try {
       const response = await fetch('/api/features');
       const data = await response.json();
-      setFeatures((data.features || []).filter(isListedFeature));
+      setFeatures(data.features || []);
     } catch (error) {
       console.error('Failed to fetch features:', error);
       // Use client-side defaults
-      const defaultFeatures = Object.values(FEATURES).filter(isListedFeature).map(f => ({
+      const defaultFeatures = Object.values(FEATURES).map(f => ({
         feature_key: f.key,
         feature_name: f.name,
         description: f.description,
         category: f.category,
-        status: f.status,
+        maturity: f.maturity,
         icon: f.icon,
         badge_text: f.badgeText,
         badge_color: f.badgeColor,
-        is_enabled: f.defaultEnabled && f.status !== 'coming_soon',
-        can_enable: f.status !== 'coming_soon' && f.status !== 'deprecated',
+        is_enabled: f.defaultEnabled,
+        can_enable: true,
         can_disable: f.canDisable,
-        requires_beta_ack: f.status === 'beta' || f.status === 'alpha',
+        requires_beta_ack: needsAcknowledgement(f.maturity),
         beta_acknowledged: false,
         stable_version: f.stableVersion,
         docs_url: f.docsUrl,
@@ -200,13 +200,13 @@ export default function FeaturesSettingsPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Features</h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Enable or disable features for your organization. Beta features may have bugs and will become stable in future versions.
+          Enable or disable features for your organization. Preview and experimental features may have bugs and change before they become stable.
         </p>
       </div>
 
       {/* Legend */}
       <div className="mb-6 p-4 bg-gray-50 dark:bg-gray-800 rounded-lg">
-        <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Feature Status Legend</h3>
+        <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Feature Maturity</h3>
         <div className="flex flex-wrap gap-4 text-sm">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
@@ -216,24 +216,16 @@ export default function FeaturesSettingsPage() {
           </div>
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400">
-              BETA
+              PREVIEW
             </span>
             <span className="text-gray-600 dark:text-gray-400">May have bugs</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400">
-              ALPHA
+              EXPERIMENTAL
             </span>
-            <span className="text-gray-600 dark:text-gray-400">Experimental</span>
+            <span className="text-gray-600 dark:text-gray-400">Early; use with caution</span>
           </div>
-          {SHOW_UPCOMING_FEATURES && (
-            <div className="flex items-center gap-2">
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300">
-              COMING SOON
-            </span>
-            <span className="text-gray-600 dark:text-gray-400">Not yet available</span>
-          </div>
-          )}
         </div>
       </div>
 
@@ -284,9 +276,7 @@ export default function FeaturesSettingsPage() {
                     return (
                       <div
                         key={feature.feature_key}
-                        className={`p-4 flex items-center justify-between ${
-                          feature.status === 'coming_soon' ? 'opacity-60' : ''
-                        }`}
+                        className="p-4 flex items-center justify-between"
                       >
                         <div className="flex items-center gap-4">
                           <div className={`p-2 rounded-lg ${
@@ -310,7 +300,7 @@ export default function FeaturesSettingsPage() {
                             <p className="text-sm text-gray-500 dark:text-gray-400">
                               {feature.description}
                             </p>
-                            {feature.stable_version && feature.status !== 'stable' && (
+                            {feature.stable_version && feature.maturity !== 'stable' && (
                               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
                                 Stable in v{feature.stable_version}
                               </p>
@@ -325,11 +315,6 @@ export default function FeaturesSettingsPage() {
                               Required
                             </span>
                           )}
-                          {feature.status === 'coming_soon' ? (
-                            <span className="text-xs text-gray-400 dark:text-gray-500">
-                              Coming Soon
-                            </span>
-                          ) : (
                             <button
                               onClick={() => handleToggle(feature)}
                               disabled={isLoading || (!feature.can_enable && !feature.is_enabled) || (!feature.can_disable && feature.is_enabled)}
@@ -349,7 +334,6 @@ export default function FeaturesSettingsPage() {
                                 )}
                               </span>
                             </button>
-                          )}
                         </div>
                       </div>
                     );
@@ -371,14 +355,14 @@ export default function FeaturesSettingsPage() {
               <div className="sm:flex sm:items-start">
                 <div className={`mx-auto flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full sm:mx-0 sm:h-10 sm:w-10 ${
                   confirmDialog.action === 'enable' 
-                    ? confirmDialog.feature.status === 'alpha'
+                    ? confirmDialog.feature.maturity === 'experimental'
                       ? 'bg-red-100 dark:bg-red-900/30'
                       : 'bg-yellow-100 dark:bg-yellow-900/30'
                     : 'bg-gray-100 dark:bg-gray-700'
                 }`}>
                   {confirmDialog.action === 'enable' ? (
                     <AlertTriangle className={`h-6 w-6 ${
-                      confirmDialog.feature.status === 'alpha'
+                      confirmDialog.feature.maturity === 'experimental'
                         ? 'text-red-600 dark:text-red-400'
                         : 'text-yellow-600 dark:text-yellow-400'
                     }`} />
@@ -394,19 +378,19 @@ export default function FeaturesSettingsPage() {
                     {confirmDialog.action === 'enable' ? (
                       <div className="space-y-3">
                         <p className="text-sm text-gray-500 dark:text-gray-400">
-                          This feature is in <strong>{confirmDialog.feature.status.toUpperCase()}</strong>.
+                          This feature is <strong>{confirmDialog.feature.maturity}</strong>.
                         </p>
-                        {confirmDialog.feature.status === 'alpha' ? (
+                        {confirmDialog.feature.maturity === 'experimental' ? (
                           <div className="p-3 bg-red-50 dark:bg-red-900/20 rounded-lg">
                             <p className="text-sm text-red-700 dark:text-red-300">
-                              <strong>Warning:</strong> Alpha features are experimental and may have significant bugs, 
+                              <strong>Warning:</strong> Experimental features may have significant bugs, 
                               change dramatically, or be removed entirely. Use with caution.
                             </p>
                           </div>
                         ) : (
                           <div className="p-3 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
                             <p className="text-sm text-yellow-700 dark:text-yellow-300">
-                              Beta features are working but may have bugs. They will become stable in 
+                              Preview features are working but may have bugs. They will become stable in 
                               version {confirmDialog.feature.stable_version || 'a future release'}.
                             </p>
                           </div>
@@ -437,7 +421,7 @@ export default function FeaturesSettingsPage() {
                   disabled={actionLoading === confirmDialog.feature.feature_key}
                   className={`inline-flex w-full justify-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm sm:w-auto disabled:opacity-50 ${
                     confirmDialog.action === 'enable'
-                      ? confirmDialog.feature.status === 'alpha'
+                      ? confirmDialog.feature.maturity === 'experimental'
                         ? 'bg-red-600 hover:bg-red-500'
                         : 'bg-yellow-600 hover:bg-yellow-500'
                       : 'bg-gray-600 hover:bg-gray-500'
@@ -453,7 +437,7 @@ export default function FeaturesSettingsPage() {
                       {confirmDialog.action === 'enable' ? (
                         <>
                           <Check className="w-4 h-4 mr-1" />
-                          Enable {confirmDialog.feature.status === 'alpha' ? 'Alpha' : 'Beta'} Feature
+                          Enable {confirmDialog.feature.maturity === 'experimental' ? 'Experimental' : 'Preview'} Feature
                         </>
                       ) : (
                         <>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { query } from '@/lib/db'
 import { countRelatedItems } from '@/lib/item-links'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { encrypt } from '@/lib/encryption'
 import { z } from 'zod'
 
@@ -30,9 +30,9 @@ export async function GET(request: NextRequest) {
   const { userId, orgId } = ctx
 
   // Authorization (audit C1): the vault inventory (names, usernames, URIs of
-  // infrastructure) requires admin or the credentials capability; org scope alone would expose it to any
+  // infrastructure) requires admin or the credentials permissions; org scope alone would expose it to any
   // authenticated principal, including customer/vendor portal logins.
-  if (!(await hasCapabilityOrAdmin(userId, 'credentials'))) {
+  if (!(await hasPermission(userId, 'credentials:read'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })
   }
 
@@ -101,8 +101,8 @@ export async function POST(request: NextRequest) {
 
   const { userId, orgId } = ctx
 
-  // Authorization (audit C1): creating vault entries requires admin or the credentials capability.
-  if (!(await hasCapabilityOrAdmin(userId, 'credentials'))) {
+  // Authorization (audit C1): creating vault entries requires admin or the credentials permissions.
+  if (!(await hasPermission(userId, 'credentials:write'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })
   }
 

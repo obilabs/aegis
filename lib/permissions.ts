@@ -1,29 +1,23 @@
 /**
  * Role-Based Permission System
  *
- * Reads structured JSONB permissions from user_roles:
- *   { capabilities: string[], ticket_access: "own"|"team"|"all", admin_access: boolean }
+ * Reads the caller's role from user_roles.permissions (shape in lib/roles.ts):
+ *   { permissions: ["tickets:read", ...], ticket_access: "own"|"team"|"all" }
  *
- * Provides helpers for checking capabilities, scoping ticket queries,
- * and determining access levels.
+ * Permission names are the @obilabs/core list; `admin:full` grants every
+ * permission. Which tickets a role sees is the ticket_access setting, not a
+ * permission.
  */
 
 import { cache } from 'react'
+import type { AegisPermission } from '@obilabs/core'
 import { queryOne } from './db'
-import type { Capability } from './capabilities'
+import { permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
 
-/** All known capability names: one list, in lib/capabilities.ts. */
-export { CAPABILITIES, type Capability } from './capabilities'
-export type TicketAccess = 'own' | 'team' | 'all'
-
-export interface UserPermissions {
-  capabilities: Capability[]
-  ticketAccess: TicketAccess
-  adminAccess: boolean
-}
+export { permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
 
 const DEFAULT_PERMISSIONS: UserPermissions = {
-  capabilities: [],
+  permissions: [],
   ticketAccess: 'own',
   adminAccess: false,
 }
@@ -41,42 +35,13 @@ export const getUserPermissions = cache(
        WHERE u.id = $1`,
       [userId]
     )
-
-    if (!row?.permissions) {
-      return DEFAULT_PERMISSIONS
-    }
-
-    const p = row.permissions
-    return {
-      capabilities: (Array.isArray(p.capabilities) ? p.capabilities : []) as Capability[],
-      ticketAccess: (['own', 'team', 'all'].includes(p.ticket_access as string)
-        ? p.ticket_access
-        : 'own') as TicketAccess,
-      adminAccess: p.admin_access === true,
-    }
+    return row?.permissions ? permissionsFromRole(row.permissions) : DEFAULT_PERMISSIONS
   }
 )
 
-/**
- * Check if user has a specific capability.
- */
-export async function hasCapability(userId: string, capability: Capability): Promise<boolean> {
-  const perms = await getUserPermissions(userId)
-  return perms.capabilities.includes(capability)
-}
-
-/**
- * Check if the user is an admin OR holds a specific capability. One cached
- * permissions lookup. Use for surfaces that admins always reach but that a
- * role can also be granted access to explicitly — e.g. the credential vault
- * (`credentials`), which is admin + any role with the capability.
- */
-export async function hasCapabilityOrAdmin(
-  userId: string,
-  capability: Capability,
-): Promise<boolean> {
-  const perms = await getUserPermissions(userId)
-  return perms.adminAccess || perms.capabilities.includes(capability)
+/** Does the user's role grant the permission? Admins (`admin:full`) always pass. */
+export async function hasPermission(userId: string, permission: AegisPermission): Promise<boolean> {
+  return permits(await getUserPermissions(userId), permission)
 }
 
 /**

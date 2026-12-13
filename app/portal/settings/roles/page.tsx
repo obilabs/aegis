@@ -13,10 +13,18 @@ import {
   LockClosedIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline'
-import { CAPABILITY_OPTIONS } from '@/lib/capabilities'
+import { AEGIS_PERMISSIONS, type AegisPermission } from '@obilabs/core'
+import { GRANTABLE_PERMISSIONS } from '@/lib/roles'
 
-/** One list of capabilities, shared with the role routes. */
-const VALID_CAPABILITIES = CAPABILITY_OPTIONS
+/**
+ * The permissions a role shows: those Aegis checks (lib/roles.ts) plus any
+ * other the role holds, each with its description from @obilabs/core.
+ * `admin:full` is the Administrator switch below the list.
+ */
+function shownPermissions(held: readonly AegisPermission[]): AegisPermission[] {
+  const extra = held.filter(p => p !== 'admin:full' && !(GRANTABLE_PERMISSIONS as readonly string[]).includes(p))
+  return [...GRANTABLE_PERMISSIONS, ...extra]
+}
 
 const TICKET_ACCESS_OPTIONS = [
   { value: 'own', label: 'Own Only', description: 'Can only see tickets they created or are assigned to' },
@@ -25,10 +33,11 @@ const TICKET_ACCESS_OPTIONS = [
 ] as const
 
 interface RolePermissions {
-  capabilities: string[]
+  permissions: AegisPermission[]
   ticket_access: 'own' | 'team' | 'all'
-  admin_access: boolean
 }
+
+const isAdminRole = (p: RolePermissions) => p.permissions.includes('admin:full')
 
 interface Role {
   id: string
@@ -45,7 +54,7 @@ export default function RolesPage() {
   const [roles, setRoles] = useState<Role[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedRole, setSelectedRole] = useState<Role | null>(null)
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['capabilities', 'access', 'admin']))
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['permissions', 'access', 'admin']))
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -54,9 +63,8 @@ export default function RolesPage() {
   const [newRoleName, setNewRoleName] = useState('')
   const [newRoleDescription, setNewRoleDescription] = useState('')
   const [newRolePermissions, setNewRolePermissions] = useState<RolePermissions>({
-    capabilities: [],
+    permissions: [],
     ticket_access: 'own',
-    admin_access: false,
   })
 
   const fetchRoles = useCallback(async () => {
@@ -88,16 +96,13 @@ export default function RolesPage() {
     })
   }
 
-  const handleCapabilityToggle = async (capability: string) => {
-    if (!selectedRole) return
-
+  const handlePermissionToggle = async (permission: AegisPermission) => {
+    if (!selectedRole || selectedRole.isSystem) return
     const perms = selectedRole.permissions
-    const newCapabilities = perms.capabilities.includes(capability)
-      ? perms.capabilities.filter(c => c !== capability)
-      : [...perms.capabilities, capability]
-
-    const newPerms = { ...perms, capabilities: newCapabilities }
-    await updateRole(selectedRole.id, { permissions: newPerms })
+    const next = perms.permissions.includes(permission)
+      ? perms.permissions.filter(p => p !== permission)
+      : [...perms.permissions, permission]
+    await updateRole(selectedRole.id, { permissions: { ...perms, permissions: next } })
   }
 
   const handleTicketAccessChange = async (access: 'own' | 'team' | 'all') => {
@@ -108,8 +113,11 @@ export default function RolesPage() {
 
   const handleAdminToggle = async () => {
     if (!selectedRole || selectedRole.isSystem) return
-    const newPerms = { ...selectedRole.permissions, admin_access: !selectedRole.permissions.admin_access }
-    await updateRole(selectedRole.id, { permissions: newPerms })
+    const perms = selectedRole.permissions
+    const next: AegisPermission[] = isAdminRole(perms)
+      ? perms.permissions.filter(p => p !== 'admin:full')
+      : [...perms.permissions, 'admin:full']
+    await updateRole(selectedRole.id, { permissions: { ...perms, permissions: next } })
   }
 
   const updateRole = async (roleId: string, updates: Partial<{ name: string; description: string; permissions: RolePermissions }>) => {
@@ -164,7 +172,7 @@ export default function RolesPage() {
       setShowCreateForm(false)
       setNewRoleName('')
       setNewRoleDescription('')
-      setNewRolePermissions({ capabilities: [], ticket_access: 'own', admin_access: false })
+      setNewRolePermissions({ permissions: [], ticket_access: 'own' })
     } catch {
       setError('Failed to create role')
     } finally {
@@ -277,26 +285,27 @@ export default function RolesPage() {
             </div>
           </div>
           <div>
-            <label className="block text-sm text-slate-400 mb-2">Capabilities</label>
+            <label className="block text-sm text-slate-400 mb-2">Permissions</label>
             <div className="flex flex-wrap gap-2">
-              {VALID_CAPABILITIES.map(cap => (
+              {GRANTABLE_PERMISSIONS.map(name => (
                 <button
-                  key={cap.key}
+                  key={name}
+                  title={name}
                   onClick={() => {
                     setNewRolePermissions(p => ({
                       ...p,
-                      capabilities: p.capabilities.includes(cap.key)
-                        ? p.capabilities.filter(c => c !== cap.key)
-                        : [...p.capabilities, cap.key],
+                      permissions: p.permissions.includes(name)
+                        ? p.permissions.filter(c => c !== name)
+                        : [...p.permissions, name],
                     }))
                   }}
                   className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${
-                    newRolePermissions.capabilities.includes(cap.key)
+                    newRolePermissions.permissions.includes(name)
                       ? 'bg-brand-500/20 text-brand-400 border border-brand-500/50'
                       : 'bg-slate-900 text-slate-400 border border-slate-600 hover:border-slate-500'
                   }`}
                 >
-                  {cap.label}
+                  {AEGIS_PERMISSIONS[name]}
                 </button>
               ))}
             </div>
@@ -337,7 +346,7 @@ export default function RolesPage() {
                 >
                   <div className="flex items-center gap-3">
                     <div className={`w-3 h-3 rounded-full ${
-                      role.permissions.admin_access ? 'bg-red-500' :
+                      isAdminRole(role.permissions) ? 'bg-red-500' :
                       role.permissions.ticket_access === 'all' ? 'bg-blue-500' :
                       role.permissions.ticket_access === 'team' ? 'bg-purple-500' :
                       'bg-slate-500'
@@ -346,7 +355,7 @@ export default function RolesPage() {
                       <div className="flex items-center gap-2">
                         <p className="font-medium text-slate-200 truncate">{role.name}</p>
                         {role.isSystem && (
-                          <LockClosedIcon className="h-3 w-3 text-slate-500 flex-shrink-0" title="System role" />
+                          <LockClosedIcon className="h-3 w-3 text-slate-500 flex-shrink-0" title="Built-in role" />
                         )}
                       </div>
                       <p className="text-xs text-slate-500 truncate">{role.description}</p>
@@ -374,7 +383,7 @@ export default function RolesPage() {
                       <h2 className="text-xl font-bold text-slate-100">{selectedRole.name}</h2>
                       {selectedRole.isSystem && (
                         <span className="px-2 py-0.5 text-xs bg-slate-700 text-slate-400 rounded">
-                          System
+                          Built-in
                         </span>
                       )}
                     </div>
@@ -399,7 +408,7 @@ export default function RolesPage() {
                   <div className="flex items-center gap-2">
                     <ShieldCheckIcon className="h-4 w-4 text-slate-500" />
                     <span className="text-slate-300">
-                      {selectedRole.permissions.capabilities.length} capabilities
+                      {isAdminRole(selectedRole.permissions) ? 'All permissions' : `${selectedRole.permissions.permissions.length} permissions`}
                     </span>
                   </div>
                   <span className={`px-2 py-0.5 text-xs rounded ${
@@ -414,34 +423,34 @@ export default function RolesPage() {
                 </div>
               </div>
 
-              {/* Capabilities Section */}
+              {/* Permissions Section */}
               <div className="p-4 space-y-3">
                 <button
-                  onClick={() => toggleSection('capabilities')}
+                  onClick={() => toggleSection('permissions')}
                   className="w-full flex items-center justify-between hover:bg-slate-700/30 rounded-lg px-2 py-1 -mx-2 transition-colors"
                 >
                   <div className="flex items-center gap-2">
-                    {expandedSections.has('capabilities') ? (
+                    {expandedSections.has('permissions') ? (
                       <ChevronDownIcon className="h-4 w-4 text-slate-400" />
                     ) : (
                       <ChevronRightIcon className="h-4 w-4 text-slate-400" />
                     )}
-                    <span className="font-semibold text-slate-100">Capabilities</span>
+                    <span className="font-semibold text-slate-100">Permissions</span>
+                    {selectedRole.isSystem && (
+                      <LockClosedIcon className="h-3 w-3 text-slate-500" title="Set by Aegis on built-in roles" />
+                    )}
                   </div>
-                  <span className="text-sm text-slate-400">
-                    {selectedRole.permissions.capabilities.length}/{VALID_CAPABILITIES.length}
-                  </span>
                 </button>
 
-                {expandedSections.has('capabilities') && (
+                {expandedSections.has('permissions') && (
                   <div className="space-y-2 pl-6">
-                    {VALID_CAPABILITIES.map(cap => {
-                      const isGranted = selectedRole.permissions.capabilities.includes(cap.key)
+                    {shownPermissions(selectedRole.permissions.permissions).map(name => {
+                      const isGranted = isAdminRole(selectedRole.permissions) || selectedRole.permissions.permissions.includes(name)
                       return (
                         <button
-                          key={cap.key}
-                          onClick={() => handleCapabilityToggle(cap.key)}
-                          disabled={saving}
+                          key={name}
+                          onClick={() => handlePermissionToggle(name)}
+                          disabled={saving || selectedRole.isSystem || isAdminRole(selectedRole.permissions)}
                           className={`w-full flex items-center gap-3 p-2.5 rounded-lg text-left transition-colors disabled:opacity-50 ${
                             isGranted ? 'bg-brand-500/10 hover:bg-brand-500/20' : 'bg-slate-900/50 hover:bg-slate-800'
                           }`}
@@ -455,9 +464,9 @@ export default function RolesPage() {
                           </div>
                           <div>
                             <p className={`text-sm ${isGranted ? 'text-slate-200' : 'text-slate-400'}`}>
-                              {cap.label}
+                              {AEGIS_PERMISSIONS[name]}
                             </p>
-                            <p className="text-xs text-slate-500">{cap.description}</p>
+                            <p className="text-xs text-slate-500"><code>{name}</code></p>
                           </div>
                         </button>
                       )
@@ -478,7 +487,7 @@ export default function RolesPage() {
                     )}
                     <span className="font-semibold text-slate-100">Ticket Access</span>
                     {selectedRole.isSystem && (
-                      <LockClosedIcon className="h-3 w-3 text-slate-500" title="Cannot change on system roles" />
+                      <LockClosedIcon className="h-3 w-3 text-slate-500" title="Set by Aegis on built-in roles" />
                     )}
                   </div>
                 </button>
@@ -524,9 +533,9 @@ export default function RolesPage() {
                     ) : (
                       <ChevronRightIcon className="h-4 w-4 text-slate-400" />
                     )}
-                    <span className="font-semibold text-slate-100">Admin Access</span>
+                    <span className="font-semibold text-slate-100">Administrator</span>
                     {selectedRole.isSystem && (
-                      <LockClosedIcon className="h-3 w-3 text-slate-500" title="Cannot change on system roles" />
+                      <LockClosedIcon className="h-3 w-3 text-slate-500" title="Set by Aegis on built-in roles" />
                     )}
                   </div>
                 </button>
@@ -537,24 +546,24 @@ export default function RolesPage() {
                       onClick={handleAdminToggle}
                       disabled={saving || selectedRole.isSystem}
                       className={`w-full flex items-center gap-3 p-2.5 rounded-lg text-left transition-colors disabled:opacity-50 ${
-                        selectedRole.permissions.admin_access
+                        isAdminRole(selectedRole.permissions)
                           ? 'bg-red-500/10 hover:bg-red-500/20'
                           : 'bg-slate-900/50 hover:bg-slate-800'
                       } ${selectedRole.isSystem ? 'cursor-not-allowed' : ''}`}
                     >
                       <div className={`w-10 h-5 rounded-full relative transition-colors ${
-                        selectedRole.permissions.admin_access ? 'bg-red-500' : 'bg-slate-600'
+                        isAdminRole(selectedRole.permissions) ? 'bg-red-500' : 'bg-slate-600'
                       }`}>
                         <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-                          selectedRole.permissions.admin_access ? 'translate-x-5' : 'translate-x-0.5'
+                          isAdminRole(selectedRole.permissions) ? 'translate-x-5' : 'translate-x-0.5'
                         }`} />
                       </div>
                       <div>
-                        <p className={`text-sm ${selectedRole.permissions.admin_access ? 'text-red-400' : 'text-slate-400'}`}>
-                          {selectedRole.permissions.admin_access ? 'Admin Access Enabled' : 'No Admin Access'}
+                        <p className={`text-sm ${isAdminRole(selectedRole.permissions) ? 'text-red-400' : 'text-slate-400'}`}>
+                          {isAdminRole(selectedRole.permissions) ? 'Administrator' : 'Not an administrator'}
                         </p>
                         <p className="text-xs text-slate-500">
-                          Admin access grants full system configuration rights
+                          {AEGIS_PERMISSIONS['admin:full']} (<code>admin:full</code>)
                         </p>
                       </div>
                     </button>
@@ -578,10 +587,10 @@ export default function RolesPage() {
           <div className="text-sm text-slate-400">
             <p><strong className="text-slate-200">Role-Based Access Control (RBAC)</strong></p>
             <ul className="mt-1 space-y-1 list-disc list-inside">
-              <li><strong>System roles</strong> are seeded on setup — you can toggle their capabilities but not rename, delete, or change ticket access</li>
-              <li><strong>Custom roles</strong> can be created, fully edited, and deleted (if no users are assigned)</li>
-              <li>Each user has one role. Capabilities and ticket access are defined by their role.</li>
-              <li><strong>Ticket access</strong> controls which tickets a user can see (own, team, or all)</li>
+              <li><strong>Built-in roles</strong> (owner, admin, technician, reader, member) are created at setup and their permissions are set by Aegis: they cannot be renamed, deleted or changed</li>
+              <li><strong>Custom roles</strong> (HR, and any you add) can be created, fully edited, and deleted (if no users are assigned)</li>
+              <li>Each user has one role. Permissions and ticket access are defined by their role.</li>
+              <li><strong>Ticket access</strong> controls which tickets a user can see (own, team, or all). It is a role setting, not a permission.</li>
             </ul>
           </div>
         </div>

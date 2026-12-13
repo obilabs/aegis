@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
 
     const company = result.rows[0]
     logAudit({
-      orgId, userId, action: 'company_created', actionCategory: 'create',
+      orgId, userId, action: 'company.create', actionCategory: 'create',
       entityType: 'companies', entityId: company.id, entityName: data.name,
       newValues: parsed.data,
       actorIp: getClientIp(request.headers),

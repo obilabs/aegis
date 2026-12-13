@@ -80,7 +80,7 @@ export async function PATCH(
     }
 
     logAudit({
-      orgId, userId, action: 'retention_policy_updated', actionCategory: 'settings',
+      orgId, userId, action: 'retention_policy.update', actionCategory: 'settings',
       entityType: 'data_retention_policies', entityId: result.rows[0].id,
       newValues: parsed.data,
       actorIp: getClientIp(request.headers),

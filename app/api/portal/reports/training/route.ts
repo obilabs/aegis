@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapability } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { percent, summarize } from '@/lib/training-report'
 
 /**
@@ -17,7 +17,7 @@ import { percent, summarize } from '@/lib/training-report'
  * against an older version of the quiz don't count (D38). Reports filter via
  * `v_training_best_attempt` so we don't recompute best-attempt logic per query.
  *
- * RBAC: requires `reports` capability.
+ * RBAC: requires the reports:read permission.
  */
 export async function GET(request: NextRequest) {
   const ctx = await getAuthContext(request)
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 
   const { userId, orgId } = ctx
 
-  if (!(await hasCapability(userId, 'reports'))) {
+  if (!(await hasPermission(userId, 'reports:read'))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { ancestorCrumbs, childCards } from '@/lib/kb-category-browse'
 import { portalCategoryTree } from '@/lib/kb-category-browse-db'
 
@@ -71,7 +71,7 @@ export async function GET(request: NextRequest) {
         total: result.rows.length,
         org_industry: orgResult.rows[0]?.industry || null,
         // Drives the "New article here" button (same rule as the KB home page).
-        can_manage: await hasCapabilityOrAdmin(userId, 'settings'),
+        can_manage: await hasPermission(userId, 'kb:write'),
       })
     }
 

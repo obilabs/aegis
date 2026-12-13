@@ -46,6 +46,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   return NextResponse.json({ success: true, data: await listVersions(key) })
 }
 
+/** The audit action for each kind of prompt version. */
+const PROMPT_AUDIT_ACTION = { saved: 'ai_prompt.save', reset: 'ai_prompt.reset', restored: 'ai_prompt.restore' } as const
+
 export async function POST(request: NextRequest, { params }: { params: Promise<{ key: string }> }) {
   const g = await guard(request)
   if ('error' in g) return g.error
@@ -70,8 +73,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   logAudit({
     orgId: ctx.orgId,
     userId: ctx.userId,
-    action: result.version.action === 'reset' ? 'ai_prompt_reset'
-      : result.version.action === 'restored' ? 'ai_prompt_restored' : 'ai_prompt_saved',
+    action: PROMPT_AUDIT_ACTION[result.version.action as keyof typeof PROMPT_AUDIT_ACTION] ?? 'ai_prompt.save',
     actionCategory: 'settings',
     entityType: 'ai_prompt_versions',
     entityId: result.version.id,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { topLevelCards } from '@/lib/kb-category-browse'
 import { portalCategoryTree } from '@/lib/kb-category-browse-db'
 
@@ -50,9 +50,9 @@ export async function GET(request: NextRequest) {
       categories,
       featuredArticles,
       recentArticles: recentResult.rows,
-      // Whether this user may author/manage articles (settings capability or
+      // Whether this user may author/manage articles (the kb:write permission or
       // admin) — drives the "New Article" / edit / delete controls in the UI.
-      can_manage: await hasCapabilityOrAdmin(userId, 'settings'),
+      can_manage: await hasPermission(userId, 'kb:write'),
     })
   } catch (error) {
     console.error('Failed to fetch portal KB:', error)

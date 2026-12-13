@@ -48,7 +48,7 @@ describe('choosing my own stand-in', () => {
     const insert = client.query.mock.calls.find(c => String(c[0]).includes('INSERT INTO delegation_transfers'))!
     expect((insert[1] as unknown[]).slice(1, 5)).toEqual([ME, DEE, 'approvals', null])
     expect(audits()).toHaveLength(1)
-    expect(String(audits()[0][1])).toContain('stand_in_created')
+    expect(String(audits()[0][1])).toContain('stand_in.create')
     expect(sqls()).toContain('COMMIT')
   })
   it('refuses myself', async () => {
@@ -83,7 +83,7 @@ describe('ending a stand-in', () => {
     const update = client.query.mock.calls.find(c => String(c[0]).includes('UPDATE delegation_transfers'))!
     expect(String(update[0])).toContain('dt.delegator_id = $3')
     expect(update[1]).toEqual([ID, ORG, ME, true])
-    expect(String(audits()[0][1])).toContain('stand_in_ended')
+    expect(String(audits()[0][1])).toContain('stand_in.end')
   })
   it('someone else\'s, or one already ended, is not found', async () => {
     db({ endMatches: false })

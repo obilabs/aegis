@@ -1,7 +1,7 @@
 import { pool } from '@/lib/db'
 import { requireStaff } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -55,8 +55,8 @@ export async function POST(request: NextRequest) {
 
     // Authorization (audit 2026-07-23): creating an access-control group is a
     // user_management action. Without this any authenticated user could.
-    if (!(await hasCapabilityOrAdmin(userId, 'user_management'))) {
-      return NextResponse.json({ error: 'Requires user_management capability' }, { status: 403 })
+    if (!(await hasPermission(userId, 'groups:write'))) {
+      return NextResponse.json({ error: 'Requires the groups:write permission' }, { status: 403 })
     }
 
     const body = await request.json()

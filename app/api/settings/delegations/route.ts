@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
     )
 
     logAudit({
-      orgId, userId, action: 'delegations_viewed', actionCategory: 'view',
+      orgId, userId, action: 'delegation.view', actionCategory: 'view',
       entityType: 'delegations',
       newValues: { delegationCount: delegations.length },
       actorIp: getClientIp(request.headers),

@@ -25,7 +25,7 @@ import {
   CheckCircleIcon,
   ShieldCheckIcon,
 } from '@heroicons/react/24/outline'
-import type { ApiScope } from '@obilabs/api-scopes'
+import type { AegisPermission } from '@obilabs/core'
 import { ScopePicker } from '@/components/api-keys/ScopePicker'
 import { Button } from '@/components/ui/Button'
 
@@ -33,8 +33,8 @@ interface PersonalKey {
   id: string
   name: string
   key_prefix: string
-  scopes: ApiScope[] | null
-  permissions?: ApiScope[] | string[]
+  scopes: AegisPermission[] | null
+  permissions?: AegisPermission[] | string[]
   rate_limit: number
   expires_at: string | null
   last_used_at: string | null
@@ -48,12 +48,12 @@ export default function MyApiKeysPage() {
   const [loading, setLoading] = useState(true)
   const [keys, setKeys] = useState<PersonalKey[]>([])
   const [quota, setQuota] = useState<Quota | null>(null)
-  const [maxScopes, setMaxScopes] = useState<ApiScope[]>([])
+  const [maxScopes, setMaxScopes] = useState<AegisPermission[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const [showCreate, setShowCreate] = useState(false)
   const [newKey, setNewKey] = useState<string | null>(null)
-  const [newKeyDropped, setNewKeyDropped] = useState<ApiScope[]>([])
+  const [newKeyDropped, setNewKeyDropped] = useState<AegisPermission[]>([])
   const [copied, setCopied] = useState(false)
   const [revokeId, setRevokeId] = useState<string | null>(null)
 
@@ -358,13 +358,13 @@ function CreatePersonalKeyModal({
   onCreated,
   onError,
 }: {
-  ceiling: ApiScope[]
+  ceiling: AegisPermission[]
   onClose: () => void
-  onCreated: (fullKey: string, dropped: ApiScope[]) => void
+  onCreated: (fullKey: string, dropped: AegisPermission[]) => void
   onError: (msg: string) => void
 }) {
   const [name, setName] = useState('')
-  const [scopes, setScopes] = useState<ApiScope[]>([])
+  const [scopes, setScopes] = useState<AegisPermission[]>([])
   const [expiresInDays, setExpiresInDays] = useState(90)
   const [submitting, setSubmitting] = useState(false)
 
@@ -472,7 +472,7 @@ function RevealKeyModal({
   onClose,
 }: {
   fullKey: string
-  dropped: ApiScope[]
+  dropped: AegisPermission[]
   copied: boolean
   onCopy: () => void
   onClose: () => void

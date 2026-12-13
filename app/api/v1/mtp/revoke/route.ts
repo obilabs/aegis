@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
   logAudit({
     orgId: ctx.orgId,
     userId: ctx.userId,             // = api_keys.created_by (issuing admin)
-    action: 'api_key_revoked',
+    action: 'api_key.revoke',
     actionCategory: 'delete',
     entityType: 'api_key',
     entityId: ctx.keyId,

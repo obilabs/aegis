@@ -40,7 +40,7 @@ vi.mock('@/lib/org', () => ({
   getOrgId: async () => ORG,
   getAuthContext: async () => ({ userId: 'u1', orgId: ORG }),
 }))
-vi.mock('@/lib/permissions', () => ({ hasCapabilityOrAdmin: async () => true }))
+vi.mock('@/lib/permissions', () => ({ hasPermission: async () => true }))
 vi.mock('@/lib/access', () => ({ requireStaff: async () => ({ userId: 'u1' }) }))
 
 const { POST: quickCreate } = await import('./quick/route')

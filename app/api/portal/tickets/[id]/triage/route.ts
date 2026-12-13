@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth'
 import { requireTicketAccess } from '@/lib/access'
 import { queryOne } from '@/lib/db'
-import { hasCapability } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -72,7 +72,7 @@ export async function GET(
 /**
  * POST /api/portal/tickets/[id]/triage
  *
- * Manually trigger triage scoring for a ticket. Requires triage capability.
+ * Manually trigger triage scoring for a ticket. Requires the tickets:write permission.
  * Returns the current queue score immediately (job runs async).
  */
 export async function POST(
@@ -97,9 +97,9 @@ export async function POST(
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    const canTriage = await hasCapability(itsmUser.id, 'triage')
+    const canTriage = await hasPermission(itsmUser.id, 'tickets:write')
     if (!canTriage) {
-      return NextResponse.json({ error: 'Requires triage capability' }, { status: 403 })
+      return NextResponse.json({ error: 'Requires the tickets:write permission' }, { status: 403 })
     }
 
     // Get ticket org

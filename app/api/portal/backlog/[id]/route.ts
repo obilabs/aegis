@@ -2,7 +2,7 @@ import { pool } from '@/lib/db'
 import { requireStaff } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 
 export async function GET(
   request: NextRequest,
@@ -72,8 +72,8 @@ export async function PATCH(
     const { userId, orgId } = ctx
 
     // Authorization (audit 2026-07-23): editing a backlog item is a triage action.
-    if (!(await hasCapabilityOrAdmin(userId, 'triage'))) {
-      return NextResponse.json({ error: 'Requires triage capability' }, { status: 403 })
+    if (!(await hasPermission(userId, 'tickets:write'))) {
+      return NextResponse.json({ error: 'Requires the tickets:write permission' }, { status: 403 })
     }
 
     const body = await request.json()
@@ -170,8 +170,8 @@ export async function DELETE(
     const { orgId } = ctx
 
     // Authorization (audit 2026-07-23): deleting a backlog item is a triage action.
-    if (!(await hasCapabilityOrAdmin(ctx.userId, 'triage'))) {
-      return NextResponse.json({ error: 'Requires triage capability' }, { status: 403 })
+    if (!(await hasPermission(ctx.userId, 'tickets:write'))) {
+      return NextResponse.json({ error: 'Requires the tickets:write permission' }, { status: 403 })
     }
 
     const result = await pool.query(

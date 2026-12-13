@@ -32,7 +32,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
        f.renews_on ?? null, f.notes ?? null, f.is_active ?? null],
     )
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'license_created', actionCategory: 'create',
+      orgId: admin.orgId, userId: admin.userId, action: 'license.create', actionCategory: 'create',
       entityType: 'license', entityId: res.rows[0].id, entityName: `${svc.rows[0].name}: ${res.rows[0].name}`,
       newValues: { ...f, service_id: id }, actorIp: getClientIp(request.headers),
     })

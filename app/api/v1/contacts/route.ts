@@ -3,7 +3,7 @@ import { pool } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
-  const ctx = await requireScope(request, 'contacts:read')
+  const ctx = await requireScope(request, 'people:read')
   if (ctx instanceof NextResponse) return ctx
 
   try {

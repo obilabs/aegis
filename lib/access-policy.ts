@@ -2,7 +2,8 @@
  * Pure access-level decisions (no I/O), used by lib/access.ts and the nav.
  * See lib/access.ts for the levels.
  */
-import type { Capability, UserPermissions } from '@/lib/permissions'
+import type { AegisPermission } from '@obilabs/core'
+import { permits, type UserPermissions } from '@/lib/roles'
 
 export type AccessLevel = 'admin' | 'staff' | 'end_user'
 
@@ -15,13 +16,13 @@ export function accessLevel(perms: UserPermissions): AccessLevel {
 /** Pure: does the permission set satisfy the requirement? */
 export function allows(
   perms: UserPermissions,
-  need: { level?: 'staff' | 'admin'; capability?: Capability },
+  need: { level?: 'staff' | 'admin'; permission?: AegisPermission },
 ): boolean {
   const level = accessLevel(perms)
   if (level === 'admin') return true
   if (need.level === 'admin') return false
   if (need.level === 'staff' && level !== 'staff') return false
-  if (need.capability && !perms.capabilities.includes(need.capability)) return false
+  if (need.permission && !permits(perms, need.permission)) return false
   return true
 }
 

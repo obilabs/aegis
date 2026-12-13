@@ -2,7 +2,7 @@ import { auth } from '@/lib/auth'
 import { getOrgId } from '@/lib/org'
 import { pool, queryOne } from '@/lib/db'
 import { hashApiKey } from '@/lib/api-keys'
-import { isValidScope, type ApiScope } from '@obilabs/api-scopes'
+import { isPermission, type AegisPermission } from '@obilabs/core'
 import { keyTypeAllowedOnPath } from '@/lib/key-type-paths'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -25,7 +25,7 @@ export interface ApiAuthContext {
   /** API-key id, present only for key-based auth paths. */
   keyId?: string
   /** Granted scopes for THIS request. Empty for session auth. */
-  permissions: ApiScope[]
+  permissions: AegisPermission[]
   /** Which authentication path validated this request. */
   authMethod: 'aegis_bearer' | 'session'
   /**
@@ -55,7 +55,7 @@ export function logApiKeyCall(opts: {
   userId: string
   method: string
   path: string
-  requiredScope: ApiScope | null
+  requiredScope: AegisPermission | null
   scopeGranted: boolean
   requestIp: string | null
   userAgent: string | null
@@ -119,14 +119,14 @@ function isMissingPartition(err: unknown): boolean {
 }
 
 /**
- * Coerce a `text[]` column from `api_keys.scopes` into a typed `ApiScope[]`,
+ * Coerce a `text[]` column from `api_keys.scopes` into a typed `AegisPermission[]`,
  * dropping any unknown values. Logs unknown scopes so DB drift is visible.
  */
-function toApiScopes(raw: unknown, keyId: string): ApiScope[] {
+function toApiScopes(raw: unknown, keyId: string): AegisPermission[] {
   if (!Array.isArray(raw)) return []
-  const valid: ApiScope[] = []
+  const valid: AegisPermission[] = []
   for (const s of raw) {
-    if (isValidScope(s)) {
+    if (isPermission('aegis', s)) {
       valid.push(s)
     } else {
       console.warn(

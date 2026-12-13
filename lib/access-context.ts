@@ -14,14 +14,14 @@
  * Every grant is bounded above by its parent. No upward escalation.
  */
 
-import type { ApiScope } from '@obilabs/api-scopes'
+import type { AegisPermission } from '@obilabs/core'
 
 export type DepthLevel = 'end_user' | 'technician' | 'admin'
 
 export interface DelegationChain {
   parentApiKeyId: string
   providerContractId: string
-  grantedScopes: ApiScope[]
+  grantedScopes: AegisPermission[]
 }
 
 export interface AccessContext {

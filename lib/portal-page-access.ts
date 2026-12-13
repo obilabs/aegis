@@ -9,17 +9,18 @@
  *   }
  *
  * Not signed in -> login (with callback). Signed in without the required
- * level/capability -> dashboard with ?denied=<section>.
+ * level/permission -> dashboard with ?denied=<section>.
  */
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { allows } from '@/lib/access-policy'
 import { getUserId } from '@/lib/org'
-import { getUserPermissions, type Capability } from '@/lib/permissions'
+import type { AegisPermission } from '@obilabs/core'
+import { getUserPermissions } from '@/lib/permissions'
 
 export async function ensurePageAccess(
-  need: { level?: 'staff' | 'admin'; capability?: Capability },
+  need: { level?: 'staff' | 'admin'; permission?: AegisPermission },
   section: string,
 ): Promise<void> {
   const session = await auth.api.getSession({ headers: await headers() })

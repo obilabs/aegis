@@ -50,7 +50,7 @@ export async function seedFeatureRegistry(): Promise<{ inserted: number; updated
         f.name,
         f.description,
         f.category,
-        f.status,
+        f.maturity,
         '1.0.0', // introduced_version — not tracked in FEATURES const yet
         stableVersion,
         f.defaultEnabled,

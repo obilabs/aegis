@@ -17,15 +17,15 @@ export const TWO_FACTOR_AUDIT_PATHS = [
 export type TwoFactorAuditPath = (typeof TWO_FACTOR_AUDIT_PATHS)[number]
 
 export type TwoFactorAuditAction =
-  | 'login'
-  | 'login_failed'
-  | 'two_factor_setup_started'
-  | 'two_factor_enabled'
-  | 'two_factor_disabled'
-  | 'two_factor_failed'
-  | 'passkey_added'
-  | 'passkey_removed'
-  | 'passkey_failed'
+  | 'auth.sign_in'
+  | 'auth.sign_in.failure'
+  | 'auth.two_factor.setup'
+  | 'auth.two_factor.enable'
+  | 'auth.two_factor.disable'
+  | 'auth.two_factor.failure'
+  | 'auth.passkey.add'
+  | 'auth.passkey.remove'
+  | 'auth.passkey.failure'
 
 export interface TwoFactorAuditEvent {
   action: TwoFactorAuditAction
@@ -63,30 +63,30 @@ export function twoFactorAuditEvent(
   switch (path) {
     case '/two-factor/enable':
       return failed
-        ? { action: 'two_factor_failed', method: 'password', success: false }
-        : { action: 'two_factor_setup_started', method: 'password', success: true }
+        ? { action: 'auth.two_factor.failure', method: 'password', success: false }
+        : { action: 'auth.two_factor.setup', method: 'password', success: true }
     case '/two-factor/disable':
       return failed
-        ? { action: 'two_factor_failed', method: 'password', success: false }
-        : { action: 'two_factor_disabled', method: 'password', success: true }
+        ? { action: 'auth.two_factor.failure', method: 'password', success: false }
+        : { action: 'auth.two_factor.disable', method: 'password', success: true }
     case '/two-factor/verify-totp':
     case '/two-factor/verify-backup-code': {
       const method = path === '/two-factor/verify-totp' ? 'totp' : 'backup_code'
-      if (failed) return { action: 'two_factor_failed', method, success: false }
-      return { action: signingIn ? 'login' : 'two_factor_enabled', method, success: true }
+      if (failed) return { action: 'auth.two_factor.failure', method, success: false }
+      return { action: signingIn ? 'auth.sign_in' : 'auth.two_factor.enable', method, success: true }
     }
     case '/passkey/verify-registration':
       return failed
-        ? { action: 'passkey_failed', method: 'passkey', success: false }
-        : { action: 'passkey_added', method: 'passkey', success: true }
+        ? { action: 'auth.passkey.failure', method: 'passkey', success: false }
+        : { action: 'auth.passkey.add', method: 'passkey', success: true }
     case '/passkey/delete-passkey':
       return failed
-        ? { action: 'passkey_failed', method: 'passkey', success: false }
-        : { action: 'passkey_removed', method: 'passkey', success: true }
+        ? { action: 'auth.passkey.failure', method: 'passkey', success: false }
+        : { action: 'auth.passkey.remove', method: 'passkey', success: true }
     case '/passkey/verify-authentication':
       return failed
-        ? { action: 'login_failed', method: 'passkey', success: false }
-        : { action: 'login', method: 'passkey', success: true }
+        ? { action: 'auth.sign_in.failure', method: 'passkey', success: false }
+        : { action: 'auth.sign_in', method: 'passkey', success: true }
   }
 }
 

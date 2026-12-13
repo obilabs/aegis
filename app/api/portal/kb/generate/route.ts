@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { openApiKey } from '@/lib/ai-provider-keys'
 import { KB_ARTICLE_FORMAT, withFixed } from '@/lib/ai-prompts'
 import { getPromptInstructions } from '@/lib/ai-prompts-store'
@@ -28,10 +28,10 @@ export async function POST(request: NextRequest) {
   }
 
   // Authorization (audit 2026-07-23): AI-generating a KB article is content
-  // management — same capability as authoring (canEditArticle -> 'settings').
+  // management — same permission as authoring (canEditArticle -> kb:write).
   const ctx = await getAuthContext(request)
-  if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'settings'))) {
-    return NextResponse.json({ error: 'Requires settings capability' }, { status: 403 })
+  if (!ctx || !(await hasPermission(ctx.userId, 'kb:write'))) {
+    return NextResponse.json({ error: 'Requires the kb:write permission' }, { status: 403 })
   }
 
   try {

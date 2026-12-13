@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
   )
 
   logAudit({
-    orgId, userId, action: 'telemetry_viewed', actionCategory: 'view',
+    orgId, userId, action: 'telemetry_settings.view', actionCategory: 'view',
     entityType: 'settings', entityName: 'telemetry',
     actorIp: getClientIp(request.headers),
   })
@@ -147,7 +147,7 @@ export async function PATCH(request: NextRequest) {
     }
     await setTelemetryTier(orgId, tier)
     logAudit({
-      orgId, userId, action: 'telemetry_updated', actionCategory: 'settings',
+      orgId, userId, action: 'telemetry_settings.update', actionCategory: 'settings',
       entityType: 'settings', entityName: 'telemetry_tier',
       newValues: { telemetry_tier: tier },
       actorIp: getClientIp(request.headers),
@@ -171,7 +171,7 @@ export async function PATCH(request: NextRequest) {
         : 'Disabled via portal settings tile.',
     )
     logAudit({
-      orgId, userId, action: 'telemetry_consent_changed', actionCategory: 'settings',
+      orgId, userId, action: 'telemetry_consent.change', actionCategory: 'settings',
       entityType: 'settings', entityName: 'telemetry_enabled',
       newValues: { telemetry_enabled: enabled },
       actorIp: getClientIp(request.headers),

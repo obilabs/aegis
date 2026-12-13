@@ -7,7 +7,7 @@
  * when a route is added without either.
  *
  * Roles resolve to three levels (lib/permissions.ts):
- *   - admin: role with admin_access
+ *   - admin: role with admin:full
  *   - staff: admin, or ticket_access "team"/"all" (technicians, helpdesk, managers)
  *   - end user: ticket_access "own" — their own tickets, the KB, their account
  *
@@ -19,12 +19,14 @@
 
 import { NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/org'
+import type { AegisPermission } from '@obilabs/core'
 import {
   getTicketAccessFilter,
   getUserPermissions,
-  type Capability,
+  permissionsFromRole,
   type UserPermissions,
 } from '@/lib/permissions'
+import { roleIsAdminSql } from '@/lib/roles'
 import { findAccessibleTicket } from '@/lib/ticket-attachments'
 import { pool } from '@/lib/db'
 
@@ -61,14 +63,14 @@ export async function requireStaff(request: Request): Promise<AccessContext | Ne
   return allows(ctx.perms, { level: 'staff' }) ? ctx : forbidden('Staff access required')
 }
 
-/** Admin, or any role holding the capability. */
-export async function requireCapability(
+/** Admin, or any role holding the permission. */
+export async function requirePermission(
   request: Request,
-  capability: Capability,
+  permission: AegisPermission,
 ): Promise<AccessContext | NextResponse> {
   const ctx = await requireUser(request)
   if (ctx instanceof NextResponse) return ctx
-  return allows(ctx.perms, { capability }) ? ctx : forbidden(`Requires ${capability} capability`)
+  return allows(ctx.perms, { permission }) ? ctx : forbidden(`Requires the ${permission} permission`)
 }
 
 /**
@@ -103,7 +105,7 @@ export { getTicketAccessFilter }
  */
 export async function requestAllows(
   request: Request,
-  need: { level?: 'staff' | 'admin'; capability?: Capability },
+  need: { level?: 'staff' | 'admin'; permission?: AegisPermission },
 ): Promise<boolean> {
   const ctx = await requireUser(request)
   return !(ctx instanceof NextResponse) && allows(ctx.perms, need)
@@ -119,7 +121,7 @@ export const isStaffRequest = (request: Request) => requestAllows(request, { lev
  */
 export async function isAdminIdentity(id: string): Promise<boolean> {
   const res = await pool.query(
-    `SELECT (ur.permissions->>'admin_access')::boolean AS admin_access
+    `SELECT ${roleIsAdminSql('ur')} AS is_admin
        FROM users u
        JOIN user_roles ur ON ur.id = u.role_id
       WHERE u.id::text = $1
@@ -127,7 +129,7 @@ export async function isAdminIdentity(id: string): Promise<boolean> {
       LIMIT 1`,
     [id],
   )
-  return res.rows[0]?.admin_access === true
+  return res.rows[0]?.is_admin === true
 }
 
 /** Staff check for a users.id or Better Auth user id (see isAdminIdentity). */
@@ -142,5 +144,5 @@ export async function isStaffIdentity(id: string): Promise<boolean> {
     [id],
   )
   const p = res.rows[0]?.p
-  return !!p && (p.admin_access === true || (p.ticket_access && p.ticket_access !== 'own'))
+  return !!p && allows(permissionsFromRole(p), { level: 'staff' })
 }

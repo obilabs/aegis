@@ -208,7 +208,7 @@ describe('runRetentionPurge', () => {
     await expect(runRetentionPurge()).rejects.toThrow()
 
     const failureRows = query.mock.calls.filter(([sql]) =>
-      String(sql).includes('retention_purge_failed'))
+      String(sql).includes('retention.purge.failure'))
     expect(failureRows).toHaveLength(1)
     expect(String(failureRows[0][0])).toContain("'system'")
     expect(String(failureRows[0][0])).toContain('false')

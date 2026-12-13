@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     )
     const row = res.rows[0]
     logAudit({
-      orgId: admin.orgId, userId: admin.userId, action: 'service_created', actionCategory: 'create',
+      orgId: admin.orgId, userId: admin.userId, action: 'service.create', actionCategory: 'create',
       entityType: 'service', entityId: row.id, entityName: row.name, newValues: f,
       actorIp: getClientIp(request.headers),
     })

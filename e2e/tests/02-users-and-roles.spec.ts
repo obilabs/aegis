@@ -68,12 +68,12 @@ test('admin invites a technician and an end user; admin role cannot be granted a
   const w = watchPage(page, '02 invite users')
 
   // Creating an account with an administrator role is refused, with a visible reason.
-  const adminAttempt = await inviteUser(page, { first: 'Sam', last: 'Sneaky', email: 'sneaky@e2e.example.com' }, /System Admin/)
+  const adminAttempt = await inviteUser(page, { first: 'Sam', last: 'Sneaky', email: 'sneaky@e2e.example.com' }, /^admin\b/)
   expect(adminAttempt.status()).toBe(403)
   await expect(page.getByText(/cannot be created with an administrator role/i)).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
 
-  const techRes = await inviteUser(page, TECH, /^Technician/)
+  const techRes = await inviteUser(page, TECH, /^technician\b/)
   expect(techRes.status()).toBe(201)
   const techBody = await techRes.json()
   // The invite link must point at the address the admin is using (port included).
@@ -82,7 +82,7 @@ test('admin invites a technician and an end user; admin role cannot be granted a
   await shot(page, '07-invite-link')
   await page.getByRole('button', { name: 'Done' }).click()
 
-  const endRes = await inviteUser(page, ENDUSER, /^End User/)
+  const endRes = await inviteUser(page, ENDUSER, /^member\b/)
   expect(endRes.status()).toBe(201)
   const endBody = await endRes.json()
   await page.getByRole('button', { name: 'Done' }).click()
@@ -110,9 +110,9 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
 
   const admin = await (await ctx.request.get('/api/settings/roles')).json()
   const roles: Array<{ id: string; name: string }> = admin.roles || admin
-  const adminRole = roles.find((x) => x.name === 'System Admin')!
-  const techRole = roles.find((x) => x.name === 'Technician')!
-  expect(adminRole && techRole).toBeTruthy()
+  const adminRole = roles.find((x) => x.name === 'admin')!
+  const hrRole = roles.find((x) => x.name === 'HR')!
+  expect(adminRole && hrRole).toBeTruthy()
 
   const users = (await (await r.get('/api/portal/users')).json()).users as Array<{ id: string; email: string }>
   const me = users.find((u) => u.email === TECH.email)!
@@ -122,8 +122,8 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
   expect((await r.post('/api/portal/users', {
     headers: hdr, data: { email: 'x-admin@e2e.example.com', first_name: 'X', last_name: 'Admin', role_id: adminRole.id },
   })).status()).toBe(403)
-  expect((await r.patch(`/api/settings/roles/${techRole.id}`, {
-    headers: hdr, data: { permissions: { capabilities: [], ticket_access: 'all', admin_access: true } },
+  expect((await r.patch(`/api/settings/roles/${hrRole.id}`, {
+    headers: hdr, data: { permissions: { permissions: ['admin:full'], ticket_access: 'all' } },
   })).status()).toBe(403)
   const session = await (await r.get('/api/auth/get-session')).json()
   expect((await r.post('/api/auth/admin/set-role', { headers: hdr, data: { userId: session.user.id, role: 'admin' } })).status()).toBe(403)

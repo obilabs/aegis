@@ -3,14 +3,14 @@ import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import ArticleEditorForm, { type ArticleInitial } from '@/components/kb/ArticleEditorForm'
 
 /**
  * Server component: edit page for a KB article.
  *
  * Spec: openspec/changes/kb-quiz/proposal.md (D36, D37)
- * RBAC enforced server-side: author OR `settings` capability. Anything else
+ * RBAC enforced server-side: author OR the kb:write permission. Anything else
  * redirects to the detail page (avoids leaking the form for users who can
  * see the article but can't edit).
  *
@@ -29,7 +29,7 @@ export default async function EditKBArticlePage({
 
   // Resolve the *application* user id (UUID) from the session email. The
   // Better Auth session.user.id is a Better Auth identifier (a non-UUID string),
-  // and feeding it into UUID-typed queries (hasCapabilityOrAdmin, author_id
+  // and feeding it into UUID-typed queries (hasPermission, author_id
   // comparison) throws `invalid input syntax for type uuid`.
   const userId = await getUserId(session.user.email).catch(() => null)
   if (!userId) redirect('/portal/login')
@@ -54,7 +54,7 @@ export default async function EditKBArticlePage({
   const row = result.rows[0]
 
   const isAuthor = row.author_id && row.author_id === userId
-  const canEdit = isAuthor || (await hasCapabilityOrAdmin(userId, 'settings'))
+  const canEdit = isAuthor || (await hasPermission(userId, 'kb:write'))
   if (!canEdit) {
     redirect(`/portal/kb/${slug}/${articleSlug}`)
   }

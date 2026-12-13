@@ -78,7 +78,7 @@ describe('activity log CSV', () => {
   })
 
   it('has a header row and one line per entry', () => {
-    const csv = toCsv([{ action: 'asset_updated', success: true }])
+    const csv = toCsv([{ action: 'asset.update', success: true }])
     const lines = csv.trimEnd().split('\r\n')
     expect(lines[0]).toBe(CSV_COLUMNS.join(','))
     expect(lines).toHaveLength(2)

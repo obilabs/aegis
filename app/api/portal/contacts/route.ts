@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
 
     const contact = result.rows[0]
     logAudit({
-      orgId, userId, action: 'contact_created', actionCategory: 'create',
+      orgId, userId, action: 'person.create', actionCategory: 'create',
       entityType: 'contacts', entityId: contact.id,
       entityName: `${data.first_name} ${data.last_name}`,
       newValues: parsed.data,

@@ -3,7 +3,7 @@ import { requireStaff } from '@/lib/access'
 import { auth } from '@/lib/auth'
 import { query, queryOne } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { z } from 'zod'
 
 const permissionsSchema = z.object({
@@ -62,8 +62,8 @@ export async function PUT(
 
   // Authorization (audit 2026-07-23): setting folder permissions is a settings action.
   const ctx = await getAuthContext(request)
-  if (!ctx || !(await hasCapabilityOrAdmin(ctx.userId, 'settings'))) {
-    return NextResponse.json({ error: 'Requires settings capability' }, { status: 403 })
+  if (!ctx || !(await hasPermission(ctx.userId, 'documents:write'))) {
+    return NextResponse.json({ error: 'Requires the documents:write permission' }, { status: 403 })
   }
 
   const body = await request.json()

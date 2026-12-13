@@ -173,7 +173,7 @@ export async function PATCH(request: NextRequest) {
     // Log the settings change to audit trail
     await query(
       `INSERT INTO audit_log (organization_id, user_id, actor_type, action, action_category, entity_type, new_values)
-       VALUES ($1, $2, 'user', 'update', 'settings', 'ai_settings', $3)`,
+       VALUES ($1, $2, 'user', 'ai_settings.update', 'settings', 'ai_settings', $3)`,
       [orgId, userId, JSON.stringify(updates)]
     ).catch((err) => {
       console.error('Failed to log AI settings change:', err)

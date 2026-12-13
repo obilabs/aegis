@@ -13,7 +13,7 @@
  *   1. **Quota** — `PERSONAL_KEY_QUOTA` (5) non-revoked personal keys
  *      per user. Revoked keys don't count.
  *   2. **Scope ceiling** — `userMaxScopes(userId)` is derived from the
- *      user's role capabilities. A user can never grant scopes that
+ *      user's role permissions. A user can never grant scopes that
  *      exceed their own in-app permissions; requested scopes outside
  *      the ceiling are silently dropped from the granted set and
  *      surfaced in the response as `dropped` so the UI can warn.
@@ -25,7 +25,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { API_SCOPE_LIST, type ApiScope } from '@obilabs/api-scopes'
+import { AegisPermissionSchema } from '@/lib/roles'
 import { queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { generateApiKey } from '@/lib/api-keys'
@@ -81,11 +81,9 @@ export async function GET(request: NextRequest) {
 // POST — create a personal key for THIS user
 // ---------------------------------------------------------------------------
 
-const ApiScopeEnum = z.enum(API_SCOPE_LIST as [ApiScope, ...ApiScope[]])
-
 const CreatePersonalKeySchema = z.object({
   name: z.string().min(1).max(100),
-  scopes: z.array(ApiScopeEnum).min(1, 'At least one scope is required'),
+  scopes: z.array(AegisPermissionSchema).min(1, 'At least one scope is required'),
   // 1-365 days. The DB default is 90 — keep parity here so the UI can
   // omit the field and get the same default the admin form does.
   expires_in_days: z.number().int().min(1).max(365).default(90),

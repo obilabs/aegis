@@ -102,7 +102,7 @@ const settingsSections: SettingsSection[] = [
       },
       {
         name: 'Roles & Permissions',
-        description: 'Define role capabilities and access ceilings',
+        description: 'Define role permissions and ticket access',
         href: '/portal/settings/roles',
         icon: <ShieldCheckIcon className="h-6 w-6" />,
       },

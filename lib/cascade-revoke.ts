@@ -207,7 +207,7 @@ export async function commitCascade(opts: {
          new_values, success
        ) VALUES (
          $1, 'user', $2, $3, $4,
-         'msp_pairing_revoked_cascade', 'settings', 'api_key', $5, 'aegis-mtp-pairing',
+         'api_key.revoke_cascade', 'settings', 'api_key', $5, 'aegis-mtp-pairing',
          $6::jsonb, true
        )
        RETURNING id`,
@@ -255,7 +255,7 @@ export async function commitCascade(opts: {
            new_values, success, revoked_by_cascade_id
          ) VALUES (
            $1, 'user', $2, $3, $4,
-           'api_key_revoked_cascade', 'settings', 'api_key', $5,
+           'api_key.cascade_revoke', 'settings', 'api_key', $5,
            $6::jsonb, true, $7
          )`,
         [
@@ -294,7 +294,7 @@ export async function commitCascade(opts: {
            new_values, success, revoked_by_cascade_id
          ) VALUES (
            $1, 'user', $2, $3, $4,
-           'user_disabled_cascade', 'settings', 'user', $5, $6,
+           'account.suspend', 'settings', 'user', $5, $6,
            $7::jsonb, true, $8
          )`,
         [

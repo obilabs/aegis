@@ -1,5 +1,5 @@
 /**
- * A second administrator (an account granted the System Admin role after
+ * A second administrator (an account granted the admin role after
  * setup) has the same access as the first one, including the admin-only
  * settings routes.
  */
@@ -20,7 +20,7 @@ const ADMIN_ONLY_APIS = [
   '/api/portal/admin/contacts/trash',
 ]
 
-test('an admin grants System Admin to another account, which then reaches admin settings', async ({ browser }) => {
+test('an admin grants the admin role to another account, which then reaches admin settings', async ({ browser }) => {
   const admin = await browser.newContext({ storageState: authFile('admin') })
   const hdr = { origin: ORIGIN }
 
@@ -32,7 +32,7 @@ test('an admin grants System Admin to another account, which then reaches admin 
   expect(created.status(), await created.text()).toBe(201)
   const { user, setPasswordUrl } = await created.json()
   const roles = (await (await admin.request.get('/api/settings/roles')).json()).roles as Array<{ id: string; name: string }>
-  const systemAdmin = roles.find((r) => r.name === 'System Admin')!
+  const systemAdmin = roles.find((r) => r.name === 'admin')!
   const granted = await admin.request.patch(`/api/portal/users/${user.id}`, { headers: hdr, data: { role_id: systemAdmin.id } })
   expect(granted.status(), await granted.text()).toBe(200)
   await admin.close()

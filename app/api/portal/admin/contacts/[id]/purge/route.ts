@@ -102,7 +102,7 @@ export async function DELETE(
       // what actually happened. The chain columns are migration 099's trigger's
       // to set, and a zero-rowCount INSERT is a failure (see logAuditOnClient).
       await logAuditOnClient(client, {
-        orgId, userId, action: 'contact_purged', actionCategory: 'delete',
+        orgId, userId, action: 'person.erase', actionCategory: 'delete',
         entityType: 'contacts', entityId: id,
         entityName: `${contact.first_name} ${contact.last_name}`,
         actorName: session.user.name ?? session.user.email ?? null,

@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
       const dbResult = result.rows[0]?.result;
       if (dbResult?.success) {
         logAudit({
-          orgId: organizationId, userId, action: 'feature_disabled', actionCategory: 'settings',
+          orgId: organizationId, userId, action: 'feature.disable', actionCategory: 'settings',
           entityType: 'features', entityName: feature.name,
           newValues: { featureKey, enabled: false },
           actorIp: getClientIp(request.headers),
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     }
 
     logAudit({
-      orgId: organizationId, userId, action: 'feature_disabled', actionCategory: 'settings',
+      orgId: organizationId, userId, action: 'feature.disable', actionCategory: 'settings',
       entityType: 'features', entityName: feature.name,
       newValues: { featureKey, enabled: false },
       actorIp: getClientIp(request.headers),

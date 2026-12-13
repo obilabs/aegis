@@ -2,7 +2,7 @@ import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { NextRequest, NextResponse } from 'next/server'
-import { requireCapability } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { createTicketStatusSchema } from '@/lib/ticket-status-schema'
 
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const ctx = await requireCapability(request, 'settings')
+  const ctx = await requirePermission(request, 'settings:write')
   if (ctx instanceof NextResponse) return ctx
   const parsed = createTicketStatusSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) {
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
        d.sla_paused ?? d.base_status === 'pending'],
     )
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status_created', actionCategory: 'create',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'ticket_status.create', actionCategory: 'create',
       entityType: 'ticket_statuses', entityId: result.rows[0].id, entityName: d.name,
       newValues: d, actorIp: getClientIp(request.headers),
     })

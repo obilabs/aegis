@@ -104,8 +104,8 @@ export async function GET(request: NextRequest) {
   // contacts, assets, credentials, documents, services, domains and other people's
   // tickets are staff data.
   const isStaff = allows(guard.perms, { level: 'staff' })
-  if (type === 'credential' && !allows(guard.perms, { capability: 'credentials' })) {
-    return NextResponse.json({ error: 'Requires credentials capability' }, { status: 403 })
+  if (type === 'credential' && !allows(guard.perms, { permission: 'credentials:read' })) {
+    return NextResponse.json({ error: 'Requires the credentials:read permission' }, { status: 403 })
   }
   if (!isStaff && type !== 'kb_article') {
     return NextResponse.json({ error: 'Staff access required' }, { status: 403 })

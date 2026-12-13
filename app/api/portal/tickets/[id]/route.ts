@@ -2,7 +2,7 @@ import { toSafeHtml } from '@/lib/article-render'
 import { pool, query, queryOne } from '@/lib/db'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin, getTicketAccessFilter, getUserPermissions } from '@/lib/permissions'
+import { hasPermission, getTicketAccessFilter, getUserPermissions } from '@/lib/permissions'
 import { decideTicketEdit } from '@/lib/ticket-edit-policy'
 import { fetchTicketAssets, fetchTicketDocuments, fetchTicketKbArticles } from '@/lib/ticket-links'
 import { logTicketFieldChanges, diffTicketFields, TRACKED_TICKET_FIELDS } from '@/lib/ticket-audit'
@@ -402,7 +402,7 @@ export async function PATCH(
     // technicians (ticket_access team/all) may work tickets in their scope but
     // not reassign them; end users do not edit tickets. Reassignment keeps the
     // same gate as POST .../assign.
-    const canTriage = await hasCapabilityOrAdmin(userId, 'triage')
+    const canTriage = await hasPermission(userId, 'tickets:write')
     let inScope = true
     const perms = await getUserPermissions(userId)
     if (!canTriage && perms.ticketAccess !== 'own') {
@@ -608,7 +608,7 @@ export async function PATCH(
     }
 
     logAudit({
-      orgId: ticketOrgId, userId, action: 'ticket_updated', actionCategory: 'update',
+      orgId: ticketOrgId, userId, action: 'ticket.update', actionCategory: 'update',
       entityType: 'tickets', entityId: id,
       newValues: body,
       actorIp: getClientIp(request.headers),

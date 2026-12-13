@@ -114,7 +114,7 @@ export async function GET(
     }
 
     // kb-quiz Phase 1a (D37): can the current user edit? Author OR `settings`.
-    // Editable by the author, or by anyone with the settings capability / admin.
+    // Editable by the author, or by anyone with the kb:write permission / admin.
     // NOTE: must not gate on article.author_id being set — seeded/system
     // articles have a null author_id, and that previously left canEdit false so
     // even admins saw no Edit/Delete on them.
@@ -123,8 +123,8 @@ export async function GET(
       if (article.author_id && article.author_id === userId) {
         canEdit = true
       } else {
-        const { hasCapabilityOrAdmin } = await import('@/lib/permissions')
-        canEdit = await hasCapabilityOrAdmin(userId, 'settings')
+        const { hasPermission } = await import('@/lib/permissions')
+        canEdit = await hasPermission(userId, 'kb:write')
       }
     }
 

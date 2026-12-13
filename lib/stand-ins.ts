@@ -100,7 +100,7 @@ export async function createStandIn(input: NewStandIn): Promise<{ ok: true; row:
     const row = res.rows[0]
     await logAuditOnClient(client, {
       orgId: input.orgId, userId: input.createdBy,
-      action: 'stand_in_created', actionCategory: 'create',
+      action: 'stand_in.create', actionCategory: 'create',
       entityType: 'delegation_transfers', entityId: row.id,
       entityName: `${standIn.name} stands in for ${away.name}`,
       newValues: {
@@ -150,7 +150,7 @@ export async function endStandIn(opts: {
     const r = res.rows[0]
     await logAuditOnClient(client, {
       orgId: opts.orgId, userId: opts.actorId,
-      action: 'stand_in_ended', actionCategory: 'update',
+      action: 'stand_in.end', actionCategory: 'update',
       entityType: 'delegation_transfers', entityId: r.id,
       oldValues: { is_active: true },
       newValues: {

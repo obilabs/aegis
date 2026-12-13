@@ -110,7 +110,7 @@ export async function PUT(request: NextRequest) {
       [orgId, key, String(value)]
     )
     logAudit({
-      orgId, userId, action: 'setting_updated', actionCategory: 'settings',
+      orgId, userId, action: 'setting.update', actionCategory: 'settings',
       entityType: 'settings', entityName: key,
       newValues: { key, value: String(value) },
       actorIp: getClientIp(request.headers),

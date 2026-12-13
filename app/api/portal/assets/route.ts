@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
     const asset = result.rows[0]
 
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'asset_created', actionCategory: 'create',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'asset.create', actionCategory: 'create',
       entityType: 'assets', entityId: asset.id, entityName: asset.name,
       newValues: data,
       actorIp: getClientIp(request.headers),

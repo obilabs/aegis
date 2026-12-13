@@ -45,7 +45,7 @@ import {
   BuildingOfficeIcon,
   ArrowsRightLeftIcon,
 } from '@heroicons/react/24/outline'
-import type { ApiScope } from '@obilabs/api-scopes'
+import type { AegisPermission } from '@obilabs/core'
 import { ScopePicker } from '@/components/api-keys/ScopePicker'
 import { Button } from '@/components/ui/Button'
 
@@ -64,8 +64,8 @@ interface ApiKey {
   id: string
   name: string
   key_prefix: string
-  permissions: ApiScope[] | string[] // legacy column, kept for back-compat
-  scopes: ApiScope[] | null
+  permissions: AegisPermission[] | string[] // legacy column, kept for back-compat
+  scopes: AegisPermission[] | null
   rate_limit: number
   expires_at: string | null
   last_used_at: string | null
@@ -141,7 +141,7 @@ export default function ApiKeysPage() {
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [newKey, setNewKey] = useState<string | null>(null)
-  const [newKeyDropped, setNewKeyDropped] = useState<ApiScope[]>([])
+  const [newKeyDropped, setNewKeyDropped] = useState<AegisPermission[]>([])
   const [showRevokeConfirm, setShowRevokeConfirm] = useState<string | null>(null)
   const [showEditModal, setShowEditModal] = useState(false)
   const [editingKey, setEditingKey] = useState<ApiKey | null>(null)
@@ -854,7 +854,7 @@ function CreateKeyModal({
   onError,
 }: {
   onClose: () => void
-  onCreated: (fullKey: string, dropped: ApiScope[]) => void
+  onCreated: (fullKey: string, dropped: AegisPermission[]) => void
   onError: (msg: string) => void
 }) {
   // Admin issues org-owned types ONLY. Personal keys live at
@@ -865,7 +865,7 @@ function CreateKeyModal({
     'mtp-polling' | 'delegated-write' | 'aegis-mtp-pairing'
   >('mtp-polling')
   const [name, setName] = useState('')
-  const [scopes, setScopes] = useState<ApiScope[]>([])
+  const [scopes, setScopes] = useState<AegisPermission[]>([])
   const [partnerLabel, setPartnerLabel] = useState('')
   const [expiresInDays, setExpiresInDays] = useState(90)
   const [rateLimit, setRateLimit] = useState(500)
@@ -1132,10 +1132,10 @@ function EditKeyModal({
     apiKey.scopes && apiKey.scopes.length > 0
       ? apiKey.scopes
       : (Array.isArray(apiKey.permissions) ? apiKey.permissions : [])
-  ) as ApiScope[]
+  ) as AegisPermission[]
 
   const [name, setName] = useState(apiKey.name)
-  const [scopes, setScopes] = useState<ApiScope[]>(initialScopes)
+  const [scopes, setScopes] = useState<AegisPermission[]>(initialScopes)
   const [rateLimit, setRateLimit] = useState(apiKey.rate_limit)
   const [submitting, setSubmitting] = useState(false)
 
@@ -1243,7 +1243,7 @@ function NewKeyRevealModal({
   onClose,
 }: {
   fullKey: string
-  dropped: ApiScope[]
+  dropped: AegisPermission[]
   copied: boolean
   onCopy: () => void
   onClose: () => void

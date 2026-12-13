@@ -1,7 +1,7 @@
 import { pool } from '@/lib/db'
 import { requireStaff } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
-import { hasCapabilityOrAdmin } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
@@ -92,8 +92,8 @@ export async function PATCH(
     // Authorization (audit 2026-07-23): editing a contact (people record) is a
     // user_management action — surfaced only on the /portal/contacts people
     // screens, never the ticket flow. Without this any authenticated user could.
-    if (!(await hasCapabilityOrAdmin(userId, 'user_management'))) {
-      return NextResponse.json({ error: 'Requires user_management capability' }, { status: 403 })
+    if (!(await hasPermission(userId, 'people:write'))) {
+      return NextResponse.json({ error: 'Requires the people:write permission' }, { status: 403 })
     }
 
     const body = await request.json()
@@ -184,7 +184,7 @@ export async function PATCH(
 
     const contact = result.rows[0]
     logAudit({
-      orgId, userId, action: 'contact_updated', actionCategory: 'update',
+      orgId, userId, action: 'person.update', actionCategory: 'update',
       entityType: 'contacts', entityId: id,
       entityName: `${contact.first_name} ${contact.last_name}`,
       newValues: parsed.data,
@@ -219,8 +219,8 @@ export async function DELETE(
 
     // Authorization (audit 2026-07-23): deleting a contact is a
     // user_management action. Without this any authenticated user could.
-    if (!(await hasCapabilityOrAdmin(userId, 'user_management'))) {
-      return NextResponse.json({ error: 'Requires user_management capability' }, { status: 403 })
+    if (!(await hasPermission(userId, 'people:delete'))) {
+      return NextResponse.json({ error: 'Requires the people:delete permission' }, { status: 403 })
     }
 
     // Parse optional delete_reason from request body
@@ -261,7 +261,7 @@ export async function DELETE(
     }
 
     logAudit({
-      orgId, userId, action: 'contact_deleted', actionCategory: 'delete',
+      orgId, userId, action: 'person.delete', actionCategory: 'delete',
       entityType: 'contacts', entityId: id,
       newValues: released.length ? { seats_released: released.map(s => s.license_id) } : undefined,
       actorIp,

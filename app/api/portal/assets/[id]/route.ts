@@ -194,7 +194,7 @@ export async function PATCH(
 
     const before = existing.rows[0]
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'asset_updated', actionCategory: 'update',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'asset.update', actionCategory: 'update',
       entityType: 'assets', entityId: id, entityName: result.rows[0].name,
       oldValues: Object.fromEntries(Object.keys(data).map(k => [k, before[k]])),
       newValues: data,
@@ -253,7 +253,7 @@ export async function DELETE(
     if (result.rows.length === 0) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
 
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'asset_deleted', actionCategory: 'delete',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'asset.delete', actionCategory: 'delete',
       entityType: 'assets', entityId: id, entityName: result.rows[0].name,
       actorIp: getClientIp(request.headers),
     })

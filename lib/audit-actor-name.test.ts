@@ -22,7 +22,7 @@ describe('logAuditOnClient actor name', () => {
       orgId: '00000000-0000-4000-8000-000000000001',
       userId: '00000000-0000-4000-8000-000000000002',
       actorEmail: 'sam@example.test',
-      action: 'service_request_approved',
+      action: 'request.approve',
       actionCategory: 'update',
       entityType: 'service_request',
     })

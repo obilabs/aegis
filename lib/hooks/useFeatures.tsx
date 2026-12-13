@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { FEATURES, Feature, FeatureStatus, isFeatureAvailable } from '@/lib/features';
+import { FEATURES, Feature, isFeatureAvailable } from '@/lib/features';
 
 interface EnabledFeatures {
   [key: string]: boolean;

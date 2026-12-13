@@ -2,21 +2,15 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { query, pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { isAdmin, CAPABILITIES } from '@/lib/permissions'
+import { isAdmin } from '@/lib/permissions'
+import { RolePermissionsSchema, parseRolePermissions } from '@/lib/roles'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-
-const VALID_CAPABILITIES = CAPABILITIES
-const VALID_TICKET_ACCESS = ['own', 'team', 'all'] as const
 
 const CreateRoleSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional(),
-  permissions: z.object({
-    capabilities: z.array(z.enum(VALID_CAPABILITIES)).default([]),
-    ticket_access: z.enum(VALID_TICKET_ACCESS).default('own'),
-    admin_access: z.boolean().default(false),
-  }),
+  permissions: RolePermissionsSchema,
 })
 
 /**
@@ -64,7 +58,7 @@ export async function GET(request: NextRequest) {
       id: r.id,
       name: r.name,
       description: r.description,
-      permissions: r.permissions,
+      permissions: parseRolePermissions(r.permissions),
       isSystem: r.is_system,
       userCount: parseInt(r.user_count, 10),
       createdAt: r.created_at,
@@ -119,7 +113,7 @@ export async function POST(request: NextRequest) {
         id: r.id,
         name: r.name,
         description: r.description,
-        permissions: r.permissions,
+        permissions: parseRolePermissions(r.permissions),
         isSystem: r.is_system,
         userCount: 0,
         createdAt: r.created_at,

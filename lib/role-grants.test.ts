@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { decideLastAdmin, decidePrivilegedUpdate, decideRoleOnCreate } from './role-grants'
 
 const ADMIN = 'actor-admin'
-const MANAGER = 'actor-manager' // user_management capability, no admin_access
+const MANAGER = 'actor-manager' // accounts:write permission, not an administrator
 const TARGET = 'target-user'
 
 /** A legitimate grant: an admin gives a non-admin role to someone else. */

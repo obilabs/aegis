@@ -13,6 +13,7 @@
 
 import { query, queryOne } from './db'
 import type { AccessContext, DepthLevel } from './access-context'
+import { permissionsFromRole, permits } from './roles'
 
 export type { AccessContext, DepthLevel } from './access-context'
 
@@ -96,18 +97,11 @@ export async function determineAccessContext(
 
 function depthFromPermissions(p: Record<string, unknown> | undefined): DepthLevel {
   if (!p) return 'end_user'
-  if (p.admin_access === true) return 'admin'
-
-  const capabilities = Array.isArray(p.capabilities) ? p.capabilities : []
-  if (capabilities.includes('settings') || capabilities.includes('user_management')) {
-    return 'admin'
-  }
-  if (capabilities.includes('triage') || capabilities.includes('bulk_actions')) {
-    return 'technician'
-  }
-  if (p.ticket_access === 'all' || p.ticket_access === 'team') {
-    return 'technician'
-  }
+  const perms = permissionsFromRole(p)
+  if (perms.adminAccess) return 'admin'
+  if (permits(perms, 'settings:write') || permits(perms, 'accounts:write')) return 'admin'
+  if (permits(perms, 'tickets:write') || permits(perms, 'tickets:delete')) return 'technician'
+  if (perms.ticketAccess === 'all' || perms.ticketAccess === 'team') return 'technician'
   return 'end_user'
 }
 

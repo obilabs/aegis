@@ -54,7 +54,7 @@ export interface ScopeDepartment {
 }
 
 export type CostScope =
-  | { kind: 'everyone'; reason: 'admin' | 'license_costs' }
+  | { kind: 'everyone'; reason: 'admin' | 'licenses:read' }
   | { kind: 'none' }
   | {
       kind: 'limited'
@@ -68,10 +68,10 @@ export type CostScope =
       departmentIds: string[]
     }
 
-/** Is this viewer allowed everyone's costs? Admins always; otherwise the license_costs capability. */
-export function seesEveryone(perms: UserPermissions): false | 'admin' | 'license_costs' {
+/** Is this viewer allowed everyone's costs? Admins always; otherwise the licenses:read permission. */
+export function seesEveryone(perms: UserPermissions): false | 'admin' | 'licenses:read' {
   if (perms.adminAccess) return 'admin'
-  return allows(perms, { capability: 'license_costs' }) ? 'license_costs' : false
+  return allows(perms, { permission: 'licenses:read' }) ? 'licenses:read' : false
 }
 
 /**
@@ -571,7 +571,7 @@ export async function auditEveryoneView(viewer: Viewer, ip: string | null, filte
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('license_costs_viewed:' || $1))`, [viewer.userId])
     const recent = await client.query(
       `SELECT 1 FROM audit_log
-        WHERE organization_id = $1 AND user_id = $2 AND action = 'license_costs_viewed_all'
+        WHERE organization_id = $1 AND user_id = $2 AND action = 'license_costs.view_all'
           AND created_at > now() - make_interval(mins => $3) LIMIT 1`,
       [viewer.orgId, viewer.userId, EVERYONE_VIEW_AUDIT_WINDOW_MINUTES],
     )
@@ -580,7 +580,7 @@ export async function auditEveryoneView(viewer: Viewer, ip: string | null, filte
       const who = await client.query<{ name: string | null }>(`SELECT name FROM "user" WHERE email = $1 LIMIT 1`, [viewer.email])
       await logAuditOnClient(client, {
         orgId: viewer.orgId, userId: viewer.userId,
-        action: 'license_costs_viewed_all', actionCategory: 'view',
+        action: 'license_costs.view_all', actionCategory: 'view',
         entityType: 'license_costs', entityName: "Everyone's license costs",
         newValues: { person: filter.person ?? null, department: filter.department ?? null },
         actorIp: ip, actorName: who.rows[0]?.name ?? viewer.email, actorEmail: viewer.email,

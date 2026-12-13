@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth'
 import { pool, queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { getUserPermissions } from '@/lib/permissions'
+import { getUserPermissions, permits } from '@/lib/permissions'
 import { ASSIGNMENT_BOOSTS } from '@/lib/triage'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from 'next/server'
  * Smart queue endpoint. Returns tickets organized by section:
  * - mine:       assigned to the current user
  * - team:       assigned to the user's team (not to them directly)
- * - unassigned: no assignee (requires triage capability)
+ * - unassigned: no assignee (requires the tickets:write permission)
  * - other:      all remaining open tickets (requires ticket_access = 'all')
  *
  * Each ticket includes queue score data and SLA info.
@@ -142,9 +142,9 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Section: unassigned (requires triage capability)
+    // Section: unassigned (requires tickets:write)
     let unassignedResult = { rows: [] as any[] }
-    if (perms.capabilities.includes('triage') || perms.ticketAccess === 'all') {
+    if (permits(perms, 'tickets:write') || perms.ticketAccess === 'all') {
       unassignedResult = await pool.query(
         `${baseSelect} ${pauseFilter} ${actionFilter} ${schedulingFilter}
          AND t.assigned_to IS NULL
@@ -253,7 +253,7 @@ export async function GET(request: NextRequest) {
       other: otherResult.rows.map((r: any) => mapTicket(r, 'other')),
       permissions: {
         ticketAccess: perms.ticketAccess,
-        canTriage: perms.capabilities.includes('triage'),
+        canTriage: permits(perms, 'tickets:write'),
         isAdmin: perms.adminAccess,
       },
     })

@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     logAudit({
       orgId,
       userId,
-      action: 'feature_registry_reseed',
+      action: 'feature.reseed',
       actionCategory: 'settings',
       entityType: 'features',
       entityName: 'feature_registry',

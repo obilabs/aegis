@@ -155,10 +155,10 @@ export async function POST(request: NextRequest) {
     // The organization's instructions (Settings > AI > Prompts), or our default
     let systemPrompt = await getPromptInstructions('support_chat')
 
-    // Append role-aware context so the AI tailors responses to this user's capabilities
+    // Append role-aware context so the AI tailors responses to this user's permissions
     const accessContext = await determineAccessContext(userId, orgId)
     const permissions = await getUserPermissions(userId)
-    const userContext = getUserContextBlock(accessContext, permissions.capabilities, permissions.ticketAccess)
+    const userContext = getUserContextBlock(accessContext, permissions.permissions, permissions.ticketAccess)
     const securityContext = getSecurityContextMessage(accessContext)
     systemPrompt = systemPrompt + '\n' + userContext + '\n' + securityContext
 

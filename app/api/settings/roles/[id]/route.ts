@@ -2,22 +2,16 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { query, queryOne, pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { isAdmin, CAPABILITIES } from '@/lib/permissions'
+import { isAdmin } from '@/lib/permissions'
+import { RolePermissionsSchema, parseRolePermissions } from '@/lib/roles'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
-const VALID_CAPABILITIES = CAPABILITIES
-const VALID_TICKET_ACCESS = ['own', 'team', 'all'] as const
-
 const UpdateRoleSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   description: z.string().max(500).optional(),
-  permissions: z.object({
-    capabilities: z.array(z.enum(VALID_CAPABILITIES)).default([]),
-    ticket_access: z.enum(VALID_TICKET_ACCESS),
-    admin_access: z.boolean(),
-  }).optional(),
+  permissions: RolePermissionsSchema.optional(),
 })
 
 async function requireAdmin(request: NextRequest): Promise<{ userId: string; orgId: string } | NextResponse> {
@@ -87,7 +81,7 @@ export async function GET(
       id: role.id,
       name: role.name,
       description: role.description,
-      permissions: role.permissions,
+      permissions: parseRolePermissions(role.permissions),
       isSystem: role.is_system,
       userCount: parseInt(role.user_count, 10),
       createdAt: role.created_at,
@@ -99,7 +93,8 @@ export async function GET(
 /**
  * PATCH /api/settings/roles/[id] — update a role's permissions
  *
- * System roles: can toggle capabilities but cannot change ticket_access or admin_access.
+ * Built-in roles (is_system): their permissions and ticket access are set by
+ * Aegis (lib/roles.ts) and cannot be changed; only the description can.
  * Custom roles: can change everything.
  */
 export async function PATCH(
@@ -137,7 +132,7 @@ export async function PATCH(
 
   if (parsed.data.name !== undefined) {
     if (existing.is_system) {
-      return NextResponse.json({ error: 'Cannot rename system roles' }, { status: 400 })
+      return NextResponse.json({ error: 'Built-in roles cannot be renamed' }, { status: 400 })
     }
     updates.push(`name = $${paramIndex++}`)
     values.push(parsed.data.name)
@@ -149,26 +144,14 @@ export async function PATCH(
   }
 
   if (parsed.data.permissions !== undefined) {
-    const newPerms = parsed.data.permissions
-
     if (existing.is_system) {
-      // System roles: only capabilities can be changed
-      const existingPerms = existing.permissions as {
-        capabilities?: string[]
-        ticket_access?: string
-        admin_access?: boolean
-      }
-      const mergedPerms = {
-        capabilities: newPerms.capabilities,
-        ticket_access: existingPerms.ticket_access || 'own',
-        admin_access: existingPerms.admin_access || false,
-      }
-      updates.push(`permissions = $${paramIndex++}`)
-      values.push(JSON.stringify(mergedPerms))
-    } else {
-      updates.push(`permissions = $${paramIndex++}`)
-      values.push(JSON.stringify(newPerms))
+      return NextResponse.json(
+        { error: 'The permissions of a built-in role are set by Aegis. Create a custom role to change them.' },
+        { status: 400 },
+      )
     }
+    updates.push(`permissions = $${paramIndex++}`)
+    values.push(JSON.stringify(parsed.data.permissions))
   }
 
   if (updates.length === 0) {
@@ -192,7 +175,7 @@ export async function PATCH(
 
     const r = result.rows[0]
     logAudit({
-      orgId, userId: adminCheck.userId, action: 'role_updated', actionCategory: 'settings',
+      orgId, userId: adminCheck.userId, action: 'role.update', actionCategory: 'settings',
       entityType: 'roles', entityId: id, entityName: r.name,
       oldValues: existing.permissions as Record<string, unknown>,
       newValues: parsed.data as Record<string, unknown>,
@@ -204,7 +187,7 @@ export async function PATCH(
         id: r.id,
         name: r.name,
         description: r.description,
-        permissions: r.permissions,
+        permissions: parseRolePermissions(r.permissions),
         isSystem: r.is_system,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
@@ -248,7 +231,7 @@ export async function DELETE(
   }
 
   if (existing.is_system) {
-    return NextResponse.json({ error: 'Cannot delete system roles' }, { status: 400 })
+    return NextResponse.json({ error: 'Built-in roles cannot be deleted' }, { status: 400 })
   }
 
   // Check if any users have this role
@@ -269,7 +252,7 @@ export async function DELETE(
   )
 
   logAudit({
-    orgId, userId: adminCheck.userId, action: 'role_deleted', actionCategory: 'delete',
+    orgId, userId: adminCheck.userId, action: 'role.delete', actionCategory: 'delete',
     entityType: 'roles', entityId: id, entityName: existing.name,
     actorIp: getClientIp(request.headers),
   })

@@ -210,7 +210,7 @@ describe('DELETE /api/portal/admin/contacts/[id]/purge', () => {
     const audit = auditCalls(calls)[0]
     expect(audit).toBeDefined()
     expect(audit.sql).toContain("'user'")
-    expect(audit.params).toContain('contact_purged')
+    expect(audit.params).toContain('person.erase')
     expect(audit.params).toContain(CTX.userId)
     expect(audit.params).toContain('admin@aegis.example')
     expect(audit.params).toContain('203.0.113.7')

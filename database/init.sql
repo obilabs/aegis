@@ -2792,7 +2792,7 @@ CREATE FUNCTION public.search_kb_articles_for_user(p_organization_id uuid, p_que
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    v_user_role VARCHAR(50);
+    v_user_is_staff BOOLEAN := false;
     v_user_role_id UUID;
     v_contact_company_id UUID;
     v_contact_location_id UUID;
@@ -2800,10 +2800,16 @@ DECLARE
     v_contact_job_title_id UUID;
     v_contact_employment_type_id UUID;
 BEGIN
-    -- Get user attributes for filtering (join user_roles to get role name)
+    -- Get user attributes for filtering. Staff (may read `internal`
+    -- articles): a role with admin:full or ticket access team/all, the same
+    -- rule as the application (lib/access-policy.ts, lib/kb-visibility.ts).
     IF p_user_id IS NOT NULL THEN
-        SELECT ur.name, u.role_id
-        INTO v_user_role, v_user_role_id
+        SELECT COALESCE(
+                 (ur.permissions -> 'permissions') ? 'admin:full'
+                 OR ur.permissions ->> 'ticket_access' IN ('team', 'all'),
+                 false),
+               u.role_id
+        INTO v_user_is_staff, v_user_role_id
         FROM users u
         LEFT JOIN user_roles ur ON ur.id = u.role_id
         WHERE u.id = p_user_id;
@@ -2874,7 +2880,7 @@ BEGIN
       AND (
           a.visibility = 'public'
           OR (a.visibility = 'authenticated' AND (p_user_id IS NOT NULL OR p_contact_id IS NOT NULL))
-          OR (a.visibility = 'internal' AND p_user_id IS NOT NULL AND v_user_role IN ('System Admin', 'Helpdesk Admin', 'Technician', 'Manager', 'admin', 'technician', 'manager'))
+          OR (a.visibility = 'internal' AND p_user_id IS NOT NULL AND v_user_is_staff)
           OR (
               a.visibility = 'private'
               AND (
@@ -14294,7 +14300,6 @@ CREATE TABLE IF NOT EXISTS public.schema_migrations (
 
 INSERT INTO public.schema_migrations (version) VALUES
     ('088_mtp_pairing_mode'),
-    ('089_role_capability_canonical_names'),
     ('090_email_settings'),
     ('091_api_keys_typed_scoped'),
     ('092_api_keys_mtp_unification'),
@@ -14321,5 +14326,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('113_license_seat_kinds'),
     ('114_two_factor_and_passkeys'),
     ('115_approval_chain'),
-    ('116_drop_unused_tables')
+    ('116_drop_unused_tables'),
+    ('117_kb_staff_from_role_permissions')
 ON CONFLICT (version) DO NOTHING;

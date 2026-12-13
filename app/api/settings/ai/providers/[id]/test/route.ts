@@ -162,7 +162,7 @@ export async function POST(
     }
 
     logAudit({
-      orgId, userId, action: 'ai_provider_tested', actionCategory: 'view',
+      orgId, userId, action: 'ai_provider.test', actionCategory: 'view',
       entityType: 'ai_providers', entityId: id,
       entityName: provider.name,
       newValues: { providerType: provider.type, connected, modelCount: models.length },
