@@ -30,7 +30,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import type { AegisPermission } from '@obilabs/core'
 import { AegisPermissionSchema } from '@/lib/roles'
-import { query, queryOne } from '@/lib/db'
+import { pool, query, queryOne } from '@/lib/db'
+import { adminFullKeyRefusal, apiKeyWriteRefusal } from '@/lib/api-key-scopes'
 import { getAuthContext } from '@/lib/org'
 import { isAdmin } from '@/lib/permissions'
 import { generateApiKey } from '@/lib/api-keys'
@@ -198,6 +199,11 @@ export async function POST(request: NextRequest) {
     }
     const data = parsed.data
 
+    // Core lets only a built-in owner or admin create an admin:full key; a
+    // custom role with admin:full gets a 403 here, not a database error.
+    const adminFull = await adminFullKeyRefusal(pool, userId, data.scopes)
+    if (adminFull) return NextResponse.json({ error: adminFull }, { status: 403 })
+
     // mtp_pairing routes through the bespoke issuePairing() helper
     // because the pairing contract (15-min window column, atomic-claim
     // friendly INSERT) is distinct from the generic admin INSERT path.
@@ -295,6 +301,8 @@ export async function POST(request: NextRequest) {
     )
   } catch (error) {
     if (isNoOrgError(error)) return noOrgResponse()
+    const refused = apiKeyWriteRefusal(error)
+    if (refused) return NextResponse.json({ error: refused.message }, { status: refused.status })
     console.error('Failed to create API key:', error)
     return NextResponse.json({ error: 'Failed to create API key' }, { status: 500 })
   }
