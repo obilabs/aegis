@@ -51,12 +51,12 @@ export default function NewContactPage() {
     const [deptRes, jtRes, locRes, compRes] = await Promise.all([
       apiAll<LookupItem>('/api/v1/departments').catch(() => [] as LookupItem[]),
       apiAll<LookupItem>('/api/v1/job-titles').catch(() => [] as LookupItem[]),
-      fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
+      apiAll<LookupItem>('/api/v1/locations?type=site').catch(() => [] as LookupItem[]),
       apiAll<Company>('/api/v1/companies').catch(() => [] as Company[]),
     ])
     setDepartments(deptRes)
     setJobTitles(jtRes)
-    setLocations(locRes.items || [])
+    setLocations(locRes)
     setCompanies(compRes.map(c => ({ id: c.id, name: c.name, type: c.company_type })))
   }, [])
 
@@ -65,20 +65,6 @@ export default function NewContactPage() {
   const isEmployee = contactType === 'employee'
   const needsCompany = ['customer', 'vendor', 'partner'].includes(contactType)
 
-  async function quickCreate(endpoint: string, data: Record<string, string>) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    })
-    if (!res.ok) {
-      const err = await res.json()
-      throw new Error(err.error || 'Failed to create')
-    }
-    const item = await res.json()
-    await fetchLookups()
-    return item
-  }
 
   async function createIn(path: string, json: Record<string, string>) {
     const item = await api<LookupItem>(path, { method: 'POST', json })
@@ -348,7 +334,7 @@ export default function NewContactPage() {
                 { key: 'city', label: 'City' },
                 { key: 'country', label: 'Country' },
               ]}
-              onCreateNew={(data) => quickCreate('/api/portal/locations/quick', data)}
+              onCreateNew={(data) => createIn('/api/v1/locations/sites', data)}
               createLabel="Create Location"
             />
           </div>
@@ -392,7 +378,7 @@ export default function NewContactPage() {
                 { key: 'city', label: 'City' },
                 { key: 'country', label: 'Country' },
               ]}
-              onCreateNew={(data) => quickCreate('/api/portal/locations/quick', data)}
+              onCreateNew={(data) => createIn('/api/v1/locations/sites', data)}
               createLabel="Create Location"
             />
           </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import { useState, useEffect, use } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
@@ -124,24 +125,21 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     setGivingSeat(true)
     setSeatError('')
     try {
-      const res = await fetch(`/api/portal/requests/${id}/seat`, {
+      const data = await api<{ license_name: string; seats: string }>(`/api/v1/requests/${id}/seat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ license_id: seatLicense, confirm_no_free_seat: confirmNoFreeSeat }),
+        json: { license_id: seatLicense, confirm_no_free_seat: confirmNoFreeSeat },
       })
-      const data = await res.json().catch(() => ({}))
-      if (res.ok) {
-        setSeatConfirm(null)
-        setSeatNotice(`Seat given on ${data.license_name} (${data.seats}).`)
-        fetchRequest()
-      } else if (data.needs_confirm) {
-        setSeatConfirm(data.error)
+      setSeatConfirm(null)
+      setSeatNotice(`Seat given on ${data.license_name} (${data.seats}).`)
+      fetchRequest()
+    } catch (err) {
+      // No seat free: the message to confirm (error code needs_confirm).
+      if (err instanceof ApiError && err.code === 'needs_confirm') {
+        setSeatConfirm(err.message)
       } else {
         setSeatConfirm(null)
-        setSeatError(data.error || 'Failed to give a seat')
+        setSeatError(messageOf(err, 'Failed to give a seat'))
       }
-    } catch {
-      setSeatError('Failed to give a seat')
     } finally {
       setGivingSeat(false)
     }
@@ -153,18 +151,13 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
 
   async function fetchRequest() {
     try {
-      const res = await fetch(`/api/portal/requests/${id}`)
-      if (!res.ok) {
-        setError(res.status === 404 ? 'Request not found' : 'Failed to load request')
-        return
-      }
-      const data = await res.json()
+      const data = await api<any>(`/api/v1/requests/${id}`)
       if (typeof data.form_responses === 'string') {
         data.form_responses = JSON.parse(data.form_responses)
       }
       setRequest(data)
-    } catch {
-      setError('Failed to load request')
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 404 ? 'Request not found' : 'Failed to load request')
     } finally {
       setLoading(false)
     }
@@ -175,21 +168,15 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     setCancelling(true)
     setCancelError('')
     try {
-      const res = await fetch(`/api/portal/requests/${id}`, {
+      await api(`/api/v1/requests/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'cancel', reason: cancelReason.trim() }),
+        json: { action: 'cancel', reason: cancelReason.trim() },
       })
-      if (res.ok) {
-        setCancelOpen(false)
-        setCancelReason('')
-        fetchRequest()
-      } else {
-        const data = await res.json().catch(() => ({}))
-        setCancelError(data.error || 'Failed to cancel the request')
-      }
-    } catch {
-      setCancelError('Failed to cancel the request')
+      setCancelOpen(false)
+      setCancelReason('')
+      fetchRequest()
+    } catch (err) {
+      setCancelError(messageOf(err, 'Failed to cancel the request'))
     } finally {
       setCancelling(false)
     }

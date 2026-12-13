@@ -6,6 +6,7 @@
  * an asset that is retired or deleted gives its seats back by itself.
  * Reads and writes /api/portal/settings/services/[id]/licenses/[licenseId]/devices.
  */
+import { apiAll } from '@/lib/api-client'
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/Badge'
@@ -57,9 +58,8 @@ export function DeviceSeatsPanel({
     setError('')
     setConfirm(null)
     if (assets === null) {
-      const res = await fetch('/api/portal/assets')
-      const data = res.ok ? await res.json() : { assets: [] }
-      setAssets((data.assets || []).filter((a: AssetOption) => !isRetiredAssetStatus(a.status)))
+      const all = await apiAll<AssetOption>('/api/v1/assets').catch(() => [] as AssetOption[])
+      setAssets(all.filter(a => !isRetiredAssetStatus(a.status)))
     }
   }
 

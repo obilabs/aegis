@@ -1,5 +1,6 @@
 'use client'
 
+import { api, messageOf } from '@/lib/api-client'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -15,8 +16,7 @@ export default function EditAssetPage() {
   const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
-    fetch(`/api/portal/assets/${id}`)
-      .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+    api<Record<string, unknown>>(`/api/v1/assets/${id}`)
       .then(a => setInitial({
         ...EMPTY_ASSET_FORM,
         name: asText(a.name),
@@ -39,13 +39,12 @@ export default function EditAssetPage() {
   }, [id])
 
   async function save(body: Record<string, string | null>) {
-    const res = await fetch(`/api/portal/assets/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) return data.error || 'Failed to save asset'
+    let data: { released_message?: string }
+    try {
+      data = await api(`/api/v1/assets/${id}`, { method: 'PATCH', json: body })
+    } catch (err) {
+      return messageOf(err, 'Failed to save asset')
+    }
     // Retiring gives back the asset's device licenses; the asset page says which.
     if (data.released_message) setAssetNotice(id, data.released_message)
     router.push(`/portal/assets/${id}`)

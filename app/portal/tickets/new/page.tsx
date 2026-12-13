@@ -223,11 +223,8 @@ function NewTicketForm() {
 
   // Fetch user's assigned assets for auto-linking
   useEffect(() => {
-    fetch('/api/portal/assets/mine')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data?.assets) setUserAssets(data.assets)
-      })
+    apiAll<UserAsset>('/api/v1/assets/mine')
+      .then(setUserAssets)
       .catch(() => {})
   }, [])
 

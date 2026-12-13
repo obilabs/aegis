@@ -1,6 +1,6 @@
 /**
- * Validation for assets, shared by create (POST /api/portal/assets) and
- * update (PATCH /api/portal/assets/[id]) so the two can never disagree.
+ * Validation for assets, shared by create (POST /api/v1/assets) and
+ * update (PATCH /api/v1/assets/[id]) so the two can never disagree.
  */
 import { z } from 'zod'
 

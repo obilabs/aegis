@@ -1,5 +1,6 @@
 'use client'
 
+import { api } from '@/lib/api-client'
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import {
@@ -204,8 +205,7 @@ export default function DashboardPage() {
       .then(data => { if (data?.banners) setBanners(data.banners) })
       .catch(() => {})
 
-    fetch('/api/portal/requests/approvals?count_only=true')
-      .then(res => res.ok ? res.json() : null)
+    api<{ count: number }>('/api/v1/requests/approvals?count_only=true')
       .then(data => { if (data?.count) setPendingApprovals(data.count) })
       .catch(() => {})
   }, [pref, currentView])

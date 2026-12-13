@@ -295,9 +295,8 @@ function GroupDetail({ kind, group, onChanged, onEdit, onDelete }: {
       })))
       return
     }
-    const res = await fetch('/api/portal/assets')
-    const data = res.ok ? await res.json() : {}
-    setOptions((data.assets ?? []).filter((a: { id: string }) => !present.has(a.id)).map((a: { id: string; name: string; asset_tag?: string }) => ({
+    const assets = await apiAll<{ id: string; name: string; asset_tag?: string }>('/api/v1/assets').catch(() => [])
+    setOptions(assets.filter((a: { id: string }) => !present.has(a.id)).map((a: { id: string; name: string; asset_tag?: string }) => ({
       id: a.id, label: `${a.name}${a.asset_tag ? ` (${a.asset_tag})` : ''}`,
     })))
   }

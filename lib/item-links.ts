@@ -300,11 +300,11 @@ export async function removeAllLinksOf(
 
 /** Answer to a request that still sends an application's owner_id (dropped in migration 109; owners are on the service since 111). */
 export const OWNER_MOVED =
-  'owner_id is no longer stored on the application. The owner is set on its service: POST /api/portal/items/service/<id>/people with { "contactId": ..., "role": "service_owner" }.'
+  'owner_id is no longer stored on the application. The owner is set on its service: POST /api/v1/items/service/<id>/people with { "contactId": ..., "role": "service_owner" }.'
 
 /** Answer to a request that still sends catalog_items.owner_id (dropped in migration 110). */
 export const CATALOG_OWNER_MOVED =
-  'owner_id is no longer stored on the catalog item. Set its owner with POST /api/portal/items/catalog_item/<id>/people and { "contactId": ..., "role": "catalog_item_owner" }.'
+  'owner_id is no longer stored on the catalog item. Set its owner with POST /api/v1/items/catalog_item/<id>/people and { "contactId": ..., "role": "catalog_item_owner" }.'
 
 /** Whether the id is an application of this organization (for a catalog item's application_id). */
 export async function isOrgApplication(orgId: string, applicationId: unknown, db: Queryable = pool): Promise<boolean> {

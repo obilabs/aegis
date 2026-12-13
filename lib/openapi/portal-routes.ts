@@ -1,65 +1,7 @@
 import { z } from 'zod'
-import { registry, ErrorSchema, CoreErrorSchema } from './registry'
+import { registry, CoreErrorSchema } from './registry'
 
 const uuid = () => z.string().uuid()
-
-// ---------------------------------------------------------------------------
-// Portal: Service Catalog
-// ---------------------------------------------------------------------------
-
-registry.registerPath({
-  method: 'get',
-  path: '/api/portal/catalog',
-  summary: 'List catalog items',
-  description: 'Returns active service catalog items grouped by category.',
-  tags: ['Portal — Service Catalog'],
-  security: [{ BearerAuth: [] }],
-  responses: {
-    200: { description: 'Catalog items with categories' },
-  },
-})
-
-registry.registerPath({
-  method: 'get',
-  path: '/api/portal/catalog/{slug}',
-  summary: 'Get catalog item detail',
-  description: 'Returns a single catalog item with its request form definition.',
-  tags: ['Portal — Service Catalog'],
-  security: [{ BearerAuth: [] }],
-  request: {
-    params: z.object({ slug: z.string() }).openapi('CatalogSlugParam'),
-  },
-  responses: {
-    200: { description: 'Catalog item with form definition' },
-    404: { description: 'Not found', content: { 'application/json': { schema: ErrorSchema } } },
-  },
-})
-
-registry.registerPath({
-  method: 'post',
-  path: '/api/portal/requests',
-  summary: 'Submit a service request',
-  description: 'Submits a new service request from a catalog item.',
-  tags: ['Portal — Service Catalog'],
-  security: [{ BearerAuth: [] }],
-  request: {
-    body: {
-      content: {
-        'application/json': {
-          schema: z.object({
-            catalog_item_id: uuid(),
-            form_data: z.record(z.string(), z.any()).openapi({ description: 'Answers to the catalog item form' }),
-            justification: z.string().optional(),
-          }).openapi('SubmitServiceRequest'),
-        },
-      },
-    },
-  },
-  responses: {
-    201: { description: 'Service request created' },
-    400: { description: 'Validation error', content: { 'application/json': { schema: ErrorSchema } } },
-  },
-})
 
 // ---------------------------------------------------------------------------
 // Portal: Dashboard

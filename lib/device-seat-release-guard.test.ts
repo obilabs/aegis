@@ -66,7 +66,7 @@ describe('device licenses are given back when an asset is retired or deleted', (
     .filter(f => f.why !== null)
 
   it('finds the known retire and delete path (the scan itself works)', () => {
-    expect(found.map(f => f.rel)).toContain('app/api/portal/assets/[id]/route.ts')
+    expect(found.map(f => f.rel)).toContain('app/api/v1/assets/[id]/route.ts')
   })
 
   it('every path that retires or soft-deletes an asset calls releaseDeviceSeatsOfAssets', () => {

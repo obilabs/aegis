@@ -23,13 +23,6 @@ export const CoreErrorSchema = z.object({
   }),
 }).openapi('CoreError')
 
-export const PaginationMeta = z.object({
-  page: z.number().int(),
-  per_page: z.number().int(),
-  total: z.number().int(),
-  total_pages: z.number().int(),
-}).openapi('PaginationMeta')
-
 // Register the API key security scheme
 registry.registerComponent('securitySchemes', 'ApiKeyAuth', {
   type: 'apiKey',

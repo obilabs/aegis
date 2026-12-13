@@ -1,5 +1,6 @@
 'use client'
 
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -90,34 +91,23 @@ export default function AssetDetailPage() {
   async function deleteAsset() {
     setDeleting(true)
     setDeleteError('')
-    const res = await fetch(`/api/portal/assets/${params.id}`, { method: 'DELETE' })
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}))
+    try {
+      const data = await api<{ released_message?: string }>(`/api/v1/assets/${params.id}`, { method: 'DELETE' })
       // Deleting gives back the asset's device licenses; the list says which.
-      if (data.released_message) setAssetNotice('list', data.released_message)
+      if (data?.released_message) setAssetNotice('list', data.released_message)
       router.push('/portal/assets')
-      return
+    } catch (err) {
+      setDeleteError(messageOf(err, 'Failed to delete asset'))
+      setDeleting(false)
     }
-    const data = await res.json().catch(() => ({}))
-    setDeleteError(data.error || 'Failed to delete asset')
-    setDeleting(false)
   }
 
   useEffect(() => {
     async function fetchAsset() {
       try {
-        const res = await fetch(`/api/portal/assets/${params.id}`)
-        if (!res.ok) {
-          if (res.status === 404) {
-            setError('Asset not found')
-          } else {
-            setError('Failed to load asset')
-          }
-          return
-        }
-        setAsset(await res.json())
-      } catch {
-        setError('Failed to load asset')
+        setAsset(await api<Asset>(`/api/v1/assets/${params.id}`))
+      } catch (err) {
+        setError(err instanceof ApiError && err.status === 404 ? 'Asset not found' : 'Failed to load asset')
       } finally {
         setLoading(false)
       }

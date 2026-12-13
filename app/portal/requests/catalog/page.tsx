@@ -1,5 +1,6 @@
 'use client'
 
+import { api } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 
@@ -51,12 +52,9 @@ export default function CatalogBrowsePage() {
   useEffect(() => {
     async function fetchCatalog() {
       try {
-        const res = await fetch('/api/portal/catalog')
-        if (res.ok) {
-          const data = await res.json()
-          setItems(data.items || [])
-          setCategories(data.categories || [])
-        }
+        const data = await api<{ items: CatalogItem[]; categories: Category[] }>('/api/v1/catalog')
+        setItems(data.items || [])
+        setCategories(data.categories || [])
       } catch {
         // silent
       } finally {

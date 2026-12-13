@@ -1,5 +1,6 @@
 'use client'
 
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -37,19 +38,14 @@ export default function NewRequestPage() {
   useEffect(() => {
     async function fetchItem() {
       try {
-        const res = await fetch(`/api/portal/catalog/${params.slug}`)
-        if (!res.ok) {
-          setError(res.status === 404 ? 'Catalog item not found' : 'Failed to load')
-          return
-        }
-        const data = await res.json()
+        const data = await api<any>(`/api/v1/catalog/${params.slug}`)
         // Parse request_form if it's a string
         if (typeof data.request_form === 'string') {
           data.request_form = JSON.parse(data.request_form)
         }
         setItem(data)
-      } catch {
-        setError('Failed to load catalog item')
+      } catch (err) {
+        setError(err instanceof ApiError && err.status === 404 ? 'Catalog item not found' : 'Failed to load catalog item')
       } finally {
         setLoading(false)
       }
@@ -79,25 +75,17 @@ export default function NewRequestPage() {
     setSubmitting(true)
 
     try {
-      const res = await fetch('/api/portal/requests', {
+      const data = await api<{ id: string; request_number: number }>('/api/v1/requests', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           catalog_item_id: item.id,
           form_responses: formValues,
           justification: justification || formValues.justification || null,
-        }),
+        },
       })
-
-      if (res.ok) {
-        const data = await res.json()
-        setSubmitted(data)
-      } else {
-        const data = await res.json()
-        setError(data.error || 'Failed to submit request')
-      }
-    } catch {
-      setError('Failed to submit request')
+      setSubmitted(data)
+    } catch (err) {
+      setError(messageOf(err, 'Failed to submit request'))
     } finally {
       setSubmitting(false)
     }

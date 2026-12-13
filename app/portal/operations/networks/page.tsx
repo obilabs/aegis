@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import {
@@ -45,10 +46,7 @@ export default function NetworksPage() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch('/api/portal/networks')
-        if (!res.ok) throw new Error('Failed')
-        const data = await res.json()
-        setNetworks(data.networks || [])
+        setNetworks(await apiAll<Network>('/api/v1/networks'))
       } catch (err) {
         console.error('Failed to load networks:', err)
       } finally {

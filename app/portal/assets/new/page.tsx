@@ -1,5 +1,6 @@
 'use client'
 
+import { api, messageOf } from '@/lib/api-client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AssetForm, EMPTY_ASSET_FORM } from '@/components/assets/AssetForm'
@@ -8,14 +9,12 @@ export default function NewAssetPage() {
   const router = useRouter()
 
   async function create(body: Record<string, string | null>) {
-    const res = await fetch('/api/portal/assets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) return data.error || 'Failed to create asset'
-    router.push(`/portal/assets/${data.id}`)
+    try {
+      const asset = await api<{ id: string }>('/api/v1/assets', { method: 'POST', json: body })
+      router.push(`/portal/assets/${asset.id}`)
+    } catch (err) {
+      return messageOf(err, 'Failed to create asset')
+    }
   }
 
   return (

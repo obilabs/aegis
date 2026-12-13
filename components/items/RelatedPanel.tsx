@@ -2,7 +2,7 @@
 
 /**
  * Related items: everything one item is linked to, grouped by type, from
- * /api/portal/items/[type]/[id]/related. A link is stored once and shows on
+ * /api/v1/items/[type]/[id]/related. A link is stored once and shows on
  * both items. Links to items the viewer cannot open are only counted. Staff
  * with edit rights on both items add and remove links here; every change is
  * audited by the database.
@@ -10,6 +10,7 @@
  * `useRelated` is the same data for other screens (the credential's "Used on",
  * the delete confirmations), so the count is computed in one place.
  */
+import { errorMessage } from '@/lib/api-client'
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
@@ -42,7 +43,7 @@ export function useRelated(itemType: ItemType, itemId: string | null | undefined
   const [data, setData] = useState<RelatedData | null>(null)
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
-  const base = itemId ? `/api/portal/items/${itemType}/${itemId}/related` : null
+  const base = itemId ? `/api/v1/items/${itemType}/${itemId}/related` : null
 
   const reload = useCallback(async () => {
     if (!base) return
@@ -50,10 +51,10 @@ export function useRelated(itemType: ItemType, itemId: string | null | undefined
     const res = await fetch(base).catch(() => null)
     const json = res ? await res.json().catch(() => ({})) : {}
     if (!res || !res.ok) {
-      setError(json.error || 'Could not load related items')
+      setError(errorMessage(json, 'Could not load related items'))
       setData(null)
     } else {
-      setData(json as RelatedData)
+      setData(json.data as RelatedData)
     }
     setLoaded(true)
   }, [base])
@@ -188,8 +189,8 @@ function AddLinkModal({
     })
     const json = await res.json().catch(() => ({}))
     setSaving(false)
-    if (!res.ok) { setError(json.error || 'That did not save'); return }
-    if (json.added === false) { setError('Those two items are already linked that way.'); return }
+    if (!res.ok) { setError(errorMessage(json, 'That did not save')); return }
+    if (json.data?.added === false) { setError('Those two items are already linked that way.'); return }
     onAdded()
     onClose()
   }
@@ -289,7 +290,7 @@ export function RelatedPanel({
     })
     const json = await res.json().catch(() => ({}))
     setBusy(false)
-    if (!res.ok) { setRemoveError(json.error || 'That did not remove'); return }
+    if (!res.ok) { setRemoveError(errorMessage(json, 'That did not remove')); return }
     setRemoving(null)
     reload()
   }

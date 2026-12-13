@@ -4,6 +4,7 @@
  * One domain: its main details and everything it is linked to. Editing and
  * removing stay on the domains list.
  */
+import { apiAll } from '@/lib/api-client'
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -31,10 +32,9 @@ export default function DomainPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetch('/api/portal/domains')
-      .then(r => (r.ok ? r.json() : Promise.reject(r)))
-      .then(d => {
-        const found = (d.domains || []).find((x: Domain) => x.id === id)
+    apiAll<Domain>('/api/v1/domains')
+      .then(domains => {
+        const found = domains.find(x => x.id === id)
         if (found) setDomain(found)
         else setError('Domain not found')
       })

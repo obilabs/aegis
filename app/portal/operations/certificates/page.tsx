@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import {
@@ -48,10 +49,7 @@ export default function CertificatesPage() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch('/api/portal/certificates')
-        if (!res.ok) throw new Error('Failed')
-        const data = await res.json()
-        setCertificates(data.certificates || [])
+        setCertificates(await apiAll<Certificate>('/api/v1/certificates'))
       } catch (err) {
         console.error('Failed to load certificates:', err)
       } finally {

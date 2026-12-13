@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 
 export interface FormField {
@@ -34,9 +35,8 @@ export default function DynamicFormRenderer({ fields, values, onChange, errors }
     const hasAppField = fields.some(f => f.source === 'applications')
     if (hasAppField) {
       setLoadingApps(true)
-      fetch('/api/portal/applications')
-        .then(res => res.json())
-        .then(data => setApplications(data.applications || []))
+      apiAll<AppOption>('/api/v1/applications')
+        .then(setApplications)
         .catch(() => {})
         .finally(() => setLoadingApps(false))
     }
