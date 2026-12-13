@@ -4,6 +4,8 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
+import { apiAll } from '@/lib/api-client'
+import { personName, type Person } from '@/lib/directory-client'
 import { ASSET_OWNERSHIPS, ASSET_OWNERSHIP_LABELS } from '@/lib/asset-schema'
 
 interface Option { id: string; name: string }
@@ -53,15 +55,13 @@ export function AssetForm({
       .then(r => (r.ok ? r.json() : { assetTypes: [] }))
       .then(d => setTypes((d.assetTypes || []).filter((t: { is_active?: boolean }) => t.is_active !== false)))
       .catch(() => {})
-    fetch('/api/portal/companies')
-      .then(r => (r.ok ? r.json() : { companies: [] }))
-      .then(d => setCompanies(d.companies || []))
+    apiAll<Option>('/api/v1/companies')
+      .then(rows => setCompanies(rows.map(c => ({ id: c.id, name: c.name }))))
       .catch(() => {})
-    fetch('/api/portal/contacts')
-      .then(r => (r.ok ? r.json() : { contacts: [] }))
-      .then(d => setContacts((d.contacts || []).map((c: { id: string; first_name: string; last_name: string; email?: string }) => ({
+    apiAll<Person>('/api/v1/people')
+      .then(rows => setContacts(rows.map(c => ({
         id: c.id,
-        name: `${c.first_name} ${c.last_name}${c.email ? ` (${c.email})` : ''}`,
+        name: `${personName(c)}${c.email ? ` (${c.email})` : ''}`,
       }))))
       .catch(() => {})
   }, [])

@@ -1,10 +1,10 @@
 /**
  * The group routes, written once for both kinds of group:
- * /api/portal/groups/* (people, core tables) and /api/v1/asset-groups/*
- * (assets, Aegis tables). Each route file exports the handlers of one kind.
- * Both answer in the /api/v1 reply shapes (lib/api-reply.ts: `{ data }`,
- * lists `{ data, next_cursor }`, errors `{ error: { code, message } }`); the
- * people group routes move under /api/v1 with core's group shapes later.
+ * /api/v1/groups/* (people, core tables, core's group shapes: groups.*,
+ * groups.members.*, groups.rules.*) and /api/v1/asset-groups/* (assets,
+ * Aegis tables, Aegis's own shapes). Each route file exports the handlers of
+ * one kind. Both answer in the /api/v1 reply shapes (lib/api-reply.ts:
+ * `{ data }`, lists `{ data, next_cursor }`, errors `{ error: { code, message } }`).
  *
  * Bodies use core's shapes (groupCreate, groupUpdate, groupMemberAdd,
  * groupRuleCreate, groupRuleUpdate). Membership changes go through the
@@ -22,7 +22,7 @@ import type { AccessContext } from '@/lib/access'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { ruleProblem, type GroupKind } from '@/lib/group-fields'
-import { GROUP_KINDS, groupSelectSql, type GroupKindConfig } from '@/lib/groups'
+import { GROUP_KINDS, groupSelectSql, isBuiltInGroup, type GroupKindConfig } from '@/lib/groups'
 
 type Params<K extends string> = { params: Promise<Record<K, string>> }
 
@@ -34,6 +34,21 @@ const notFound = () => bad('Group not found', 404)
 const BUILT_IN = 'All staff is built in: its name, rules and members cannot be changed, and it cannot be deleted'
 
 const assetGroupMemberAdd = z.strictObject({ asset_id: z.string().uuid() })
+
+/**
+ * core's groupMember for group $1. All staff's members are computed, not
+ * stored: such a member has no group_members row, so its id is the person's
+ * and created_at is when the person was added.
+ */
+const PEOPLE_MEMBER_SELECT = `
+  SELECT COALESCE(gm.id, p.id) AS id, $1::uuid AS group_id, p.id AS person_id,
+         COALESCE(person_display_name(p), p.email, '') AS person_name, p.person_type,
+         COALESCE(gm.membership_source, 'dynamic') AS membership_source, gm.rule_matched_at,
+         COALESCE(gm.created_at, p.created_at) AS created_at
+    FROM aegis_group_person_ids($1) x(id)
+    JOIN people p ON p.id = x.id
+    LEFT JOIN group_members gm ON gm.group_id = $1 AND gm.person_id = p.id
+   WHERE true`
 
 async function body(request: NextRequest): Promise<unknown> {
   try {
@@ -128,7 +143,7 @@ export function listRoutes(kind: GroupKind) {
     try {
       const r = await pool.query(
         `SELECT ${groupSelectSql(cfg)} FROM ${cfg.groups} g WHERE g.organization_id = $1
-          ORDER BY (${kind === 'people' ? '(SELECT b.builtin FROM aegis_builtin_groups b WHERE b.group_id = g.id) IS NULL' : 'true'}), lower(g.name)`,
+          ORDER BY (${kind === 'people' ? 'g.builtin_key IS NULL' : 'true'}), lower(g.name), g.id`,
         [ctx.orgId],
       )
       return pageOf(r.rows, q)
@@ -173,6 +188,8 @@ export function itemRoutes(kind: GroupKind) {
     try {
       const group = await loadGroup(cfg, id, ctx.orgId)
       if (!group) return notFound()
+      // core groups.get: the group alone; its rules are /groups/{id}/rules.
+      if (kind === 'people') return ok(group)
       const rules = await pool.query(
         `SELECT id, group_id, field, operator, value, sort_order, created_at, updated_at
            FROM ${cfg.rules} WHERE group_id = $1 ORDER BY sort_order, created_at`,
@@ -191,7 +208,7 @@ export function itemRoutes(kind: GroupKind) {
     try {
       const before = await loadGroup(cfg, id, ctx.orgId)
       if (!before) return notFound()
-      if (before.builtin) return bad(BUILT_IN, 409)
+      if (isBuiltInGroup(before)) return bad(BUILT_IN, 409)
       const d = parsed.data as Record<string, unknown>
       const sets: string[] = []
       const vals: unknown[] = []
@@ -217,7 +234,7 @@ export function itemRoutes(kind: GroupKind) {
     try {
       const group = await loadGroup(cfg, id, ctx.orgId)
       if (!group) return notFound()
-      if (group.builtin) return bad(BUILT_IN, 409)
+      if (isBuiltInGroup(group)) return bad(BUILT_IN, 409)
       await inTransaction(request, async (c) => {
         if (kind === 'people') {
           // Removes and audits each member, then the group (group.delete).
@@ -257,17 +274,7 @@ export function memberRoutes(kind: GroupKind) {
       const group = await loadGroup(cfg, id, ctx.orgId)
       if (!group) return notFound()
       const r = kind === 'people'
-        ? await pool.query(
-          `SELECT p.id AS person_id, person_display_name(p) AS person_name, p.person_type, p.email,
-                  d.name AS department, jt.name AS job_title,
-                  COALESCE(gm.membership_source, 'dynamic') AS membership_source, gm.created_at
-             FROM aegis_group_person_ids($1) x(id)
-             JOIN people p ON p.id = x.id
-             LEFT JOIN group_members gm ON gm.group_id = $1 AND gm.person_id = p.id
-             LEFT JOIN departments d ON d.id = p.department_id
-             LEFT JOIN job_titles jt ON jt.id = p.job_title_id
-            ORDER BY lower(person_display_name(p))`,
-          [id])
+        ? await pool.query(`${PEOPLE_MEMBER_SELECT} ORDER BY lower(person_display_name(p)), p.id`, [id])
         : await pool.query(
           `SELECT a.id AS asset_id, a.name AS asset_name, a.asset_tag, a.status, at.name AS type_name,
                   m.membership_source, m.created_at
@@ -293,12 +300,17 @@ export function memberRoutes(kind: GroupKind) {
     try {
       const group = await loadGroup(cfg, id, ctx.orgId)
       if (!group) return notFound()
-      if (group.builtin) return bad(BUILT_IN, 409)
+      if (isBuiltInGroup(group)) return bad(BUILT_IN, 409)
       if (group.membership_type === 'dynamic') return bad('The members of a dynamic group come from its rules')
       const added = await inTransaction(request, async (c) => {
         const r = await c.query(`SELECT ${cfg.addFn}($1, $2, $3) AS added`, [id, memberId, ctx.userId])
         return r.rows[0].added as boolean
       })
+      if (kind === 'people') {
+        // core groups.members.add: the member row, new (201) or already there (200).
+        const m = await pool.query(`${PEOPLE_MEMBER_SELECT} AND p.id = $2`, [id, memberId])
+        return added ? created(m.rows[0]) : ok(m.rows[0])
+      }
       return added ? created({ added }) : ok({ added })
     } catch (err) {
       return fail('add group member', err)
@@ -320,7 +332,7 @@ export function memberItemRoutes(kind: GroupKind) {
     try {
       const group = await loadGroup(cfg, id, ctx.orgId)
       if (!group) return notFound()
-      if (group.builtin) return bad(BUILT_IN, 409)
+      if (isBuiltInGroup(group)) return bad(BUILT_IN, 409)
       const removed = await inTransaction(request, async (c) => {
         const r = await c.query(`SELECT ${cfg.removeFn}($1, $2, $3) AS removed`, [id, memberId, ctx.userId])
         return r.rows[0].removed as boolean
@@ -366,7 +378,7 @@ export function ruleRoutes(kind: GroupKind) {
     try {
       const group = await loadGroup(cfg, id, ctx.orgId)
       if (!group) return notFound()
-      if (group.builtin) return bad(BUILT_IN, 409)
+      if (isBuiltInGroup(group)) return bad(BUILT_IN, 409)
       const r = await pool.query(
         `INSERT INTO ${cfg.rules} (group_id, field, operator, value, sort_order, created_by)
          VALUES ($1, $2, $3, $4, COALESCE($5, (SELECT COALESCE(max(sort_order), -1) + 1 FROM ${cfg.rules} WHERE group_id = $1)), $6)
@@ -400,7 +412,7 @@ export function ruleItemRoutes(kind: GroupKind) {
     try {
       const { group, rule } = await load(ctx, id, ruleId)
       if (!group) return notFound()
-      if (group.builtin) return bad(BUILT_IN, 409)
+      if (isBuiltInGroup(group)) return bad(BUILT_IN, 409)
       if (!rule) return bad('Rule not found', 404)
       const next = { ...rule, ...Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined)) }
       const problem = ruleProblem(kind, next.field, next.operator)
@@ -422,7 +434,7 @@ export function ruleItemRoutes(kind: GroupKind) {
     try {
       const { group, rule } = await load(ctx, id, ruleId)
       if (!group) return notFound()
-      if (group.builtin) return bad(BUILT_IN, 409)
+      if (isBuiltInGroup(group)) return bad(BUILT_IN, 409)
       if (!rule) return bad('Rule not found', 404)
       await pool.query(`DELETE FROM ${cfg.rules} WHERE id = $1`, [ruleId])
       audit(request, ctx, cfg, 'delete', 'rule', group, rule)

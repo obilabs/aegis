@@ -1,6 +1,9 @@
 'use client'
 
-import { api, apiAll } from '@/lib/api-client'
+import { ApiError, api, apiAll, messageOf } from '@/lib/api-client'
+import { contactTypeOf, type Company, type ContactType, type Person } from '@/lib/directory-client'
+import { releasedSeatsFrom } from '@/lib/released-seats'
+import { releasedSeatsMessage } from '@/lib/services-display'
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -8,6 +11,7 @@ import { InlineCreateDropdown } from '@/components/InlineCreateDropdown'
 import DeleteContactDialog from '@/components/contacts/DeleteContactDialog'
 import { RelatedPanel } from '@/components/items/RelatedPanel'
 
+/** A person as this page shows them, from core's person (and their account, when the caller may see it). */
 interface ContactDetail {
   id: string
   first_name: string
@@ -15,31 +19,29 @@ interface ContactDetail {
   preferred_name?: string | null
   pronouns?: string | null
   email: string
-  phone?: string
-  mobile?: string
-  title?: string
-  contact_type: 'employee' | 'customer' | 'vendor' | 'partner'
-  company_id?: string
-  company_name?: string
-  department_id?: string
-  department_name?: string
-  job_title_id?: string
-  job_title_name?: string
-  location_id?: string
-  location_name?: string
+  phone?: string | null
+  mobile?: string | null
+  contact_type: ContactType
+  company_id?: string | null
+  company_name?: string | null
+  department_id?: string | null
+  department_name?: string | null
+  job_title_id?: string | null
+  job_title_name?: string | null
+  location_id?: string | null
+  location_name?: string | null
   reports_to_id?: string | null
   manager_name?: string | null
-  manager_is_former?: boolean
   is_primary: boolean
   is_technical: boolean
   is_billing: boolean
   is_vip: boolean
   has_portal_access: boolean
   is_deleted: boolean
-  notes?: string
-  user_id?: string
-  user_email?: string
-  user_role?: string
+  notes?: string | null
+  user_id?: string | null
+  user_email?: string | null
+  user_role?: string | null
   created_at: string
   updated_at?: string
 }
@@ -80,7 +82,6 @@ export default function ContactDetailPage() {
   const [editEmail, setEditEmail] = useState('')
   const [editPhone, setEditPhone] = useState('')
   const [editMobile, setEditMobile] = useState('')
-  const [editTitle, setEditTitle] = useState('')
   const [editDepartmentId, setEditDepartmentId] = useState<string | null>(null)
   const [editJobTitleId, setEditJobTitleId] = useState<string | null>(null)
   const [editLocationId, setEditLocationId] = useState<string | null>(null)
@@ -99,17 +100,60 @@ export default function ContactDetailPage() {
 
   const fetchContact = useCallback(async () => {
     try {
-      const res = await fetch(`/api/portal/contacts/${params.id}`)
-      if (!res.ok) {
-        if (res.status === 404) {
-          setContact(null)
-          return
-        }
-        throw new Error('Failed to fetch')
+      const p = await api<Person>(`/api/v1/people/${params.id}`)
+      let companyType: Company['company_type'] | undefined
+      if (p.company_id) {
+        companyType = await api<Company>(`/api/v1/companies/${p.company_id}`).then(c => c.company_type).catch(() => undefined)
       }
-      const data = await res.json()
-      setContact(data)
-    } catch {
+      // account_id is filled only for a caller who may see accounts.
+      let userEmail: string | null = null
+      let userRole: string | null = null
+      if (p.account_id) {
+        const [acc, roles] = await Promise.all([
+          api<{ email: string }>(`/api/v1/accounts/${p.account_id}`).catch(() => null),
+          apiAll<{ role_name: string }>(`/api/v1/accounts/${p.account_id}/roles`).catch(() => []),
+        ])
+        userEmail = acc?.email ?? null
+        userRole = roles.map(r => r.role_name).join(', ') || null
+      }
+      setContact({
+        id: p.id,
+        first_name: p.first_name || '',
+        last_name: p.last_name || '',
+        preferred_name: p.preferred_name,
+        pronouns: p.pronouns,
+        email: p.email || '',
+        phone: p.work_phone,
+        mobile: p.mobile_phone,
+        contact_type: contactTypeOf(p, p.company_id ? { [p.company_id]: companyType } : {}),
+        company_id: p.company_id,
+        company_name: p.company_name,
+        department_id: p.department_id,
+        department_name: p.department_name,
+        job_title_id: p.job_title_id,
+        job_title_name: p.job_title_name,
+        location_id: p.location_id,
+        location_name: p.location_name,
+        reports_to_id: p.reports_to_id,
+        manager_name: p.reports_to_name,
+        is_primary: p.is_primary_contact,
+        is_technical: p.is_technical_contact,
+        is_billing: p.is_billing_contact,
+        is_vip: p.is_vip,
+        has_portal_access: p.account_id !== null,
+        is_deleted: p.deleted_at !== null,
+        notes: p.notes,
+        user_id: p.account_id,
+        user_email: userEmail,
+        user_role: userRole,
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+      })
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setContact(null)
+        return
+      }
       setError('Failed to load contact')
     } finally {
       setLoading(false)
@@ -118,20 +162,20 @@ export default function ContactDetailPage() {
 
   const fetchLookups = useCallback(async () => {
     const [deptRes, jtRes, locRes, compRes, peopleRes] = await Promise.all([
-      fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
+      apiAll<LookupItem>('/api/v1/departments').catch(() => [] as LookupItem[]),
       apiAll<LookupItem>('/api/v1/job-titles').catch(() => [] as LookupItem[]),
       fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
-      fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
-      fetch('/api/portal/contacts').then(r => r.json()).catch(() => ({ contacts: [] })),
+      apiAll<Company>('/api/v1/companies').catch(() => [] as Company[]),
+      apiAll<Person>('/api/v1/people?person_type=staff').catch(() => [] as Person[]),
     ])
     // A manager is another current employee (the server refuses a loop).
-    setPeople((peopleRes.contacts || [])
-      .filter((c: any) => c.id !== params.id && c.contact_type === 'employee')
-      .map((c: any) => ({ id: c.id, name: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email })))
-    setDepartments(deptRes.items || [])
+    setPeople(peopleRes
+      .filter(c => c.id !== params.id)
+      .map(c => ({ id: c.id, name: [c.preferred_name || c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || '' })))
+    setDepartments(deptRes)
     setJobTitles(jtRes)
     setLocations(locRes.items || [])
-    setCompanies((compRes.companies || []).map((c: any) => ({ id: c.id, name: c.name, type: c.type })))
+    setCompanies(compRes.map(c => ({ id: c.id, name: c.name, type: c.company_type })))
   }, [params.id])
 
   useEffect(() => { fetchContact() }, [fetchContact])
@@ -145,7 +189,6 @@ export default function ContactDetailPage() {
     setEditEmail(contact.email || '')
     setEditPhone(contact.phone || '')
     setEditMobile(contact.mobile || '')
-    setEditTitle(contact.title || '')
     setEditDepartmentId(contact.department_id || null)
     setEditJobTitleId(contact.job_title_id || null)
     setEditLocationId(contact.location_id || null)
@@ -174,6 +217,12 @@ export default function ContactDetailPage() {
     return item
   }
 
+  async function createIn(path: string, json: Record<string, string>) {
+    const item = await api<LookupItem>(path, { method: 'POST', json })
+    await fetchLookups()
+    return item
+  }
+
   async function createJobTitle(data: Record<string, string>) {
     const item = await api<LookupItem>('/api/v1/job-titles', { method: 'POST', json: { name: data.name } })
     await fetchLookups()
@@ -186,40 +235,33 @@ export default function ContactDetailPage() {
     setError('')
 
     try {
-      const res = await fetch(`/api/portal/contacts/${contact.id}`, {
+      const isStaff = contact.contact_type === 'employee'
+      await api(`/api/v1/people/${contact.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           first_name: editFirstName,
           last_name: editLastName,
           preferred_name: editPreferredName.trim() || null,
           pronouns: editPronouns.trim() || null,
           email: editEmail || null,
-          phone: editPhone || null,
-          mobile: editMobile || null,
-          title: editTitle || null,
+          work_phone: editPhone || null,
+          mobile_phone: editMobile || null,
           department_id: editDepartmentId,
           job_title_id: editJobTitleId,
           location_id: editLocationId,
-          company_id: editCompanyId,
-          ...(contact.contact_type === 'employee' ? { reports_to_id: editManagerId } : {}),
+          ...(isStaff ? { reports_to_id: editManagerId } : { company_id: editCompanyId }),
           notes: editNotes || null,
-          is_primary: editIsPrimary,
+          is_primary_contact: editIsPrimary,
           is_vip: editIsVip,
-        }),
+        },
       })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to update')
-      }
 
       setEditing(false)
       setSaveMsg('Contact updated')
       await fetchContact()
       setTimeout(() => setSaveMsg(''), 3000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update')
+      setError(messageOf(err, 'Failed to update'))
     } finally {
       setSaving(false)
     }
@@ -229,17 +271,17 @@ export default function ContactDetailPage() {
     if (!contact) return
 
     try {
-      const res = await fetch(`/api/portal/contacts/${contact.id}`, {
+      const res = await fetch(`/api/v1/people/${contact.id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ delete_reason: reason }),
+        body: JSON.stringify(reason ? { deleted_reason: reason } : {}),
       })
       if (!res.ok) throw new Error('Failed to delete')
-      const data = await res.json().catch(() => ({}))
       // Seats given back at offboarding are named before leaving the page.
-      if (data.released_message) {
+      const released = releasedSeatsMessage(releasedSeatsFrom(res.headers))
+      if (released) {
         setShowDeleteDialog(false)
-        setDeletedMessage(data.released_message)
+        setDeletedMessage(released)
         return
       }
       router.push('/portal/contacts')
@@ -483,18 +525,16 @@ export default function ContactDetailPage() {
           </div>
 
           {!isEmployee && (
-            <div>
-              <label className="block text-sm font-medium text-slate-300 mb-1">Title</label>
-              <input type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500" />
-            </div>
+            <InlineCreateDropdown label="Job Title" value={editJobTitleId} onChange={setEditJobTitleId} items={jobTitles}
+              placeholder="Select job title..." settingsHref="/portal/settings/job-titles"
+              onCreateNew={(data) => createJobTitle(data)} createLabel="Create Job Title" />
           )}
 
           {isEmployee && (
             <>
               <InlineCreateDropdown label="Department" required value={editDepartmentId} onChange={setEditDepartmentId} items={departments}
                 placeholder="Select department..." settingsHref="/portal/settings/master-data"
-                onCreateNew={(data) => quickCreate('/api/portal/departments/quick', data)} createLabel="Create Department" />
+                onCreateNew={(data) => createIn('/api/v1/departments', { name: data.name })} createLabel="Create Department" />
               <InlineCreateDropdown label="Job Title" required value={editJobTitleId} onChange={setEditJobTitleId} items={jobTitles}
                 placeholder="Select job title..." settingsHref="/portal/settings/job-titles"
                 onCreateNew={(data) => createJobTitle(data)} createLabel="Create Job Title" />
@@ -509,10 +549,10 @@ export default function ContactDetailPage() {
           {needsCompany && (
             <InlineCreateDropdown label="Company" required value={editCompanyId} onChange={setEditCompanyId} items={companies}
               placeholder="Select company..." createFields={[{ key: 'name', label: 'Company Name', required: true }]}
-              onCreateNew={async (data) => {
-                const typeMap: Record<string, string> = { customer: 'client', vendor: 'vendor', partner: 'partner' }
-                return quickCreate('/api/portal/companies/quick', { ...data, type: typeMap[contact.contact_type] || 'customer' })
-              }} createLabel="Create Company" />
+              onCreateNew={(data) => createIn('/api/v1/companies', {
+                name: data.name,
+                company_type: contact.contact_type === 'vendor' || contact.contact_type === 'partner' ? contact.contact_type : 'customer',
+              })} createLabel="Create Company" />
           )}
 
           <InlineCreateDropdown label="Location" value={editLocationId} onChange={setEditLocationId} items={locations}
@@ -584,7 +624,10 @@ export default function ContactDetailPage() {
             <div className="bg-slate-900 rounded-xl border border-slate-800 p-6">
               <h3 className="text-sm font-medium text-slate-200 mb-4">Status</h3>
               <div className="space-y-3 text-sm">
-                <div className="flex items-center justify-between"><span className="text-slate-400">Portal Access</span><span className={contact.has_portal_access ? 'text-brand-400' : 'text-slate-600'}>{contact.has_portal_access ? 'Yes' : 'No'}</span></div>
+                {/* Shown only when known: account_id is null for a caller without accounts:read. */}
+                {contact.has_portal_access && (
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Portal Access</span><span className="text-brand-400">Yes</span></div>
+                )}
                 <div className="flex items-center justify-between"><span className="text-slate-400">Primary</span><span className={contact.is_primary ? 'text-brand-400' : 'text-slate-600'}>{contact.is_primary ? 'Yes' : 'No'}</span></div>
                 <div className="flex items-center justify-between"><span className="text-slate-400">VIP</span><span className={contact.is_vip ? 'text-amber-400' : 'text-slate-600'}>{contact.is_vip ? 'Yes' : 'No'}</span></div>
                 <div className="flex items-center justify-between"><span className="text-slate-400">Technical</span><span className={contact.is_technical ? 'text-blue-400' : 'text-slate-600'}>{contact.is_technical ? 'Yes' : 'No'}</span></div>

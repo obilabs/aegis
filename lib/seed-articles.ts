@@ -151,7 +151,13 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // for, or Aegis itself), that names come from the directory (an erased person
 // reads "Deleted user"), the export's columns, and checking the chain;
 // `aegis-feature-flags` says each change is recorded with who made it.
-export const CONTENT_VERSION = 39
+// Bumped to 40 (2026-12-13): people, companies and accounts on @obilabs/core.
+// `aegis-companies`: the four company types (customer, prospect, vendor,
+// partner), the company details (abbreviation, industry, support contacts,
+// account number, account manager, tags) and who sees the counts;
+// `aegis-contacts-users`: the VIP and contact flags and tags, roles given
+// and removed one at a time, and who sees whether a person has an account.
+export const CONTENT_VERSION = 40
 
 interface SystemArticle {
   slug: string
@@ -257,14 +263,16 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li>Name, email, phone, and optionally a <strong>preferred name</strong> (shown instead of the first name everywhere) and <strong>pronouns</strong></li>
 <li>A <strong>contact type</strong>: employee, customer, vendor, or partner</li>
 <li>Optional links to a company, department, job title, location, and manager</li>
+<li>Flags: <strong>VIP</strong>, and for a contact at a company <strong>primary</strong>, <strong>technical</strong> and <strong>billing</strong> contact; and free <strong>tags</strong></li>
 </ul>
+<p>Only staff (employees) belong to your organization; a customer, vendor or partner contact belongs to a company, and the company's type says which kind of contact they are.</p>
 
 <h3>The Four Contact Types</h3>
 <table>
 <thead><tr><th>Type</th><th>Description</th><th>Typical Use</th></tr></thead>
 <tbody>
 <tr><td><strong>Employee</strong></td><td>Someone who works for your organization</td><td>Has department, job title, location. Can have a user account for portal access.</td></tr>
-<tr><td><strong>Customer</strong></td><td>Someone at a client company</td><td>Belongs to a company. Can submit tickets via email or portal.</td></tr>
+<tr><td><strong>Customer</strong></td><td>Someone at a customer or prospect company</td><td>Belongs to a company. Can submit tickets via email or portal.</td></tr>
 <tr><td><strong>Vendor</strong></td><td>Someone at a supplier/service provider</td><td>Belongs to a vendor company. May need limited access for asset or credential management.</td></tr>
 <tr><td><strong>Partner</strong></td><td>Someone at a partner organization</td><td>Belongs to a partner company. Access level depends on the partnership model.</td></tr>
 </tbody>
@@ -272,6 +280,8 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 
 <h3>Users</h3>
 <p>A user is a login account. Every user account belongs to a contact record and takes its name from it. Users are assigned a role that controls their permissions (see <a href="/portal/kb/aegis-roles-permissions">Roles &amp; Permissions</a>).</p>
+<p>An account can hold several roles. In <em>Settings &gt; Users</em>, changing someone's role gives the new role and then removes the old one; each is checked on its own (only an owner or admin gives or removes roles, only an administrator gives an administrator role, nobody changes their own, and the last administrator keeps admin access).</p>
+<p>Whether a person has an account is shown only to people whose role can read accounts. Ticket counts on the people and company lists are shown only to people who can see every ticket.</p>
 <p>A new account is <strong>invited</strong> until the person sets a password, then <strong>active</strong>. <strong>Suspending</strong> an account signs the person out everywhere and stops them signing in; their contact and history stay. Deleting or erasing the person closes the account (see <a href="/portal/kb/contact-permanent-deletion">What erasing a person actually removes</a>).</p>
 
 <h3>When to Create a User Account</h3>
@@ -288,7 +298,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-onboarding">Onboarding &amp; Offboarding</a></li>
 <li><a href="/portal/kb/aegis-roles-permissions">Roles &amp; Permissions</a></li>
 </ul>`,
-    contentPlain: `Understanding Contacts and Users. Aegis separates the concept of a person (contact) from a login account (user). Not everyone who appears in your system needs to log in. Contacts: a contact is a person record with name, email, phone, contact type (employee, customer, vendor, partner), and optional links to company, department, job title, location, and manager. The Four Contact Types: Employee - works for your organization, has department and job title. Customer - at a client company, can submit tickets. Vendor - at a supplier, limited access. Partner - at a partner organization. Users: a user is a login account linked to a contact record, assigned a role that controls permissions. When to Create a User Account: Always for IT staff and admins. Usually for employees submitting tickets. Sometimes for customer contacts needing self-service. Rarely for vendor contacts. Contacts may have a preferred name, shown instead of the first name, and pronouns. Every account belongs to a contact and takes its name from it. A new account is invited until the person sets a password, then active; suspending signs the person out everywhere and stops sign-in, keeping their contact and history.`,
+    contentPlain: `Understanding Contacts and Users. Aegis separates the concept of a person (contact) from a login account (user). Not everyone who appears in your system needs to log in. Contacts: a contact is a person record with name, email, phone, contact type (employee, customer, vendor, partner), and optional links to company, department, job title, location, and manager; flags VIP and, for a contact at a company, primary, technical and billing contact; and free tags. Only staff belong to your organization; a contact belongs to a company whose type says which kind of contact they are. The Four Contact Types: Employee - works for your organization, has department and job title. Customer - at a customer or prospect company, can submit tickets. Vendor - at a supplier, limited access. Partner - at a partner organization. Users: a user is a login account linked to a contact record, assigned a role that controls permissions. When to Create a User Account: Always for IT staff and admins. Usually for employees submitting tickets. Sometimes for customer contacts needing self-service. Rarely for vendor contacts. Contacts may have a preferred name, shown instead of the first name, and pronouns. Every account belongs to a contact and takes its name from it. An account can hold several roles; in Settings > Users changing someone's role gives the new role and then removes the old one, each checked on its own (only an owner or admin gives or removes roles, only an administrator gives an administrator role, nobody changes their own, the last administrator keeps admin access). Whether a person has an account is shown only to people whose role can read accounts; ticket counts on the people and company lists only to people who can see every ticket. A new account is invited until the person sets a password, then active; suspending signs the person out everywhere and stops sign-in, keeping their contact and history.`,
   },
   {
     slug: 'aegis-companies',
@@ -303,8 +313,12 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><strong>Vendor</strong> &mdash; Organizations that provide services or products to you</li>
 <li><strong>Partner</strong> &mdash; Strategic alliance organizations</li>
 <li><strong>Prospect</strong> &mdash; Potential customers not yet converted</li>
-<li><strong>Internal</strong> &mdash; Your own organization (for multi-location setups)</li>
 </ul>
+<p>Your own organization is never a company.</p>
+
+<h3>Company Details</h3>
+<p>Besides name, website, email, phone and address, a company can have an <strong>abbreviation</strong>, an <strong>industry</strong>, its <strong>support</strong> email, phone and web address, your <strong>account number</strong> with them, an <strong>account manager</strong> (a person in your directory) and free <strong>tags</strong>.</p>
+<p>The companies list shows how many contacts, assets and open tickets each company has, each only to people whose role may see those records.</p>
 
 <h3>Single-Tenant Context</h3>
 <p>Your Aegis installation serves <strong>one organization</strong>: yours. Companies are the external parties you interact with. Your employees are contacts with type "employee," not a separate company.</p>
@@ -324,7 +338,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-contacts-users">Understanding Contacts &amp; Users</a></li>
 <li><a href="/portal/kb/aegis-dropdowns-philosophy">Controlled Vocabulary: Why Dropdowns</a></li>
 </ul>`,
-    contentPlain: `Company Management. In Aegis, a company represents an external organization you work with, including customers, vendors, and partners. Company Types: Customer - organizations you provide services to. Vendor - organizations that provide services to you. Partner - strategic alliance organizations. Prospect - potential customers. Internal - your own organization for multi-location setups. Single-Tenant Context: your Aegis installation serves one organization. Companies are external parties. Your employees are contacts, not a separate company. How Companies Connect: contacts belong to companies, assets can be associated with companies, tickets from customer contacts inherit the company association. Creating Companies: go to Companies in the main navigation or create inline when adding a contact.`,
+    contentPlain: `Company Management. In Aegis, a company represents an external organization you work with, including customers, vendors, and partners. Company Types: Customer - organizations you provide services to. Vendor - organizations that provide services to you. Partner - strategic alliance organizations. Prospect - potential customers. Your own organization is never a company. Company Details: name, website, email, phone, address, abbreviation, industry, support email, phone and web address, account number, an account manager (a person in your directory) and tags. The companies list counts contacts, assets and open tickets per company, each shown only to people whose role may see those records. Single-Tenant Context: your Aegis installation serves one organization. Companies are external parties. Your employees are contacts, not a separate company. How Companies Connect: contacts belong to companies, assets can be associated with companies, tickets from customer contacts inherit the company association. Creating Companies: go to Companies in the main navigation or create inline when adding a contact.`,
   },
   {
     slug: 'aegis-dropdowns-philosophy',

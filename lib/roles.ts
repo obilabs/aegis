@@ -138,6 +138,7 @@ export const GRANTABLE_PERMISSIONS = [
   'tickets:delete',
   'kb:write',
   'kb:delete',
+  'people:read',
   'people:write',
   'people:delete',
   'accounts:read',

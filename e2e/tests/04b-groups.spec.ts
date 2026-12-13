@@ -31,7 +31,7 @@ test('All staff is built in; a hand-picked group takes and loses a member', asyn
   await page.getByRole('button', { name: 'New people group' }).click()
   await page.locator('#group-name').fill(name)
   await page.getByRole('button', { name: 'Picked by hand' }).click()
-  const created = page.waitForResponse((r) => r.url().endsWith('/api/portal/groups') && r.request().method() === 'POST')
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/v1/groups') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Create group' }).click()
   expect((await created).status()).toBe(201)
   await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
@@ -58,7 +58,7 @@ test('All staff is built in; a hand-picked group takes and loses a member', asyn
 
   // Deleting the hand-picked group.
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  const deleted = page.waitForResponse((r) => /\/api\/portal\/groups\/[0-9a-f-]+$/.test(r.url()) && r.request().method() === 'DELETE')
+  const deleted = page.waitForResponse((r) => /\/api\/v1\/groups\/[0-9a-f-]+$/.test(r.url()) && r.request().method() === 'DELETE')
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
   expect((await deleted).status()).toBe(204)
   expect(sql(`SELECT count(*) FROM groups WHERE name = '${name}'`)).toBe('0')

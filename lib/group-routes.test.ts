@@ -44,7 +44,7 @@ const { itemRoutes, memberRoutes, memberItemRoutes, ruleRoutes } = await import(
 
 const ctx = { userId: ACTOR, orgId: ORG, email: 'a@example.test', perms: { permissions: [], ticketAccess: 'all', adminAccess: true }, roleNames: [] } as never
 const req = (method: string, body?: unknown) =>
-  new NextRequest(`https://aegis.example/api/portal/groups/${GROUP}`, {
+  new NextRequest(`https://aegis.example/api/v1/groups/${GROUP}`, {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: { 'Content-Type': 'application/json' },

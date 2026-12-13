@@ -838,9 +838,10 @@ export default function TicketDetailPage() {
     setShowEditModal(true)
     // Fetch categories and users for dropdowns
     try {
-      const [cats, usersRes] = await Promise.all([
+      const [cats, assignable] = await Promise.all([
         apiAll<{ id: string; name: string; parent_id?: string | null }>('/api/v1/categories').catch(() => null),
-        fetch('/api/portal/users?assignable=true'),
+        apiAll<{ id: string; name: string; email: string }>('/api/v1/accounts?status=active&assignable=true')
+          .catch(() => [] as { id: string; name: string; email: string }[]),
       ])
       if (cats) {
         setEditCategories(cats)
@@ -850,14 +851,7 @@ export default function TicketDetailPage() {
           if (match) setEditData(prev => ({ ...prev, category_id: match.id }))
         }
       }
-      if (usersRes.ok) {
-        const usersData = await usersRes.json()
-        const users = usersData.users || usersData || []
-        setEditUsers(Array.isArray(users) ? users.map((u: { id: string, first_name?: string, last_name?: string, name?: string }) => ({
-          id: u.id,
-          name: u.name || `${u.first_name || ''} ${u.last_name || ''}`.trim(),
-        })) : [])
-      }
+      setEditUsers(assignable.map(u => ({ id: u.id, name: u.name || u.email })))
     } catch {
       // Non-critical — user can still edit subject/priority
     }

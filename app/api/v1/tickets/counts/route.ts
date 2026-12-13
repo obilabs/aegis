@@ -1,7 +1,46 @@
-import { ok, serverError } from '@/lib/api-reply'
+import { actsAsAccount } from '@/lib/api-auth'
+import { badRequest, forbidden, ok, serverError } from '@/lib/api-reply'
 import { pool } from '@/lib/db'
+import { getUserPermissions } from '@/lib/permissions'
+import { canTriage } from '@/lib/roles'
 import { ticketAccessFor, ticketCaller } from '@/lib/ticket-list'
+import type { ApiAuthContext } from '@/lib/api-auth'
 import { NextRequest, NextResponse } from 'next/server'
+
+const PER = {
+  person: 't.contact_id',
+  company: 'pc.company_id',
+} as const
+
+/**
+ * `?by=person|company`: tickets, open tickets and the latest ticket per
+ * person (the ticket's contact) or per company (the contact's company), for
+ * the people and companies lists. Counted over every ticket, so only a caller
+ * who sees every ticket gets them: an administrator or all-ticket access (a
+ * session or personal key), or an organization key. Reply:
+ * `{ by, counts: { <id>: { tickets, open, last_ticket_at } } }`.
+ */
+async function countsPer(ctx: ApiAuthContext, by: keyof typeof PER): Promise<NextResponse> {
+  if (actsAsAccount(ctx) && !canTriage(await getUserPermissions(ctx.userId))) {
+    return forbidden('Counts per person or company need access to every ticket.')
+  }
+  const col = PER[by]
+  const r = await pool.query(`
+    SELECT ${col} AS id, COUNT(*)::int AS tickets,
+           COUNT(*) FILTER (WHERE ts.base_status IS DISTINCT FROM 'closed')::int AS open,
+           MAX(t.created_at) AS last_ticket_at
+      FROM tickets t
+      JOIN people pc ON pc.id = t.contact_id
+      LEFT JOIN ticket_statuses ts ON ts.id = t.status_id
+     WHERE t.organization_id = $1 AND ${col} IS NOT NULL
+     GROUP BY ${col}
+  `, [ctx.orgId])
+  const counts: Record<string, { tickets: number; open: number; last_ticket_at: string | null }> = {}
+  for (const row of r.rows) {
+    counts[row.id] = { tickets: row.tickets, open: row.open, last_ticket_at: row.last_ticket_at ? new Date(row.last_ticket_at).toISOString() : null }
+  }
+  return ok({ by, counts })
+}
 
 /**
  * Ticket counts by status and by category for the filter badges, over the
@@ -11,7 +50,10 @@ import { NextRequest, NextResponse } from 'next/server'
 export async function GET(request: NextRequest) {
   const ctx = await ticketCaller(request, 'tickets:read')
   if (ctx instanceof NextResponse) return ctx
+  const by = new URL(request.url).searchParams.get('by')
+  if (by !== null && by !== 'person' && by !== 'company') return badRequest('by must be person or company.')
   try {
+    if (by) return await countsPer(ctx, by)
     const access = await ticketAccessFor(ctx, 2)
     const where = `t.organization_id = $1${access.clause ? ` ${access.clause}` : ''}`
     const params = [ctx.orgId, ...access.params]

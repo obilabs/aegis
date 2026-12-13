@@ -2,30 +2,59 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { apiAll } from '@/lib/api-client'
+import {
+  contactTypeOf, countsOrNull,
+  type Company, type CompanyType, type ContactType, type Person, type TicketCounts,
+} from '@/lib/directory-client'
 
+/** A person as this list shows them (core person plus the derived figures). */
 interface Contact {
   id: string
   first_name: string
   last_name: string
   email: string
-  phone?: string
-  mobile?: string
   title?: string
   department?: string
-  company_id?: string
   company_name?: string
-  contact_type: 'employee' | 'customer' | 'vendor' | 'partner'
+  contact_type: ContactType
   is_primary: boolean
   is_technical: boolean
   is_billing: boolean
   is_vip: boolean
   has_portal_access: boolean
-  ticket_count: number
-  last_ticket_at?: string
+  /** null when the caller may not see ticket counts. */
+  ticket_count: number | null
+  last_ticket_at?: string | null
   created_at: string
 }
 
-type FilterType = 'all' | 'employee' | 'customer' | 'vendor' | 'partner'
+type FilterType = 'all' | ContactType
+
+function toContact(
+  p: Person,
+  companyTypes: Record<string, CompanyType>,
+  tickets: Record<string, TicketCounts> | null,
+): Contact {
+  return {
+    id: p.id,
+    first_name: p.preferred_name || p.first_name || '',
+    last_name: p.last_name || '',
+    email: p.email || '',
+    title: p.job_title_name ?? undefined,
+    department: p.department_name ?? undefined,
+    company_name: p.company_name ?? undefined,
+    contact_type: contactTypeOf(p, companyTypes),
+    is_primary: p.is_primary_contact,
+    is_technical: p.is_technical_contact,
+    is_billing: p.is_billing_contact,
+    is_vip: p.is_vip,
+    has_portal_access: p.account_id !== null,
+    ticket_count: tickets ? tickets[p.id]?.tickets ?? 0 : null,
+    last_ticket_at: tickets?.[p.id]?.last_ticket_at ?? null,
+    created_at: p.created_at,
+  }
+}
 
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([])
@@ -35,9 +64,15 @@ export default function ContactsPage() {
   const [departmentFilter, setDepartmentFilter] = useState('all')
 
   useEffect(() => {
-    fetch('/api/portal/contacts')
-      .then(res => res.json())
-      .then(data => setContacts(data.contacts || []))
+    Promise.all([
+      apiAll<Person>('/api/v1/people'),
+      apiAll<Company>('/api/v1/companies').catch(() => [] as Company[]),
+      countsOrNull<TicketCounts>('/api/v1/tickets/counts?by=person').catch(() => null),
+    ])
+      .then(([people, companies, tickets]) => {
+        const types = Object.fromEntries(companies.map(c => [c.id, c.company_type]))
+        setContacts(people.map(p => toContact(p, types, tickets)))
+      })
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [])
@@ -248,7 +283,7 @@ export default function ContactsPage() {
             <div className="flex items-start gap-4">
               <div className="h-12 w-12 rounded-full bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center flex-shrink-0">
                 <span className="text-lg font-semibold text-white">
-                  {contact.first_name[0]}{contact.last_name[0]}
+                  {contact.first_name[0] ?? ''}{contact.last_name[0] ?? ''}
                 </span>
               </div>
               <div className="flex-1 min-w-0">
@@ -305,7 +340,9 @@ export default function ContactsPage() {
 
             <div className="mt-3 flex items-center justify-between text-xs">
               <div className="flex items-center gap-3">
-                <span className="text-slate-500">{contact.ticket_count} tickets</span>
+                {contact.ticket_count !== null && (
+                  <span className="text-slate-500">{contact.ticket_count} tickets</span>
+                )}
                 {contact.has_portal_access && (
                   <span className="flex items-center gap-1 text-brand-400">
                     <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">

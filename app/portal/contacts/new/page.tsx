@@ -1,6 +1,7 @@
 'use client'
 
-import { api, apiAll } from '@/lib/api-client'
+import { api, apiAll, messageOf } from '@/lib/api-client'
+import type { Company, Person } from '@/lib/directory-client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useEffect, useCallback } from 'react'
@@ -28,7 +29,6 @@ export default function NewContactPage() {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [mobile, setMobile] = useState('')
-  const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
 
   // FK fields
@@ -49,15 +49,15 @@ export default function NewContactPage() {
 
   const fetchLookups = useCallback(async () => {
     const [deptRes, jtRes, locRes, compRes] = await Promise.all([
-      fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
+      apiAll<LookupItem>('/api/v1/departments').catch(() => [] as LookupItem[]),
       apiAll<LookupItem>('/api/v1/job-titles').catch(() => [] as LookupItem[]),
       fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
-      fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
+      apiAll<Company>('/api/v1/companies').catch(() => [] as Company[]),
     ])
-    setDepartments(deptRes.items || [])
+    setDepartments(deptRes)
     setJobTitles(jtRes)
     setLocations(locRes.items || [])
-    setCompanies((compRes.companies || []).map((c: any) => ({ id: c.id, name: c.name, type: c.type })))
+    setCompanies(compRes.map(c => ({ id: c.id, name: c.name, type: c.company_type })))
   }, [])
 
   useEffect(() => { fetchLookups() }, [fetchLookups])
@@ -80,6 +80,12 @@ export default function NewContactPage() {
     return item
   }
 
+  async function createIn(path: string, json: Record<string, string>) {
+    const item = await api<LookupItem>(path, { method: 'POST', json })
+    await fetchLookups()
+    return item
+  }
+
   async function createJobTitle(data: Record<string, string>) {
     const item = await api<LookupItem>('/api/v1/job-titles', { method: 'POST', json: { name: data.name } })
     await fetchLookups()
@@ -91,39 +97,42 @@ export default function NewContactPage() {
     setLoading(true)
     setError('')
 
+    // As before: staff need a department and a job title, a contact a company.
+    if (isEmployee && (!departmentId || !jobTitleId)) {
+      setError('An employee needs a department and a job title.')
+      setLoading(false)
+      return
+    }
+    if (needsCompany && !companyId) {
+      setError('A contact needs a company.')
+      setLoading(false)
+      return
+    }
+
     try {
-      const res = await fetch('/api/portal/contacts', {
+      const person = await api<Person>('/api/v1/people', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
+          person_type: isEmployee ? 'staff' : 'contact',
           first_name: firstName,
           last_name: lastName,
           preferred_name: preferredName.trim() || null,
           pronouns: pronouns.trim() || null,
           email: email || null,
-          phone: phone || null,
-          mobile: mobile || null,
-          title: title || null,
-          contact_type: contactType,
-          department_id: departmentId,
+          work_phone: phone || null,
+          mobile_phone: mobile || null,
+          department_id: isEmployee ? departmentId : null,
           job_title_id: jobTitleId,
           location_id: locationId,
-          company_id: companyId,
-          is_primary: isPrimary,
+          company_id: isEmployee ? null : companyId,
+          is_primary_contact: isPrimary,
           is_vip: isVip,
           notes: notes || null,
-        }),
+        },
       })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to create contact')
-      }
-
-      const contact = await res.json()
-      router.push(`/portal/contacts/${contact.id}`)
+      router.push(`/portal/contacts/${person.id}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create contact')
+      setError(messageOf(err, 'Failed to create contact'))
       setLoading(false)
     }
   }
@@ -279,18 +288,19 @@ export default function NewContactPage() {
             </div>
           </div>
 
-          {/* Title - only for external contacts */}
+          {/* Job title - picked from the organization's job titles; required for employees below */}
           {!isEmployee && (
-            <div>
-              <label className="block text-sm font-medium text-slate-300 mb-1">Title</label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500"
-                placeholder="e.g. Account Manager, Sales Director"
-              />
-            </div>
+            <InlineCreateDropdown
+              label="Job Title"
+              value={jobTitleId}
+              onChange={setJobTitleId}
+              items={jobTitles}
+              placeholder="Select job title..."
+              emptyMessage="No job titles configured yet."
+              settingsHref="/portal/settings/job-titles"
+              onCreateNew={(data) => createJobTitle(data)}
+              createLabel="Create Job Title"
+            />
           )}
         </div>
 
@@ -308,7 +318,7 @@ export default function NewContactPage() {
               placeholder="Select department..."
               emptyMessage="No departments configured yet."
               settingsHref="/portal/settings/master-data"
-              onCreateNew={(data) => quickCreate('/api/portal/departments/quick', data)}
+              onCreateNew={(data) => createIn('/api/v1/departments', { name: data.name })}
               createLabel="Create Department"
             />
 
@@ -361,17 +371,12 @@ export default function NewContactPage() {
               createFields={[
                 { key: 'name', label: 'Company Name', required: true },
               ]}
-              onCreateNew={async (data) => {
-                const typeMap: Record<string, string> = {
-                  customer: 'client',
-                  vendor: 'vendor',
-                  partner: 'partner',
-                }
-                return quickCreate('/api/portal/companies/quick', {
-                  ...data,
-                  type: typeMap[contactType] || 'customer',
+              onCreateNew={(data) =>
+                createIn('/api/v1/companies', {
+                  name: data.name,
+                  company_type: contactType === 'vendor' || contactType === 'partner' ? contactType : 'customer',
                 })
-              }}
+              }
               createLabel="Create Company"
             />
 

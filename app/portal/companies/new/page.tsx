@@ -4,15 +4,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
-
-// Mirrors the enum accepted by POST /api/portal/companies.
-const COMPANY_TYPES = [
-  { value: 'customer', label: 'Customer' },
-  { value: 'client', label: 'Client' },
-  { value: 'vendor', label: 'Vendor' },
-  { value: 'partner', label: 'Partner' },
-  { value: 'prospect', label: 'Prospect' },
-]
+import { api, messageOf } from '@/lib/api-client'
+import { COMPANY_TYPES, COMPANY_TYPE_LABELS, type Company } from '@/lib/directory-client'
 
 const inputClass =
   'w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 outline-none'
@@ -33,25 +26,30 @@ export default function NewCompanyPage() {
     e.preventDefault()
     setSaving(true)
     setError('')
-    const body = Object.fromEntries(
-      Object.entries(form).map(([k, v]) => [k, v.trim() === '' ? null : v.trim()]),
-    )
+    const v = (x: string) => (x.trim() === '' ? null : x.trim())
     try {
-      const res = await fetch('/api/portal/companies', {
+      const company = await api<Company>('/api/v1/companies', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        json: {
+          name: form.name.trim(),
+          company_type: form.type,
+          email: v(form.email),
+          phone: v(form.phone),
+          website_url: v(form.website),
+          industry: v(form.industry),
+          notes: v(form.notes),
+        },
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        const fieldErrors = data.details?.fieldErrors
-          ? Object.entries(data.details.fieldErrors).map(([k, v]) => `${k}: ${(v as string[]).join(', ')}`).join('; ')
-          : ''
-        throw new Error(fieldErrors || data.error || 'Failed to create company')
+      // The address is the company's site, written beside the company.
+      if (v(form.city) || v(form.country)) {
+        await api(`/api/v1/companies/${company.id}/address`, {
+          method: 'PUT',
+          json: { city: v(form.city), country: v(form.country) },
+        })
       }
-      router.push(`/portal/companies/${data.id}`)
+      router.push(`/portal/companies/${company.id}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create company')
+      setError(messageOf(err, 'Failed to create company'))
       setSaving(false)
     }
   }
@@ -83,7 +81,7 @@ export default function NewCompanyPage() {
           <div>
             <label htmlFor="company-type" className="block text-sm font-medium text-slate-300 mb-1">Type</label>
             <select id="company-type" value={form.type} onChange={set('type')} className={inputClass}>
-              {COMPANY_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+              {COMPANY_TYPES.map(t => <option key={t} value={t}>{COMPANY_TYPE_LABELS[t]}</option>)}
             </select>
           </div>
           <div>

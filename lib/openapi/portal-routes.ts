@@ -156,31 +156,3 @@ registry.registerPath({
     401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
 })
-
-// ---------------------------------------------------------------------------
-// Portal: Contacts & Companies
-// ---------------------------------------------------------------------------
-
-registry.registerPath({
-  method: 'get',
-  path: '/api/portal/contacts',
-  summary: 'List contacts',
-  description: 'Returns contacts with optional filtering by type, department, company.',
-  tags: ['Portal — People'],
-  security: [{ BearerAuth: [] }],
-  responses: {
-    200: { description: 'Contact list' },
-  },
-})
-
-registry.registerPath({
-  method: 'get',
-  path: '/api/portal/companies',
-  summary: 'List companies',
-  description: 'Returns companies/organizations.',
-  tags: ['Portal — People'],
-  security: [{ BearerAuth: [] }],
-  responses: {
-    200: { description: 'Company list' },
-  },
-})

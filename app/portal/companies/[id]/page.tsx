@@ -1,38 +1,20 @@
 'use client'
 
+import { Badge } from '@/components/ui/Badge'
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { ApiError, api, messageOf } from '@/lib/api-client'
+import { COMPANY_TYPES, COMPANY_TYPE_LABELS, countsOrNull, type Company, type CompanyAddress } from '@/lib/directory-client'
 
-interface CompanyDetail {
-  id: string
-  name: string
-  type: string
-  email?: string
-  phone?: string
-  website?: string
-  address?: string
-  city?: string
-  state?: string
-  zip?: string
-  country?: string
-  industry?: string
-  notes?: string
-  is_active: boolean
-  contact_count: number
-  asset_count: number
-  created_at: string
-  updated_at?: string
-}
+type CompanyDetail = Company & CompanyAddress
 
 function getTypeColor(type: string) {
   switch (type) {
-    case 'client': return 'bg-brand-500/20 text-brand-400'
     case 'customer': return 'bg-brand-500/20 text-brand-400'
     case 'vendor': return 'bg-blue-500/20 text-blue-400'
     case 'partner': return 'bg-purple-500/20 text-purple-400'
     case 'prospect': return 'bg-amber-500/20 text-amber-400'
-    case 'internal': return 'bg-slate-500/20 text-slate-400'
     default: return 'bg-slate-500/20 text-slate-400'
   }
 }
@@ -46,6 +28,9 @@ export default function CompanyDetailPage() {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
+  // Counts from the counts endpoints; null = the caller may not see them.
+  const [peopleCount, setPeopleCount] = useState<number | null>(null)
+  const [assetCount, setAssetCount] = useState<number | null>(null)
 
   // Edit form state
   const [editName, setEditName] = useState('')
@@ -63,17 +48,23 @@ export default function CompanyDetailPage() {
 
   const fetchCompany = useCallback(async () => {
     try {
-      const res = await fetch(`/api/portal/companies/${params.id}`)
-      if (!res.ok) {
-        if (res.status === 404) {
-          setCompany(null)
-          return
-        }
-        throw new Error('Failed to fetch')
+      const id = String(params.id)
+      const [c, address] = await Promise.all([
+        api<Company>(`/api/v1/companies/${id}`),
+        api<CompanyAddress>(`/api/v1/companies/${id}/address`),
+      ])
+      setCompany({ ...c, ...address })
+      const [people, assets] = await Promise.all([
+        countsOrNull<number>('/api/v1/people/counts?by=company'),
+        countsOrNull<number>('/api/v1/assets/counts?by=company'),
+      ])
+      setPeopleCount(people ? people[id] ?? 0 : null)
+      setAssetCount(assets ? assets[id] ?? 0 : null)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setCompany(null)
+        return
       }
-      const data = await res.json()
-      setCompany(data)
-    } catch {
       setError('Failed to load company')
     } finally {
       setLoading(false)
@@ -85,10 +76,10 @@ export default function CompanyDetailPage() {
   function startEdit() {
     if (!company) return
     setEditName(company.name)
-    setEditType(company.type)
+    setEditType(company.company_type)
     setEditEmail(company.email || '')
     setEditPhone(company.phone || '')
-    setEditWebsite(company.website || '')
+    setEditWebsite(company.website_url || '')
     setEditAddress(company.address || '')
     setEditCity(company.city || '')
     setEditState(company.state || '')
@@ -106,36 +97,35 @@ export default function CompanyDetailPage() {
     setError('')
 
     try {
-      const res = await fetch(`/api/portal/companies/${company.id}`, {
+      await api(`/api/v1/companies/${company.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           name: editName,
-          type: editType,
+          company_type: editType,
           email: editEmail || null,
           phone: editPhone || null,
-          website: editWebsite || null,
+          website_url: editWebsite || null,
+          industry: editIndustry || null,
+          notes: editNotes || null,
+        },
+      })
+      await api(`/api/v1/companies/${company.id}/address`, {
+        method: 'PUT',
+        json: {
           address: editAddress || null,
           city: editCity || null,
           state: editState || null,
           zip: editZip || null,
           country: editCountry || null,
-          industry: editIndustry || null,
-          notes: editNotes || null,
-        }),
+        },
       })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to update')
-      }
 
       setEditing(false)
       setSaveMsg('Company updated')
       await fetchCompany()
       setTimeout(() => setSaveMsg(''), 3000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update')
+      setError(messageOf(err, 'Failed to update'))
     } finally {
       setSaving(false)
     }
@@ -186,9 +176,12 @@ export default function CompanyDetailPage() {
             <div>
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-2xl font-bold text-white">{company.name}</h1>
-                <span className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getTypeColor(company.type)}`}>
-                  {company.type}
+                <span className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getTypeColor(company.company_type)}`}>
+                  {company.company_type}
                 </span>
+                {company.deleted_at && (
+                  <Badge tone="red">Deleted</Badge>
+                )}
               </div>
 
               {company.industry && <p className="text-slate-400 mt-1">{company.industry}</p>}
@@ -219,14 +212,14 @@ export default function CompanyDetailPage() {
                     {location}
                   </span>
                 )}
-                {company.website && (
-                  <a href={company.website.startsWith('http') ? company.website : `https://${company.website}`}
+                {company.website_url && (
+                  <a href={company.website_url.startsWith('http') ? company.website_url : `https://${company.website_url}`}
                     target="_blank" rel="noopener noreferrer"
                     className="flex items-center gap-1.5 text-brand-400 hover:text-brand-300">
                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 21a9.004 9.004 0 0 0 8.716-6.747M12 21a9.004 9.004 0 0 1-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 0 1 7.843 4.582M12 3a8.997 8.997 0 0 0-7.843 4.582m15.686 0A11.953 11.953 0 0 1 12 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0 1 21 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0 1 12 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 0 1 3 12c0-1.605.42-3.113 1.157-4.418" />
                     </svg>
-                    {company.website}
+                    {company.website_url}
                   </a>
                 )}
               </div>
@@ -282,11 +275,7 @@ export default function CompanyDetailPage() {
               <label className="block text-sm font-medium text-slate-300 mb-1">Type</label>
               <select value={editType} onChange={(e) => setEditType(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500">
-                <option value="client">Client</option>
-                <option value="customer">Customer</option>
-                <option value="vendor">Vendor</option>
-                <option value="partner">Partner</option>
-                <option value="prospect">Prospect</option>
+                {COMPANY_TYPES.map(t => <option key={t} value={t}>{COMPANY_TYPE_LABELS[t]}</option>)}
               </select>
             </div>
           </div>
@@ -363,7 +352,7 @@ export default function CompanyDetailPage() {
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div><p className="text-slate-500">Email</p><p className="text-slate-200">{company.email || '\u2014'}</p></div>
                 <div><p className="text-slate-500">Phone</p><p className="text-slate-200">{company.phone || '\u2014'}</p></div>
-                <div><p className="text-slate-500">Website</p><p className="text-slate-200">{company.website || '\u2014'}</p></div>
+                <div><p className="text-slate-500">Website</p><p className="text-slate-200">{company.website_url || '\u2014'}</p></div>
                 <div><p className="text-slate-500">Industry</p><p className="text-slate-200">{company.industry || '\u2014'}</p></div>
                 <div><p className="text-slate-500">Address</p><p className="text-slate-200">{company.address || '\u2014'}</p></div>
                 <div><p className="text-slate-500">Location</p><p className="text-slate-200">{location || '\u2014'}</p></div>
@@ -381,14 +370,19 @@ export default function CompanyDetailPage() {
             <div className="bg-slate-900 rounded-xl border border-slate-800 p-6">
               <h3 className="text-sm font-medium text-slate-200 mb-4">Summary</h3>
               <div className="space-y-3 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Contacts</span>
-                  <Link href={`/portal/contacts?company=${company.id}`} className="text-brand-400 hover:text-brand-300">{company.contact_count}</Link>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Assets</span>
-                  <Link href={`/portal/assets?company=${company.id}`} className="text-brand-400 hover:text-brand-300">{company.asset_count}</Link>
-                </div>
+                {peopleCount !== null && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Contacts</span>
+                    <Link href={`/portal/contacts?company=${company.id}`} className="text-brand-400 hover:text-brand-300">{peopleCount}</Link>
+                  </div>
+                )}
+                {assetCount !== null && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Assets</span>
+                    <Link href={`/portal/assets?company=${company.id}`} className="text-brand-400 hover:text-brand-300">{assetCount}</Link>
+                  </div>
+                )}
+                {peopleCount === null && assetCount === null && <p className="text-slate-500">No counts to show.</p>}
               </div>
             </div>
 

@@ -10,6 +10,8 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
+import { apiAll } from '@/lib/api-client'
+import { personName, type Person as DirectoryPerson } from '@/lib/directory-client'
 import { Badge } from '@/components/ui/Badge'
 import { SINGLE_HOLDER_ROLES, type PeopleRole } from '@/lib/item-types'
 
@@ -81,11 +83,10 @@ export function PeoplePanel({
     setError('')
     setNewRole(roles[0]?.role ?? '')
     if (contacts === null) {
-      const res = await fetch('/api/portal/contacts')
-      const data = res.ok ? await res.json() : { contacts: [] }
-      setContacts((data.contacts || []).map((c: { id: string; first_name: string; last_name: string; email?: string; company_name?: string }) => ({
+      const rows = await apiAll<DirectoryPerson>('/api/v1/people').catch(() => [] as DirectoryPerson[])
+      setContacts(rows.map(c => ({
         id: c.id,
-        label: `${c.first_name} ${c.last_name}${c.company_name ? `, ${c.company_name}` : ''}${c.email ? ` (${c.email})` : ''}`,
+        label: `${personName(c)}${c.company_name ? `, ${c.company_name}` : ''}${c.email ? ` (${c.email})` : ''}`,
       })))
     }
   }

@@ -10,7 +10,7 @@ describe('keyTypeAllowedOnPath (C4 pairing-key path scope)', () => {
 
   it('rejects an mtp_pairing key on any non-MTP path', () => {
     expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/tickets')).toBe(false)
-    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/contacts')).toBe(false)
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/people')).toBe(false)
     expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/assets')).toBe(false)
     // Must not be fooled by a lookalike prefix.
     expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/mtptickets')).toBe(false)

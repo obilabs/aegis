@@ -4,17 +4,17 @@
  * created the three accounts and some records.
  */
 import { test } from '@playwright/test'
-import { ORIGIN, authFile, expect, mustState, saveState, uniq } from './helpers'
+import { ADMIN, ORIGIN, authFile, expect, mustState, saveState, uniq } from './helpers'
 
 test.describe.configure({ mode: 'serial' })
 
 const ORG_LISTS = [
   '/api/portal/assets',
-  '/api/portal/companies',
-  '/api/portal/contacts',
-  '/api/portal/people',
-  '/api/portal/users',
-  '/api/portal/departments',
+  '/api/v1/companies',
+  '/api/v1/people',
+  '/api/v1/accounts',
+  '/api/v1/accounts/roles',
+  '/api/v1/departments',
   '/api/portal/locations',
   '/api/v1/job-titles',
   '/api/v1/employment-types',
@@ -79,16 +79,20 @@ test('end user: own tickets and KB only; organization records refused', async ({
   }
   for (const [path, id] of [
     ['/api/portal/assets', mustState('assetId')],
-    ['/api/portal/companies', mustState('companyId')],
-    ['/api/portal/contacts', mustState('contactId')],
+    ['/api/v1/companies', mustState('companyId')],
+    ['/api/v1/people', mustState('contactId')],
   ]) {
     expect((await r.get(`${path}/${id}`)).status(), `${path}/${id}`).toBe(403)
   }
 
   // Creating organization records is refused.
-  expect((await r.post('/api/portal/companies', { headers: hdr, data: { name: 'Nope Ltd' } })).status()).toBe(403)
+  expect((await r.post('/api/v1/companies', { headers: hdr, data: { name: 'Nope Ltd' } })).status()).toBe(403)
   expect((await r.post('/api/portal/assets', { headers: hdr, data: { name: 'Nope' } })).status()).toBe(403)
-  expect((await r.post('/api/portal/contacts', { headers: hdr, data: { first_name: 'N', last_name: 'O' } })).status()).toBe(403)
+  expect((await r.post('/api/v1/people', { headers: hdr, data: { first_name: 'N', last_name: 'O' } })).status()).toBe(403)
+  expect((await r.post('/api/v1/departments', { headers: hdr, data: { name: 'Nope' } })).status()).toBe(403)
+  expect((await r.post('/api/v1/accounts/invitations', {
+    headers: hdr, data: { email: 'nope@e2e.example.com', first_name: 'N', last_name: 'O' },
+  })).status()).toBe(403)
   const form = { file: { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('x') } }
   expect((await r.post('/api/v1/documents/00000000-0000-0000-0000-000000000000/attachments', { headers: hdr, multipart: form })).status()).toBe(403)
 
@@ -109,7 +113,6 @@ test('end user: own tickets and KB only; organization records refused', async ({
   expect((await r.post(`/api/v1/tickets/${own}/tasks`, { headers: hdr, data: { title: 'x' } })).status()).toBe(403)
 
   // Settings APIs refuse.
-  expect((await r.get('/api/settings/users')).status()).toBe(403)
   expect((await r.get('/api/portal/settings/categories')).status()).toBe(403)
 
   // Tickets: the end user lists and counts only their own (their role's
@@ -127,7 +130,7 @@ test('end user: own tickets and KB only; organization records refused', async ({
   // The other integration endpoints check a session's role like an API key's
   // scopes: the end user's role has none of these permissions, and the MTP
   // endpoints take a pairing key only.
-  for (const path of ['/api/v1/contacts', '/api/v1/assets', '/api/v1/mtp/tickets']) {
+  for (const path of ['/api/v1/people/counts?by=company', '/api/v1/assets', '/api/v1/mtp/tickets']) {
     expect((await r.get(path)).status(), path).toBe(403)
   }
 
@@ -161,7 +164,7 @@ test('end user: own tickets and KB only; organization records refused', async ({
 test('technician: works tickets and records; no settings', async ({ browser }) => {
   const ctx = await browser.newContext({ storageState: authFile('tech') })
   const r = ctx.request
-  for (const path of ['/api/portal/assets', '/api/portal/companies', '/api/portal/contacts', '/api/portal/users']) {
+  for (const path of ['/api/portal/assets', '/api/v1/companies', '/api/v1/people', '/api/v1/accounts', '/api/v1/departments']) {
     expect((await r.get(path)).status(), path).toBe(200)
   }
   expect((await r.get('/api/portal/search/entities?type=contact&q=a')).status()).toBe(200)
@@ -181,10 +184,17 @@ test('technician: works tickets and records; no settings', async ({ browser }) =
   expect(v1.status()).toBe(200)
   const v1Ids = ((await v1.json()).data as Array<{ id: string }>).map((t) => t.id)
   expect(v1Ids, "a ticket outside the technician's team was listed").not.toContain(outsideId)
-  expect((await r.get('/api/v1/contacts?include_deleted=true')).status()).toBe(403)
+  expect((await r.get('/api/v1/people?include_deleted=true')).status()).toBe(403)
+  // Counts over every ticket need access to every ticket; the technician's is team.
+  expect((await r.get('/api/v1/tickets/counts?by=company')).status()).toBe(403)
   expect((await r.get('/api/v1/mtp/tickets')).status()).toBe(403)
-  // Settings stay admin.
-  expect((await r.get('/api/settings/users')).status()).toBe(403)
+  // Settings stay admin. The technician lists accounts (staff, as the assignee
+  // list), but reading another account's details needs accounts:read and
+  // changing one needs accounts:write.
+  const accounts = (await (await r.get('/api/v1/accounts?status=active')).json()).data as Array<{ id: string; email: string }>
+  const admin = accounts.find((a) => a.email === ADMIN.email)!
+  expect((await r.get(`/api/v1/accounts/${admin.id}`)).status()).toBe(403)
+  expect((await r.post(`/api/v1/accounts/${admin.id}/suspend`, { headers: { origin: ORIGIN }, data: { suspended_reason: 'x' } })).status()).toBe(403)
   expect((await r.get('/api/portal/providers')).status()).toBe(403)
   expect((await r.get('/api/v1/delegations')).status()).toBe(403)
   await ctx.close()
@@ -192,7 +202,7 @@ test('technician: works tickets and records; no settings', async ({ browser }) =
 
 test('admin: settings and organization records available', async ({ browser }) => {
   const ctx = await browser.newContext({ storageState: authFile('admin') })
-  for (const path of [...ORG_LISTS, '/api/settings/users', '/api/portal/providers']) {
+  for (const path of [...ORG_LISTS, '/api/v1/tickets/counts?by=person', '/api/portal/providers']) {
     expect((await ctx.request.get(path)).status(), path).toBe(200)
   }
   // An administrator's session sees every ticket through the versioned API.

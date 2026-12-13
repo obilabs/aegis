@@ -15,7 +15,8 @@ const ADMIN_ONLY_APIS = [
   '/api/settings/data-retention',
   '/api/settings/domains',
   '/api/settings/ai/config',
-  '/api/settings/users',
+  // Deleted people: an administrator only (a staff role lists current people).
+  '/api/v1/people?include_deleted=true',
   '/api/v1/admin/settings',
   '/api/portal/admin/contacts/trash',
 ]
@@ -25,16 +26,16 @@ test('an admin grants the admin role to another account, which then reaches admi
   const hdr = { origin: ORIGIN }
 
   // Account creation never carries the admin role: create, then grant.
-  const created = await admin.request.post('/api/portal/users', {
+  const created = await admin.request.post('/api/v1/accounts/invitations', {
     headers: hdr,
     data: { email: SECOND.email, first_name: SECOND.first, last_name: SECOND.last },
   })
   expect(created.status(), await created.text()).toBe(201)
-  const { user, setPasswordUrl } = await created.json()
+  const { account, set_password_url: setPasswordUrl } = (await created.json()).data
   const roles = (await (await admin.request.get('/api/settings/roles')).json()).roles as Array<{ id: string; name: string }>
   const systemAdmin = roles.find((r) => r.name === 'admin')!
-  const granted = await admin.request.patch(`/api/portal/users/${user.id}`, { headers: hdr, data: { role_id: systemAdmin.id } })
-  expect(granted.status(), await granted.text()).toBe(200)
+  const granted = await admin.request.post(`/api/v1/accounts/${account.id}/roles`, { headers: hdr, data: { role_id: systemAdmin.id } })
+  expect(granted.status(), await granted.text()).toBe(201)
   await admin.close()
 
   // The new admin sets a password and signs in.
