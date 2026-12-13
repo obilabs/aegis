@@ -46,7 +46,7 @@ describe('error replies', () => {
   })
 
   it('a guard refusal keeps the old shape on a route not yet moved', async () => {
-    const res = guardRefusal(new Request('https://aegis.example/api/portal/tickets'), 401, 'unauthorized', 'Unauthorized')
+    const res = guardRefusal(new Request('https://aegis.example/api/portal/notes'), 401, 'unauthorized', 'Unauthorized')
     expect(await res.json()).toEqual({ error: 'Unauthorized' })
   })
 })

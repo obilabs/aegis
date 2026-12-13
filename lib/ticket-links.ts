@@ -3,7 +3,7 @@
  * the ticket API has always returned (they were separate join tables until
  * migration 107; now they are item_links, read through lib/item-links.ts).
  *
- * Shared by GET /api/portal/tickets/[id] and GET /api/portal/tickets/[id]/links
+ * Shared by GET /api/v1/tickets/[id] and GET /api/v1/tickets/[id]/links
  * so the two cannot drift.
  */
 

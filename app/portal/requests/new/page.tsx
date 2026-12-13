@@ -1,5 +1,7 @@
 'use client'
 
+import { errorMessage } from '@/lib/api-client'
+
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -22,7 +24,7 @@ export default function NewRequestPage() {
     setError('')
 
     try {
-      const res = await fetch('/api/portal/tickets', {
+      const res = await fetch('/api/v1/tickets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -35,11 +37,10 @@ export default function NewRequestPage() {
       })
 
       if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to submit request')
+        throw new Error(errorMessage(await res.json().catch(() => null), 'Failed to submit request'))
       }
 
-      const data = await res.json()
+      const { data } = await res.json()
       router.push(`/portal/tickets/${data.id}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit request')

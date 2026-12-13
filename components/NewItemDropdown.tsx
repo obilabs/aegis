@@ -35,10 +35,10 @@ export function NewItemDropdown() {
   const pathname = usePathname()
 
   useEffect(() => {
-    fetch('/api/portal/ticket-types')
+    fetch('/api/v1/ticket-types')
       .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data?.types) setTypes(data.types)
+      .then(reply => {
+        if (reply?.data) setTypes(reply.data)
       })
       .catch(() => {})
   }, [])

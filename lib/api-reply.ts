@@ -177,3 +177,30 @@ export function guardRefusal(request: Request, status: number, code: string, mes
   if (!path.startsWith('/api/') || path.startsWith('/api/v1/')) return fail(status, code, message)
   return NextResponse.json({ error: message }, { status })
 }
+
+const CODE_BY_STATUS: Record<number, string> = {
+  400: 'invalid_request', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found',
+  409: 'conflict', 412: 'precondition_failed', 429: 'rate_limited', 503: 'unavailable',
+}
+
+/**
+ * A refusal from `validateApiRequest` / `requireScope` in the error shape.
+ * Those two also serve the MTP endpoints, whose replies keep their own shape
+ * (wire contract), so a v1 handler on core shapes converts here: the old
+ * `error` word becomes the code, the remaining fields the details.
+ */
+export async function asCoreError(res: Response): Promise<NextResponse> {
+  let body: Record<string, unknown> = {}
+  try {
+    body = (await res.clone().json()) as Record<string, unknown>
+  } catch {
+    // No JSON body: the status alone.
+  }
+  const raw = typeof body.error === 'string' ? body.error : ''
+  const isCode = /^[a-z][a-z0-9_-]*$/.test(raw)
+  const code = isCode ? raw.replace(/-/g, '_') : (CODE_BY_STATUS[res.status] ?? 'error')
+  const message = typeof body.message === 'string' ? body.message : (!isCode && raw) || 'Request refused.'
+  const { error: _e, message: _m, ...rest } = body
+  const retry = res.headers.get('retry-after')
+  return fail(res.status, code, message, Object.keys(rest).length ? rest : undefined, retry ? { headers: { 'Retry-After': retry } } : {})
+}

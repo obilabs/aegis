@@ -54,7 +54,7 @@ describe('ticket page', () => {
   })
 
   it('says when a reply or note could not be sent', () => {
-    expect(page).toMatch(/setReplyError\(data\.error \|\| 'Could not send\. Try again\.'\)/)
+    expect(page).toMatch(/setReplyError\(errorMessage\([\s\S]{0,80}\), 'Could not send\. Try again\.'\)\)/)
     expect(page).toMatch(/\{replyError && \([\s\S]{0,120}role="alert"/)
   })
 })

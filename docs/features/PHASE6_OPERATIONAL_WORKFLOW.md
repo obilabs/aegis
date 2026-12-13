@@ -111,14 +111,14 @@ Feeds into the ticket/project system when ready.
 
 ### Flow
 ```
-Backlog → Planning → Converted (linked to Ticket/Project) → Done / Aborted
+Backlog → Planning → Converted (linked to Ticket/Project) → Done / Dropped
 ```
 
 - **Backlog**: Raw idea. Title, description, category, submitted_by.
 - **Planning**: Being refined/scoped. Team discussion. Can add notes.
 - **Converted**: Linked to a real ticket or project. Read-only status mirrors linked item.
 - **Done**: Auto-set when linked ticket/project resolves. Not manually settable.
-- **Aborted**: Requires reason. Options: won't fix, duplicate, no longer relevant, out of scope.
+- **Dropped**: Requires reason. Options: won't fix, duplicate, no longer relevant, out of scope.
 
 ### Schema
 ```sql
@@ -129,18 +129,18 @@ CREATE TABLE team_backlog_items (
   title VARCHAR(255) NOT NULL,
   description TEXT,
   category VARCHAR(100),
-  status VARCHAR(20) NOT NULL DEFAULT 'backlog', -- backlog, planning, converted, done, aborted
+  status VARCHAR(20) NOT NULL DEFAULT 'backlog', -- backlog, planning, converted, done, dropped
   priority VARCHAR(20) DEFAULT 'medium', -- low, medium, high
   submitted_by UUID REFERENCES users(id),
   -- Review reminder (not a deadline)
   review_by TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '30 days'),
   -- Conversion tracking
   converted_ticket_id UUID REFERENCES tickets(id),
-  -- Abort tracking
-  abort_reason VARCHAR(50), -- wont_fix, duplicate, no_longer_relevant, out_of_scope
-  abort_notes TEXT,
-  aborted_by UUID REFERENCES users(id),
-  aborted_at TIMESTAMPTZ,
+  -- Drop tracking
+  drop_reason VARCHAR(50), -- wont_fix, duplicate, no_longer_relevant, out_of_scope
+  drop_notes TEXT,
+  dropped_by UUID REFERENCES users(id),
+  dropped_at TIMESTAMPTZ,
   -- Timestamps
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -161,10 +161,10 @@ CREATE TABLE backlog_comments (
 - review_by shows amber at due date, red when overdue
 
 ### Metrics Dashboard
-- Items by status (funnel: backlog → planning → converted → done/aborted)
+- Items by status (funnel: backlog → planning → converted → done/dropped)
 - Average age in backlog before conversion
-- Conversion rate: converted / (converted + aborted)
-- Abort rate with top reasons
+- Conversion rate: converted / (converted + dropped)
+- Drop rate with top reasons
 - Items overdue for review (count + clickable list)
 - Trend: items created vs resolved per week/month
 
@@ -173,7 +173,7 @@ CREATE TABLE backlog_comments (
 - Drag between columns: Backlog ↔ Planning
 - "Convert to Ticket" button on Planning items
 - Done column auto-populates when linked tickets resolve
-- Aborted items go to a separate "Aborted" tab (not on board)
+- Dropped items go to a separate "Dropped" tab (not on board)
 - Click card to expand: description, comments, review_by picker
 - Filter by category, priority, submitted_by
 

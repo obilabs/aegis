@@ -1,5 +1,7 @@
 'use client'
 
+import { errorMessage } from '@/lib/api-client'
+
 import { useState, useEffect } from 'react'
 import {
   DocumentTextIcon,
@@ -66,9 +68,9 @@ export default function NotesTasksPage() {
 
   const fetchTasks = async () => {
     try {
-      const response = await fetch('/api/portal/tasks')
+      const response = await fetch('/api/v1/tasks')
       if (response.ok) {
-        const data = await response.json()
+        const { data } = await response.json()
         setTasks(data.tasks)
         setTasksCount(data.activeCount)
       }
@@ -148,19 +150,18 @@ export default function NotesTasksPage() {
   const handleAddTask = async () => {
     if (!newTaskTitle.trim()) return
     try {
-      const response = await fetch('/api/portal/tasks', {
+      const response = await fetch('/api/v1/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: newTaskTitle.trim() }),
       })
       if (response.ok) {
-        const task = await response.json()
+        const task = (await response.json()).data
         setTasks([...tasks, task])
         setTasksCount(tasksCount + 1)
         setNewTaskTitle('')
       } else {
-        const err = await response.json()
-        alert(err.error)
+        alert(errorMessage(await response.json().catch(() => null), 'Could not add the task'))
       }
     } catch (error) {
       console.error('Error creating task:', error)
@@ -169,13 +170,13 @@ export default function NotesTasksPage() {
 
   const handleToggleTask = async (id: string, isCompleted: boolean) => {
     try {
-      const response = await fetch(`/api/portal/tasks/${id}`, {
+      const response = await fetch(`/api/v1/tasks/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_completed: !isCompleted }),
       })
       if (response.ok) {
-        const updated = await response.json()
+        const updated = (await response.json()).data
         setTasks(tasks.map(t => t.id === id ? { ...t, ...updated } : t))
       }
     } catch (error) {
@@ -185,7 +186,7 @@ export default function NotesTasksPage() {
 
   const handleArchiveTask = async (id: string) => {
     try {
-      const response = await fetch(`/api/portal/tasks/${id}`, {
+      const response = await fetch(`/api/v1/tasks/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_archived: true }),
@@ -201,7 +202,7 @@ export default function NotesTasksPage() {
 
   const handleDeleteTask = async (id: string) => {
     try {
-      const response = await fetch(`/api/portal/tasks/${id}`, { method: 'DELETE' })
+      const response = await fetch(`/api/v1/tasks/${id}`, { method: 'DELETE' })
       if (response.ok) {
         const task = tasks.find(t => t.id === id)
         setTasks(tasks.filter(t => t.id !== id))

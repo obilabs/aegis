@@ -1,5 +1,7 @@
 'use client'
 
+import { errorMessage } from '@/lib/api-client'
+
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useState, useEffect, Suspense, useCallback } from 'react'
@@ -191,14 +193,15 @@ function NewTicketForm() {
 
   // Fetch types and categories on mount
   useEffect(() => {
-    fetch('/api/portal/ticket-types')
+    fetch('/api/v1/ticket-types')
       .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data?.types) {
-          setTypes(data.types)
+      .then(reply => {
+        const types = reply?.data
+        if (types) {
+          setTypes(types)
           // Set default priority from type if not already set by URL param
           if (!searchParams.get('priority')) {
-            const typeMatch = data.types.find((t: TicketTypeConfig) =>
+            const typeMatch = types.find((t: TicketTypeConfig) =>
               (ticketType === 'incident' && t.name === 'Incident') ||
               (ticketType === 'problem' && t.name === 'Problem') ||
               (ticketType === 'change' && t.name === 'Change Request')
@@ -330,23 +333,22 @@ function NewTicketForm() {
     }
 
     try {
-      const res = await fetch('/api/portal/tickets', {
+      const res = await fetch('/api/v1/tickets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
 
       if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to create ticket')
+        throw new Error(errorMessage(await res.json().catch(() => null), 'Failed to create ticket'))
       }
 
-      const data = await res.json()
+      const { data } = await res.json()
 
       // Create links for linked items (non-blocking)
       if (linkedItems.length > 0 && data.id) {
         for (const item of linkedItems) {
-          fetch(`/api/portal/tickets/${data.id}/links`, {
+          fetch(`/api/v1/tickets/${data.id}/links`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ targetType: item.entityType, targetId: item.id }),
@@ -360,7 +362,7 @@ function NewTicketForm() {
         for (const file of pendingFiles) {
           const form = new FormData()
           form.append('file', file)
-          await fetch(`/api/portal/tickets/${data.id}/attachments`, { method: 'POST', body: form }).catch(() => {})
+          await fetch(`/api/v1/tickets/${data.id}/attachments`, { method: 'POST', body: form }).catch(() => {})
         }
       }
 

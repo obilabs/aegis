@@ -91,6 +91,9 @@ const MEMBER_MAY_CALL: Record<string, string> = {
   'v1/ai/sessions/[id]/messages GET': "the caller's own chat session (owner checked)",
   'v1/ai/sessions/resolve POST': "marks the caller's own chat session resolved (owner checked)",
   'v1/kb/public/article/[slug] GET': 'a published article the viewer may read (kb-visibility); others are 404',
+  'v1/tickets GET': "the caller's tickets by their role's ticket access (own for a member), as on the ticket pages",
+  'v1/tickets POST': 'a member raises a ticket for themselves (change and problem tickets stay staff only)',
+  'v1/tickets/counts GET': "counts over the tickets the caller's ticket access shows (own for a member)",
 }
 
 function handlerKey(file: string, method: string): string {
@@ -183,6 +186,83 @@ describe('GET /api/v1/tickets applies the account ticket access', () => {
   it('does not limit an org-owned service key', async () => {
     const sql = await list({ authMethod: 'aegis_bearer', keyType: 'service', keyId: 'k', permissions: ['tickets:read'] })
     expect(sql).not.toMatch(/created_by = \$/)
+  })
+})
+
+describe('/api/v1/tickets for a member and for each key type', () => {
+  const MEMBER: ApiAuthContext['permissions'] = ['kb:read', 'ai:write']
+  async function call(method: 'GET' | 'POST', path: string, ctx: Partial<ApiAuthContext>, body?: unknown, headers: Record<string, string> = {}) {
+    const mod = path.endsWith('/counts')
+      ? await import('@/app/api/v1/tickets/counts/route')
+      : await import('@/app/api/v1/tickets/route')
+    as(ctx)
+    const req = new NextRequest('https://aegis.example' + path, {
+      method,
+      headers: { 'content-type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return (mod as Record<string, (r: NextRequest) => Promise<Response>>)[method](req)
+  }
+  const ticketReads = () => dbCalls.filter(s => /FROM tickets t/.test(s))
+
+  it('a member session lists only its own tickets', async () => {
+    const res = await call('GET', '/api/v1/tickets', { permissions: MEMBER })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ data: [], next_cursor: null })
+    expect(ticketReads()).toHaveLength(1)
+    expect(ticketReads()[0]).toMatch(/t\.created_by = \$2/)
+  })
+
+  it('a member session counts only its own tickets', async () => {
+    const res = await call('GET', '/api/v1/tickets/counts', { permissions: MEMBER })
+    expect(res.status).toBe(200)
+    expect(ticketReads()).toHaveLength(2)
+    for (const q of ticketReads()) expect(q).toMatch(/t\.created_by = \$2/)
+  })
+
+  it("a member's personal key holds no tickets:read and is refused", async () => {
+    const res = await call('GET', '/api/v1/tickets', { authMethod: 'aegis_bearer', keyType: 'personal', keyId: 'k', permissions: MEMBER })
+    expect(res.status).toBe(403)
+    expect((await res.json()).error.code).toBe('insufficient_scope')
+    expect(ticketReads()).toEqual([])
+  })
+
+  it('a personal key with the scope gets only its owner\'s own tickets', async () => {
+    roleShape = { permissions: ['tickets:read'], ticket_access: 'own' }
+    const res = await call('GET', '/api/v1/tickets', { authMethod: 'aegis_bearer', keyType: 'personal', keyId: 'k', permissions: ['tickets:read'] })
+    expect(res.status).toBe(200)
+    expect(ticketReads()[0]).toMatch(/t\.created_by = \$2/)
+  })
+
+  it('a vendor or MTP key still needs the scope and sees the organization', async () => {
+    for (const keyType of ['vendor', 'mtp_pairing'] as const) {
+      dbCalls.length = 0
+      const refused = await call('GET', '/api/v1/tickets', { authMethod: 'aegis_bearer', keyType, keyId: 'k', permissions: [] })
+      expect(refused.status).toBe(403)
+      const ok = await call('GET', '/api/v1/tickets', { authMethod: 'aegis_bearer', keyType, keyId: 'k', permissions: ['tickets:read'] })
+      expect(ok.status).toBe(200)
+      expect(ticketReads()[0]).not.toMatch(/created_by = \$/)
+    }
+  })
+
+  it('a vendor key writing without the actor headers is refused before any write', async () => {
+    const res = await call('POST', '/api/v1/tickets', { authMethod: 'aegis_bearer', keyType: 'vendor', keyId: 'k', permissions: ['tickets:write'] }, { subject: 's', description: 'd' })
+    expect(res.status).toBe(412)
+    expect((await res.json()).error.code).toBe('missing_action_context')
+    expect(dbCalls.filter(s => /INSERT INTO tickets/.test(s))).toEqual([])
+  })
+
+  it('a member raises its own ticket from the portal, but not a change or problem', async () => {
+    const res = await call('POST', '/api/v1/tickets', { permissions: MEMBER }, { subject: 's', description: 'd' })
+    // The mocked INSERT returns no row; reaching it is what matters here.
+    expect(dbCalls.some(s => /INSERT INTO tickets/.test(s))).toBe(true)
+    expect(res.status).toBe(500)
+    dbCalls.length = 0
+    for (const type of ['change', 'problem']) {
+      const refused = await call('POST', '/api/v1/tickets', { permissions: MEMBER }, { subject: 's', description: 'd', type })
+      expect(refused.status).toBe(403)
+    }
+    expect(dbCalls.filter(s => /INSERT INTO tickets/.test(s))).toEqual([])
   })
 })
 

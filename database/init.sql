@@ -32,7 +32,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Dwby3QNqjkTHkYGhauOOJqVOk3v0DQnimZYg87ZVFQZ4KEfTa1W90mPgSHua7dg
+\restrict MsbYESQI4LuKZLbuTD7A5oxHfygxQs1av0TpMGLfscPOeMtBaRfOtxgigMcAMqK
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
@@ -4897,14 +4897,14 @@ CREATE TABLE public.team_backlog_items (
     submitted_by uuid,
     review_by timestamp with time zone DEFAULT (now() + '30 days'::interval),
     converted_ticket_id uuid,
-    abort_reason character varying(50),
-    abort_notes text,
-    aborted_by uuid,
-    aborted_at timestamp with time zone,
+    drop_reason character varying(50),
+    drop_notes text,
+    dropped_by uuid,
+    dropped_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT chk_backlog_abort_reason CHECK ((((status)::text <> 'aborted'::text) OR (abort_reason IS NOT NULL))),
-    CONSTRAINT chk_backlog_status CHECK (((status)::text = ANY (ARRAY[('backlog'::character varying)::text, ('planning'::character varying)::text, ('converted'::character varying)::text, ('done'::character varying)::text, ('aborted'::character varying)::text])))
+    CONSTRAINT chk_backlog_drop_reason CHECK ((((status)::text <> 'dropped'::text) OR (drop_reason IS NOT NULL))),
+    CONSTRAINT chk_backlog_status CHECK (((status)::text = ANY (ARRAY['backlog'::text, 'planning'::text, 'converted'::text, 'done'::text, 'dropped'::text])))
 );
 
 --
@@ -10389,18 +10389,18 @@ ALTER TABLE ONLY public.support_messages
     ADD CONSTRAINT support_messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.support_conversations(id) ON DELETE CASCADE;
 
 --
--- Name: team_backlog_items team_backlog_items_aborted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.team_backlog_items
-    ADD CONSTRAINT team_backlog_items_aborted_by_fkey FOREIGN KEY (aborted_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
 -- Name: team_backlog_items team_backlog_items_converted_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.team_backlog_items
     ADD CONSTRAINT team_backlog_items_converted_ticket_id_fkey FOREIGN KEY (converted_ticket_id) REFERENCES public.tickets(id);
+
+--
+-- Name: team_backlog_items team_backlog_items_dropped_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.team_backlog_items
+    ADD CONSTRAINT team_backlog_items_dropped_by_fkey FOREIGN KEY (dropped_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: team_backlog_items team_backlog_items_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10896,7 +10896,7 @@ ALTER TABLE ONLY public.user_tasks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Dwby3QNqjkTHkYGhauOOJqVOk3v0DQnimZYg87ZVFQZ4KEfTa1W90mPgSHua7dg
+\unrestrict MsbYESQI4LuKZLbuTD7A5oxHfygxQs1av0TpMGLfscPOeMtBaRfOtxgigMcAMqK
 
 -- ======== END DUMP ========
 

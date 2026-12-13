@@ -72,9 +72,9 @@ export default function TriageDashboardPage() {
   useEffect(() => {
     async function fetchStats() {
       try {
-        const res = await fetch('/api/portal/queue/stats')
+        const res = await fetch('/api/v1/queue/stats')
         if (res.ok) {
-          setStats(await res.json())
+          setStats((await res.json()).data)
         }
       } catch (error) {
         console.error('Failed to fetch queue stats:', error)
