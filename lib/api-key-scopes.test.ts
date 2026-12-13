@@ -72,3 +72,13 @@ describe('PERSONAL_KEY_QUOTA', () => {
     expect(PERSONAL_KEY_QUOTA).toBe(5)
   })
 })
+
+describe('apiKeyWriteRefusal', () => {
+  it("answers core's admin:full refusal (42501) with a 403 and a fixed message", async () => {
+    const { apiKeyWriteRefusal } = await import('./api-key-scopes')
+    const r = apiKeyWriteRefusal(Object.assign(new Error('only an active owner or admin creates a key with admin:full'), { code: '42501' }))
+    expect(r?.status).toBe(403)
+    expect(r?.message).not.toMatch(/admin:full/)
+    expect(apiKeyWriteRefusal(new Error('connection reset'))).toBeNull()
+  })
+})

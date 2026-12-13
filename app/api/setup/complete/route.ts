@@ -11,7 +11,7 @@ import { seedProcedureArticles } from '@/lib/seed-procedures'
 import { getPresetsForProfile } from '@/lib/features'
 import { generateInstanceId, sendInstallPing, sendSetupSnapshot, setTelemetryTier } from '@/lib/telemetry'
 import { setTelemetryEnabled } from '@/lib/telemetry-consent'
-import { createStartingRoles, grantBootstrapOwner } from '@/lib/role-store'
+import { claimSetup, finishSetup } from '@/lib/setup-complete'
 
 /**
  * Complete the setup wizard — creates organization + default data.
@@ -68,42 +68,30 @@ export async function POST(request: NextRequest) {
     // Name the organization, record Aegis's details (instance id, telemetry
     // tier, wizard answers), create the starting roles and make the person
     // running setup the owner (core's one bootstrap grant), in one
-    // transaction. license_key stays NULL: community installs have no key and
-    // a key is only ever issued by the control plane.
+    // transaction. Setup stays open until every default below is in place
+    // (finishSetup at the end), so a failure part-way can be retried
+    // (lib/setup-complete.ts). license_key stays NULL: community installs
+    // have no key and a key is only ever issued by the control plane.
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
-      const closed = await client.query(
-        `UPDATE organizations SET name = $2, setup_completed_at = now()
-          WHERE id = $1 AND setup_completed_at IS NULL`,
-        [orgId, orgName],
-      )
-      if (closed.rowCount === 0) {
+      const claimed = await claimSetup(client, {
+        orgId,
+        accountId,
+        orgName,
+        instanceId,
+        tier,
+        settings: {
+          industry: industry || 'other',
+          team_size: team_size || '1-5',
+          primary_use_case: primary_use_case || 'all',
+          features: mergedFeatures,
+        },
+      })
+      if (claimed === 'already_complete') {
         await client.query('ROLLBACK')
         return NextResponse.json({ error: 'Organization already exists' }, { status: 409 })
       }
-      await client.query(
-        `INSERT INTO aegis_organization_details (organization_id, instance_id, telemetry_tier, settings)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (organization_id) DO UPDATE SET
-           instance_id = EXCLUDED.instance_id,
-           telemetry_tier = EXCLUDED.telemetry_tier,
-           settings = EXCLUDED.settings,
-           updated_at = now()`,
-        [
-          orgId,
-          instanceId,
-          tier,
-          JSON.stringify({
-            industry: industry || 'other',
-            team_size: team_size || '1-5',
-            primary_use_case: primary_use_case || 'all',
-            features: mergedFeatures,
-          }),
-        ],
-      )
-      await createStartingRoles(client, orgId, accountId)
-      await grantBootstrapOwner(client, orgId, accountId)
       await client.query('COMMIT')
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {})
@@ -111,8 +99,6 @@ export async function POST(request: NextRequest) {
     } finally {
       client.release()
     }
-    // Setup is closed: the one-time token has done its job.
-    destroySetupToken()
 
     // Initialize ticket statuses from templates (migration 025)
     // This copies all 15 status templates (New, Open, In Progress, Escalated,
@@ -440,6 +426,13 @@ export async function POST(request: NextRequest) {
         [orgId, entityType]
       )
     }
+
+    // Every default is in place: close setup. The one-time token has done
+    // its job.
+    if (!(await finishSetup(pool, orgId))) {
+      return NextResponse.json({ error: 'Organization already exists' }, { status: 409 })
+    }
+    destroySetupToken()
 
     // Capture consent decision from the wizard. Writes
     // telemetry_settings.enabled + appends a telemetry_consent_log row

@@ -108,15 +108,25 @@ describe('requireScope action headers', () => {
     expect((res as NextResponse).status).toBe(403)
   })
 
-  it('lets session auth through untouched', async () => {
+  it('checks a session against its role permissions like a key', async () => {
     vi.mocked(validateApiRequest).mockResolvedValue({
       userId: 'acct-1',
       orgId: 'org-1',
-      permissions: [],
+      permissions: ['kb:read', 'ai:write'],
       authMethod: 'session',
     })
-    const res = await requireScope(req(), 'tickets:write')
-    expect(res).not.toBeInstanceOf(NextResponse)
+    const refused = await requireScope(req(), 'tickets:write')
+    expect((refused as NextResponse).status).toBe(403)
+
+    vi.mocked(validateApiRequest).mockResolvedValue({
+      userId: 'acct-1',
+      orgId: 'org-1',
+      permissions: ['tickets:read', 'tickets:write'],
+      authMethod: 'session',
+    })
+    const allowed = await requireScope(req(), 'tickets:write')
+    expect(allowed).not.toBeInstanceOf(NextResponse)
+    // No key, so no key-usage row.
     expect(logApiKeyCall).not.toHaveBeenCalled()
   })
 })

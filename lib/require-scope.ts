@@ -1,14 +1,17 @@
 /**
  * requireScope — single enforcement wrapper for /api/v1/* routes.
  *
- * Every external (API-key) v1 handler MUST go through this. Inline
+ * Every v1 handler MUST go through this. Inline
  * `permissions.includes(...)` checks elsewhere are forbidden — the wildcard
  * resolution (`admin:full`) lives in `hasPermission` (@obilabs/core) only. Helios shipped a bug
  * where they reimplemented the check and dropped the wildcard; we don't repeat
  * that here.
  *
- * Session-cookie auth (UI requests) bypasses scope enforcement: the UI is the
- * gate for those calls. Only API-key / bearer auth flows through `hasPermission`.
+ * A session cookie is checked exactly like a key: its permissions are the
+ * account's role permissions (validateApiRequest), and the same
+ * `hasPermission` decides. A session never reaches the MTP endpoints, which
+ * are for pairing keys. lib/v1-session-access.test.ts calls every v1 handler
+ * with a member's session and fails if one answers with data.
  *
  * For `vendor` and `mtp_pairing` keys, this is ALSO the chokepoint that
  * enforces the per-call audit headers (`X-Aegis-Action-Ticket`,
@@ -26,6 +29,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { hasPermission, type AegisPermission } from '@obilabs/core'
 import { validateApiRequest, logApiKeyCall, type ApiAuthContext, type KeyType } from '@/lib/api-auth'
+import { sessionAllowedOnPath } from '@/lib/key-type-paths'
 
 function requestIp(request: NextRequest): string | null {
   return (
@@ -113,14 +117,19 @@ export async function requireScope(
   const ctx = await validateApiRequest(request)
   if (ctx instanceof NextResponse) return ctx
 
-  // Session-cookie auth (no API key) bypasses scope checks. The UI grants
-  // permissions through its own gate; API-key flows are the only ones that
-  // need scope enforcement and per-call audit.
-  if (ctx.authMethod === 'session') {
-    return ctx
+  const url = new URL(request.url)
+
+  // The MTP endpoints serve a paired MTP, never a browser session.
+  if (ctx.authMethod === 'session' && !sessionAllowedOnPath(url.pathname)) {
+    return NextResponse.json(
+      {
+        error: 'forbidden_for_session',
+        message: 'This endpoint takes an Aegis MTP pairing key, not a session.',
+      },
+      { status: 403 },
+    )
   }
 
-  const url = new URL(request.url)
   const ip = requestIp(request)
   const ua = request.headers.get('user-agent')
 
@@ -212,7 +221,10 @@ export async function requireScope(
     return NextResponse.json(
       {
         error: 'insufficient_scope',
-        message: `This API key is missing required scope: ${required}`,
+        message:
+          ctx.authMethod === 'session'
+            ? `Your role does not have the ${required} permission.`
+            : `This API key is missing required scope: ${required}`,
         required_scope: required,
       },
       { status: 403 },

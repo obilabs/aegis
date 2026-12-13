@@ -26,11 +26,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { AegisPermissionSchema } from '@/lib/roles'
-import { queryOne } from '@/lib/db'
+import { pool, queryOne } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { generateApiKey } from '@/lib/api-keys'
 import {
   PERSONAL_KEY_QUOTA,
+  adminFullKeyRefusal,
+  apiKeyWriteRefusal,
   intersectScopes,
   personalKeysForUser,
   userMaxScopes,
@@ -137,6 +139,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // A role holding admin:full that is not core's built-in owner or admin
+    // cannot hold an admin:full key (core refuses it).
+    const adminFull = await adminFullKeyRefusal(pool, userId, granted)
+    if (adminFull) return NextResponse.json({ error: 'admin-full-refused', message: adminFull }, { status: 403 })
+
     const { fullKey, prefix, hash } = generateApiKey()
     const expiresAt = new Date(Date.now() + expires_in_days * 24 * 60 * 60 * 1000)
 
@@ -188,6 +195,8 @@ export async function POST(request: NextRequest) {
     )
   } catch (error) {
     if (isNoOrgError(error)) return noOrgResponse()
+    const refused = apiKeyWriteRefusal(error)
+    if (refused) return NextResponse.json({ error: refused.message }, { status: refused.status })
     console.error('Failed to create personal API key:', error)
     return NextResponse.json({ error: 'Failed to create API key' }, { status: 500 })
   }

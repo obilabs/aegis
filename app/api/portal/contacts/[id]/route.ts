@@ -3,7 +3,8 @@ import { requireStaff } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { hasPermission } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
-import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
+import { releasedSeatsMessage, type HeldSeat } from '@/lib/services'
+import { softDeletePerson } from '@/lib/person-delete'
 import { personNameSql, personTypeFor } from '@/lib/people-sql'
 import {
   CONTACT_SELECT,
@@ -245,25 +246,24 @@ export async function DELETE(
     }
 
     // A soft delete: the person stays, history names them "(deleted)", and an
-    // admin can restore or erase them from the trash. The seats they held go
-    // back in the same transaction (lib/services.ts).
+    // admin can restore or erase them from the trash. Their account is
+    // suspended and the seats they held go back, in the same transaction
+    // (lib/person-delete.ts).
     const actorIp = getClientIp(request.headers)
     const client = await pool.connect()
     let released: HeldSeat[]
+    let suspendedAccountId: string | null
     try {
       await client.query('BEGIN')
-      const result = await client.query(
-        `UPDATE people
-         SET deleted_at = NOW(), deleted_by = $3, deleted_reason = $4
-         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
-         RETURNING id`,
-        [id, orgId, userId, deleteReason]
-      )
-      if (result.rows.length === 0) {
+      const result = await softDeletePerson(client, { personId: id, orgId, actorId: userId, reason: deleteReason, actorIp })
+      if (result.kind !== 'deleted') {
         await client.query('ROLLBACK')
-        return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+        return result.kind === 'not_found'
+          ? NextResponse.json({ error: 'Contact not found' }, { status: 404 })
+          : NextResponse.json({ error: result.error }, { status: result.status })
       }
-      released = await releaseSeatsAtOffboarding(client, { orgId, contactIds: [id], actor: { userId, ip: actorIp } })
+      released = result.released
+      suspendedAccountId = result.suspendedAccountId
       await client.query('COMMIT')
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {})
@@ -275,12 +275,15 @@ export async function DELETE(
     logAudit({
       orgId, userId, action: 'person.delete', actionCategory: 'delete',
       entityType: 'contacts', entityId: id,
-      newValues: released.length ? { seats_released: released.map(s => s.license_id) } : undefined,
+      newValues: released.length || suspendedAccountId
+        ? { seats_released: released.map(s => s.license_id), account_suspended: suspendedAccountId }
+        : undefined,
       actorIp,
     })
 
     return NextResponse.json({
       success: true,
+      account_suspended: suspendedAccountId !== null,
       released_seats: released,
       released_message: releasedSeatsMessage(released),
     })

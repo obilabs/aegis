@@ -107,12 +107,17 @@ export async function syncBuiltInRolesAtStartup(): Promise<void> {
   }
 }
 
-/** The bootstrap owner: the person who runs setup. Core allows it once. */
+/**
+ * The bootstrap owner: the person who runs setup. Core allows it once; a
+ * second call for an account that already holds owner does nothing (setup
+ * may be retried).
+ */
 export async function grantBootstrapOwner(db: Db, orgId: string, accountId: string): Promise<void> {
   await db.query(
     `INSERT INTO account_roles (account_id, role_id, granted_by)
      SELECT $2, r.id, NULL FROM roles r
       WHERE r.organization_id = $1 AND r.name = 'owner' AND r.is_built_in
+        AND NOT EXISTS (SELECT 1 FROM account_roles ar WHERE ar.account_id = $2 AND ar.role_id = r.id)
      ON CONFLICT DO NOTHING`,
     [orgId, accountId],
   )
@@ -143,6 +148,17 @@ export async function grantSignupMember(db: Db, accountId: string): Promise<void
  */
 export async function setAccountRoles(db: Db, accountId: string, roleIds: string[], grantedBy: string): Promise<void> {
   const want = [...new Set(roleIds)]
+  // Only an owner takes the owner role off an account. Core checks who
+  // grants owner, and keeps the last owner, but lets any admin remove one.
+  const removesOwner = await db.query(
+    `SELECT 1 FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+      WHERE ar.account_id = $1 AND r.is_built_in AND r.name = 'owner'
+        AND NOT (ar.role_id = ANY ($2::uuid[]))
+        AND NOT EXISTS (SELECT 1 FROM accounts g WHERE g.id = $3
+                          AND core_account_holds_built_in_role(g.id, g.organization_id, ARRAY['owner']))`,
+    [accountId, want, grantedBy],
+  )
+  if ((removesOwner.rowCount ?? 0) > 0) throw new OwnerRoleRefused()
   // Grant first, so replacing one owner role with another never leaves the
   // organization without an owner in between.
   await db.query(
@@ -155,6 +171,15 @@ export async function setAccountRoles(db: Db, accountId: string, roleIds: string
     `DELETE FROM account_roles WHERE account_id = $1 AND NOT (role_id = ANY ($2::uuid[]))`,
     [accountId, want],
   )
+}
+
+/** Refusal: only an owner removes the owner role (SQLSTATE 42501, like core's grant rules). */
+export class OwnerRoleRefused extends Error {
+  readonly code = '42501'
+  constructor() {
+    super('Only an owner can remove the owner role.')
+    this.name = 'OwnerRoleRefused'
+  }
 }
 
 /** Role ids an account holds. */

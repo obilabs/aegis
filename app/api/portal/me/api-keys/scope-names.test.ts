@@ -8,6 +8,8 @@ import { NextRequest } from 'next/server'
 const inserted: unknown[][] = []
 
 vi.mock('@/lib/db', () => ({
+  // The admin:full check reads the pool only for a key asking for admin:full.
+  pool: { query: async () => { throw new Error('not expected: no admin:full asked for') } },
   queryOne: async (_sql: string, params: unknown[]) => {
     inserted.push(params)
     return { id: 'key-1', scopes: params[4] }

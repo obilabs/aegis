@@ -26,6 +26,11 @@
  *
  * Uses the same scrypt hashing as Better Auth so the seeded password
  * works for sign-in. Idempotent — skips if any account already exists.
+ *
+ * When ADMIN_PASSWORD is set and seeding fails, the script exits non-zero
+ * (the entrypoint runs under `set -e`, so the container does not start
+ * half-configured). CI runs it against a fresh database with ADMIN_PASSWORD
+ * set and checks the account exists.
  */
 
 import { scrypt, randomBytes, randomUUID } from 'node:crypto';
@@ -37,7 +42,8 @@ const scryptAsync = promisify(scrypt);
 // Must match Better Auth's scrypt config exactly (@noble/hashes/scrypt params)
 const SCRYPT_CONFIG = { N: 16384, r: 16, p: 1, maxmem: 128 * 16384 * 16 * 2 };
 
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@aegis.local';
+// Stored lowercase, as Better Auth looks emails up.
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@aegis.local').trim().toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const ADMIN_NAME = process.env.ADMIN_NAME || 'Aegis Administrator';
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -110,10 +116,12 @@ async function main() {
          VALUES ($1, $2, $3, $4, true, 'active')`,
         [accountId, orgId, person.rows[0].id, ADMIN_EMAIL]
       );
+      // provider_account_id is the account id as text: its own parameter,
+      // since one parameter cannot be both uuid and text.
       await client.query(
         `INSERT INTO auth_accounts (id, account_id, provider_id, provider_account_id, password)
-         VALUES ($1, $2, 'credential', $2::text, $3)`,
-        [randomUUID(), accountId, hashedPassword]
+         VALUES ($1, $2, 'credential', $3, $4)`,
+        [randomUUID(), accountId, accountId, hashedPassword]
       );
       await client.query('COMMIT');
     } catch (err) {
@@ -125,12 +133,10 @@ async function main() {
 
     console.log(`  Admin created: ${ADMIN_EMAIL}`);
   } catch (err) {
-    // Table might not exist yet on very first run — not fatal
-    if (err.code === '42P01') {
-      console.log('  Account tables not ready yet, skipping admin seed.');
-    } else {
-      console.error('  Admin seed error:', err.message);
-    }
+    // ADMIN_PASSWORD asked for an admin: not getting one is an error.
+    console.error(`  ERROR: admin seed failed (${err.code ?? 'no code'}): ${err.message}`);
+    console.error('  No admin was created. Fix the error, or unset ADMIN_PASSWORD and use /portal/setup.');
+    process.exitCode = 1;
   } finally {
     await pool.end();
   }

@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import pg from 'pg'
 import type { Pool } from 'pg'
-import { prepareNewAccount } from './new-account'
+import { completeSignup, prepareNewAccount } from './new-account'
 import { grantBootstrapOwner, grantSignupMember, syncBuiltInRoles } from './role-store'
 
 const url = process.env.AEGIS_TEST_DATABASE_URL
@@ -44,6 +44,7 @@ suite('self-signup (database)', () => {
       [prepared.fields.organizationId, prepared.fields.personId, email, prepared.fields.status],
     )
     const accountId = acc.rows[0].id as string
+    await completeSignup(db, accountId)
     await grantSignupMember(db, accountId)
     const person = await db.query(`SELECT person_type, company_id FROM people WHERE id = $1`, [prepared.fields.personId])
     return { ok: true as const, accountId, person: person.rows[0], roles: await rolesOf(accountId) }
@@ -144,5 +145,47 @@ suite('self-signup (database)', () => {
     await grantSignupMember(db, a.rows[0].id)
     expect(await rolesOf(a.rows[0].id)).toEqual([])
     await db.query(`UPDATE organizations SET setup_completed_at = now() WHERE id = $1`, [orgId])
+  })
+
+  it('refuses an email that belongs to a person in the directory, and creates nobody', async () => {
+    await db.query(
+      `INSERT INTO people (organization_id, person_type, first_name, email) VALUES ($1, 'staff', 'Dee', 'dee@signup.test')`,
+      [orgId],
+    )
+    const before = await db.query(`SELECT count(*)::int AS n FROM people WHERE organization_id = $1`, [orgId])
+    const r = await signUp('Dee@Signup.test', true)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.message).toMatch(/Ask IT for an invite/)
+    const after = await db.query(`SELECT count(*)::int AS n FROM people WHERE organization_id = $1`, [orgId])
+    expect(after.rows[0].n).toBe(before.rows[0].n)
+    const linked = await db.query(
+      `SELECT count(*)::int AS n FROM accounts a JOIN people p ON p.id = a.person_id WHERE lower(p.email) = 'dee@signup.test'`,
+    )
+    expect(linked.rows[0].n).toBe(0)
+  })
+
+  it('a sign-up whose account was never created does not block the email', async () => {
+    // Better Auth ran the before hook, then failed to insert the account.
+    const first = await prepareNewAccount(savepointPool(), { email: 'retry@signup.test', name: 'Re Try' }, '/sign-up/email', async () => true)
+    expect(first.ok).toBe(true)
+    const again = await signUp('retry@signup.test', true)
+    expect(again.ok).toBe(true)
+    if (!again.ok || !first.ok) return
+    const people = await db.query(`SELECT count(*)::int AS n FROM people WHERE lower(email) = 'retry@signup.test'`)
+    expect(people.rows[0].n).toBe(1)
+    const pending = await db.query(`SELECT signup_pending FROM aegis_person_details WHERE person_id = $1`, [first.fields.personId])
+    expect(pending.rows[0].signup_pending).toBe(false)
+    expect(again.roles).toEqual(['member'])
+    // Once the account exists, another sign-up with the email is refused.
+    const third = await prepareNewAccount(savepointPool(), { email: 'retry@signup.test' }, '/sign-up/email', async () => true)
+    expect(third.ok).toBe(false)
+  })
+
+  it('refuses a sign-up before setup is complete, so no account is left without a role', async () => {
+    await db.query(`UPDATE organizations SET setup_completed_at = NULL WHERE id = $1`, [orgId])
+    const r = await prepareNewAccount(savepointPool(), { email: 'early@signup.test' }, '/sign-up/email', async () => true)
+    await db.query(`UPDATE organizations SET setup_completed_at = now() WHERE id = $1`, [orgId])
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.message).toMatch(/still being set up/)
   })
 })

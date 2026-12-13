@@ -4,13 +4,16 @@ import { pool, queryOne } from '@/lib/db'
 import { hashApiKey } from '@/lib/api-keys'
 import { isPermission, type AegisPermission } from '@obilabs/core'
 import { keyTypeAllowedOnPath } from '@/lib/key-type-paths'
+import { getUserPermissions } from '@/lib/permissions'
+import { intersectScopes, userMaxScopes } from '@/lib/api-key-scopes'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
  * Auth context returned by every successful authentication path. The
- * `permissions` array is the union of scopes the caller is allowed to exercise
- * on this request — empty for session auth (where permissions are gated by the
- * UI), populated for API-key auth.
+ * `permissions` array is what the caller may do on this request: a key's
+ * scopes (a personal key's capped by its owner's current role), or, for a
+ * session, the account's role permissions. requireScope checks it the same
+ * way for both.
  */
 export type KeyType = 'personal' | 'service' | 'vendor' | 'mtp_pairing'
 
@@ -19,14 +22,14 @@ export interface ApiAuthContext {
   orgId: string
   /** API-key id, present only for key-based auth paths. */
   keyId?: string
-  /** Granted scopes for THIS request. Empty for session auth. */
+  /** Granted permissions for THIS request (key scopes or the session's role). */
   permissions: AegisPermission[]
   /** Which authentication path validated this request. */
   authMethod: 'aegis_bearer' | 'session'
   /**
    * The api_keys.key_type for the key that authenticated this request.
    * Used by requireScope to enforce the per-call action headers on
-   * vendor and mtp_pairing keys. Absent for session auth (the UI is the gate).
+   * vendor and mtp_pairing keys. Absent for session auth.
    */
   keyType?: KeyType
   /**
@@ -133,8 +136,8 @@ function toApiScopes(raw: unknown, keyId: string): AegisPermission[] {
 
 /**
  * Validates an external API request. Order of precedence:
- *   1. Aegis Bearer key  (Authorization: Bearer aegis_...)  — scopes enforced
- *   2. Session cookie    (UI requests)                       — UI is the gate
+ *   1. Aegis Bearer key  (Authorization: Bearer aegis_...)  — the key's scopes
+ *   2. Session cookie                                         — the account's role
  *
  * The Better Auth `apiKey` plugin path is intentionally absent — Phase 1 (D7)
  * collapses to a single `api_keys` table; the parallel system is dropped.
@@ -206,13 +209,19 @@ export async function validateApiRequest(
         )
       }
 
-      // A personal key acts as its owner; an org-owned key acts as the
-      // account that issued it.
+      // A personal key acts as its owner, and never for more than the owner
+      // may do now: its scopes are cut to the owner's current role at every
+      // use, so taking a permission off the role takes it off the key too.
+      // An org-owned key acts as the account that issued it.
+      let permissions = toApiScopes(key.scopes, key.id)
+      if (key.key_type === 'personal' && key.account_id) {
+        permissions = intersectScopes(permissions, await userMaxScopes(key.account_id)).granted
+      }
       return {
         userId: (key.account_id ?? key.created_by) as string,
         orgId: key.organization_id,
         keyId: key.id,
-        permissions: toApiScopes(key.scopes, key.id),
+        permissions,
         authMethod: 'aegis_bearer',
         keyType: key.key_type,
         keyOwnerUserId: key.account_id,
@@ -227,10 +236,13 @@ export async function validateApiRequest(
       )
     }
     const orgId = await getOrgId()
+    // A session gets the account's role permissions (none unless the account
+    // is active), checked by requireScope exactly like a key's scopes.
+    const role = await getUserPermissions(session.user.id)
     return {
       userId: session.user.id,
       orgId,
-      permissions: [],
+      permissions: role.permissions,
       authMethod: 'session',
     }
   } catch (error) {
@@ -244,4 +256,13 @@ export async function validateApiRequest(
       { status: 503, headers: { 'Retry-After': '30' } },
     )
   }
+}
+
+/**
+ * Does this caller act as one person (a session, or a personal key)? Such a
+ * caller sees only what that person may see: list endpoints apply the
+ * account's ticket access. Org-owned keys act for the organization.
+ */
+export function actsAsAccount(ctx: Pick<ApiAuthContext, 'authMethod' | 'keyType'>): boolean {
+  return ctx.authMethod === 'session' || ctx.keyType === 'personal'
 }

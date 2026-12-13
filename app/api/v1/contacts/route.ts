@@ -1,4 +1,6 @@
 import { requireScope } from '@/lib/require-scope'
+import { actsAsAccount } from '@/lib/api-auth'
+import { hasPermission } from '@obilabs/core'
 import { pool } from '@/lib/db'
 import { contactTypeIsSql, contactTypeSql } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
@@ -15,6 +17,15 @@ export async function GET(request: NextRequest) {
     const type = url.searchParams.get('type')
     const search = url.searchParams.get('search')
     const includeDeleted = url.searchParams.get('include_deleted') === 'true'
+
+    // Deleted people are the trash, which only an administrator opens in the
+    // portal; a session or personal key follows the same rule.
+    if (includeDeleted && actsAsAccount(ctx) && !hasPermission(ctx.permissions, 'admin:full')) {
+      return NextResponse.json(
+        { error: 'insufficient_scope', message: 'Only an administrator can list deleted people.', required_scope: 'admin:full' },
+        { status: 403 },
+      )
+    }
 
     const conditions: string[] = ['c.organization_id = $1']
 

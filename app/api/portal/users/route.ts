@@ -2,7 +2,7 @@ import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId, getAuthContext } from '@/lib/org'
 import { hasPermission } from '@/lib/permissions'
-import { accountCanGrantRoles, decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
+import { accountCanGrantRoles, accountWriteRefusal, decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { personTypeFor } from '@/lib/people-sql'
@@ -111,6 +111,8 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data
+    // Emails are stored lowercase, as Better Auth looks them up.
+    const email = data.email.trim().toLowerCase()
 
     // Principle 1 (lib/role-grants.ts): account creation never carries an
     // administrator role, whoever the caller is. Admin access is granted
@@ -133,7 +135,7 @@ export async function POST(request: NextRequest) {
     // Check email isn't already taken
     const existingUser = await pool.query(
       `SELECT id FROM accounts WHERE lower(email) = lower($1) AND status <> 'deleted'`,
-      [data.email]
+      [email]
     )
     if (existingUser.rows.length > 0) {
       return NextResponse.json({ error: 'A user with this email already exists' }, { status: 409 })
@@ -144,6 +146,17 @@ export async function POST(request: NextRequest) {
       await client.query('BEGIN')
 
       let contactId = data.contact_id || null
+      if (contactId) {
+        // An existing person of this organization who is not deleted.
+        const person = await client.query(
+          `SELECT 1 FROM people WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+          [contactId, orgId],
+        )
+        if (person.rowCount === 0) {
+          await client.query('ROLLBACK')
+          return NextResponse.json({ error: 'Person not found' }, { status: 404 })
+        }
+      }
 
       // The account's person: an existing one, or a new one from the form.
       if (!contactId) {
@@ -160,7 +173,7 @@ export async function POST(request: NextRequest) {
           personType,
           data.first_name.trim(),
           data.last_name.trim(),
-          data.email.trim(),
+          email,
           data.department_id || null,
           data.job_title_id || null,
           data.location_id || null,
@@ -189,7 +202,7 @@ export async function POST(request: NextRequest) {
         INSERT INTO accounts (organization_id, person_id, email, email_verified, status, created_by)
         VALUES ($1, $2, $3, true, 'invited', $4)
         RETURNING id, email, person_id AS contact_id, status, created_at
-      `, [orgId, contactId, data.email.trim(), ctx.userId])
+      `, [orgId, contactId, email, ctx.userId])
       const user = {
         ...userResult.rows[0],
         first_name: data.first_name.trim(),
@@ -234,13 +247,10 @@ export async function POST(request: NextRequest) {
       client.release()
     }
   } catch (error: any) {
-    if ((error?.code === 'P0001' || error?.code === '42501') && typeof error.message === 'string') {
-      // Core's grant rules (only an owner or admin grants a role).
-      return NextResponse.json({ error: error.message }, { status: 403 })
-    }
-    if (error?.code === '23505') {
-      return NextResponse.json({ error: 'A user with this email already exists' }, { status: 409 })
-    }
+    // Core's grant rules, the MSP origin check and unknown or taken rows
+    // answer with a fixed message (lib/role-grants.ts), never a 500.
+    const refusal = accountWriteRefusal(error)
+    if (refusal) return NextResponse.json({ error: refusal.message }, { status: refusal.status })
     console.error('Error creating user:', error)
     return NextResponse.json({ error: 'Failed to create user' }, { status: 500 })
   }

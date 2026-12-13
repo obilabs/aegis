@@ -19,6 +19,7 @@ import { z } from 'zod'
 import { AegisPermissionSchema } from '@/lib/roles'
 import { auth } from '@/lib/auth'
 import { pool, queryOne } from '@/lib/db'
+import { adminFullKeyRefusal, apiKeyWriteRefusal } from '@/lib/api-key-scopes'
 import { getOrgId } from '@/lib/org'
 
 const UpdateKeySchema = z.object({
@@ -58,12 +59,16 @@ export async function PATCH(
 
     const orgId = await getOrgId()
 
-    const existing = await queryOne(
-      'SELECT id FROM api_keys WHERE id = $1 AND organization_id = $2',
+    const existing = await queryOne<{ id: string; scopes: string[] | null }>(
+      'SELECT id, scopes FROM api_keys WHERE id = $1 AND organization_id = $2',
       [id, orgId],
     )
     if (!existing) {
       return NextResponse.json({ error: 'API key not found' }, { status: 404 })
+    }
+    if (parsed.data.scopes !== undefined) {
+      const adminFull = await adminFullKeyRefusal(pool, session.user.id, parsed.data.scopes, existing.scopes ?? [])
+      if (adminFull) return NextResponse.json({ error: adminFull }, { status: 403 })
     }
 
     // Core columns live on api_keys; ai_context_level and migrated_at live
@@ -143,6 +148,8 @@ export async function PATCH(
 
     return NextResponse.json(row)
   } catch (error) {
+    const refused = apiKeyWriteRefusal(error)
+    if (refused) return NextResponse.json({ error: refused.message }, { status: refused.status })
     console.error('Failed to update API key:', error)
     return NextResponse.json({ error: 'Failed to update API key' }, { status: 500 })
   }

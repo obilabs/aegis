@@ -237,9 +237,14 @@ Two API layers:
 | Layer | Routes | Auth | Versioned |
 |-------|--------|------|-----------|
 | **Internal** (portal frontend) | `/api/portal/*`, `/api/admin/*`, `/api/settings/*`, `/api/kb/*`, `/api/ai/*`, `/api/features/*` | Session cookie | No |
-| **External** (integrations) | `/api/v1/*` | API key or Bearer token | Yes |
+| **External** (integrations) | `/api/v1/*` | API key or Bearer token (a session is checked like a key) | Yes |
 
 Internal routes serve the Next.js frontend. External routes serve third-party integrations, RMM/MDM agents, and automation scripts.
+Every v1 handler calls `requireScope`, which checks a session's role
+permissions exactly like a key's scopes; a session or personal key sees only
+the tickets its role's ticket access allows, and a session never reaches
+`/api/v1/mtp/*`. `lib/v1-session-access.test.ts` calls every v1 handler as a
+member and fails if one answers with data.
 
 ## Feature Flags (Already Built)
 
@@ -280,7 +285,12 @@ company's `company_type` says which.
 `vendor`, `partner`, `prospect` (API enum in `lib/people-sql.ts`). The
 organization itself is not a company (there is no `internal` company).
 
-**Deleting** a person is a soft delete (`deleted_at`). **Erasing** their
+**Deleting** a person is a soft delete (`deleted_at`), only through
+`lib/person-delete.ts` (`softDeletePerson`): in one transaction it also
+suspends the person's account (sessions deleted, `account.suspend` audited).
+Only an owner deletes, changes or erases an owner, only an owner or admin an
+admin, and the last owner stays (`lib/account-guard.ts`, `aegis_erase_person`).
+An account's person is fixed at creation. **Erasing** their
 personal data goes only through `lib/person-erasure.ts` →
 `aegis_erase_person()`: refuses a legal hold, clears the Aegis-only rows
 about the person, then core's `erase_person` anonymises them, closes their
@@ -406,7 +416,7 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | `lib/email-queue.ts` | Email queue (pg-boss); worker dispatches via `@obilabs/email` |
 | `lib/email-settings.ts` | Email provider config (encrypted), `sendViaConfiguredProvider`, audit |
 | `lib/support-prompt.ts` | AI support prompt templates |
-| `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + `permissions: AegisPermission[]` |
+| `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + `permissions: AegisPermission[]` (a session's role permissions; a personal key's scopes cut to its owner's role) |
 | `lib/require-scope.ts` | THE chokepoint for every `/api/v1/*` handler; enforces core's `hasPermission()` AND the actor headers for vendor and MTP pairing keys |
 | `lib/api-key-scopes.ts` | `userMaxScopes()`, `personalKeysForUser()`, `intersectScopes()`; `PERSONAL_KEY_QUOTA=5` |
 | `components/ui/Button.tsx` | THE button primitive. Variants: primary / secondary / danger / ghost. `whitespace-nowrap` + `flex-shrink-0` baked in — text can't wrap. |
@@ -514,7 +524,7 @@ Every `api_keys` row (core table) has a `key_type`:
 
 | Type | Owner | Audit contract |
 |------|-------|----------------|
-| `personal` | `account_id` (set) | Bearer key acts as the account, only while it is active; scopes capped by `userMaxScopes()` at issuance |
+| `personal` | `account_id` (set) | Bearer key acts as the account, only while it is active; scopes capped by `userMaxScopes()` at issuance and again at every use (a demoted owner's key loses the dropped scopes at once) |
 | `service` | org-owned | Bearer key acts for the organization (scripts, integrations); no actor headers |
 | `vendor` | org-owned | An outside firm's key. Every write/delete REQUIRES `X-Aegis-Action-Ticket` + `X-Aegis-Acting-User-Email` per call |
 | `mtp_pairing` | org-owned | Bespoke handshake + single-use binding (see "MTP pairing model"). Writes/deletes need the same two headers as `vendor`; reads are header-free |
@@ -538,7 +548,10 @@ defined once in `lib/roles.ts`; `syncBuiltInRoles` gives the built-ins those
 permissions at setup and every startup. The person who runs setup is the
 owner (core's one bootstrap grant). A self-signup gets the built-in
 `member` role and nothing more (`grantSignupMember`, from Better Auth's
-`user.create.after`; core allows member without a granter); its email
+`user.create.after`; core allows member without a granter). No sign-up
+before setup is complete; an email already on a person in the directory is
+refused (ask IT for an invite), except a person left by an unfinished
+sign-up (`aegis_person_details.signup_pending`). Its email
 domain decides the person: one of `organization_domains` = staff, any other
 (open signup only) = a contact with no company. `lib/signup-member.db.test.ts`
 covers it. Built-in roles cannot be renamed,
@@ -643,7 +656,8 @@ is one file to reason about.
   Operator lands at `/portal/setup` in the browser, creates the first
   admin inline. No admin secret in `.env`.
 - **Set:** Admin is seeded from `ADMIN_EMAIL`/`ADMIN_PASSWORD`/
-  `ADMIN_NAME`. Sign-in works immediately; first browser visit jumps
+  `ADMIN_NAME`; a seeding error exits non-zero and stops the container
+  (CI's "Admin seeded from ADMIN_PASSWORD" step). Sign-in works immediately; first browser visit jumps
   straight to the org wizard.
 
 There is no `ChangeMe123!` fallback — leaving `ADMIN_PASSWORD` empty
@@ -657,7 +671,9 @@ generated at startup by `instrumentation.ts` (or on the first
 `${AEGIS_SECRETS_DIR}/setup-token`, pre-settable via `AEGIS_SETUP_TOKEN`.
 The first `/sign-up/email` (hooks.before, zero accounts) and
 `/api/setup/complete` require it in the `x-aegis-setup-token` header
-(constant-time compare); `complete` deletes it. The first sign-up creates the
+(constant-time compare); `complete` deletes it once every default is in
+place. Setup stays open until then, so a failed `complete` can be sent again
+(`lib/setup-complete.ts`). The first sign-up creates the
 organization (placeholder name), the person and the account; `complete`
 names the organization, sets `setup_completed_at`, creates the starting roles
 and makes that account the owner. Don't add a first-run

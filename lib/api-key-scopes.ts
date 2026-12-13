@@ -118,3 +118,39 @@ export function intersectScopes(
   }
   return { granted, dropped }
 }
+
+type Db = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> }
+
+/**
+ * Core lets only an active built-in owner or admin create a key holding
+ * admin:full, and never adds admin:full to an existing key (its
+ * api_keys_check_admin_full trigger). Checked before writing so the caller
+ * gets a clear 403, not a database error. `existingScopes` is given for an
+ * update. Null when the write may go ahead.
+ */
+export async function adminFullKeyRefusal(
+  db: Db,
+  accountId: string,
+  scopes: readonly string[],
+  existingScopes?: readonly string[] | null,
+): Promise<string | null> {
+  if (!scopes.includes('admin:full')) return null
+  if (existingScopes && !existingScopes.includes('admin:full')) {
+    return 'Full administrator access cannot be added to an existing key. Create a new key.'
+  }
+  if (existingScopes) return null
+  const r = await db.query(
+    `SELECT core_account_is_admin(a.id, a.organization_id) AS ok FROM accounts a WHERE a.id = $1`,
+    [accountId],
+  )
+  return r.rows[0]?.ok === true
+    ? null
+    : 'Only an active owner or admin can create a key with full administrator access.'
+}
+
+/** The database refused an api_keys write (SQLSTATE 42501): a 403 with a fixed message. */
+export function apiKeyWriteRefusal(err: unknown): { status: 403; message: string } | null {
+  const e = err as { code?: string } | null
+  if (e?.code !== '42501') return null
+  return { status: 403, message: 'Only an active owner or admin can give a key full administrator access.' }
+}
