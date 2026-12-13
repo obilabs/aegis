@@ -84,7 +84,7 @@ test('an article for All staff: a staff member reads it, nobody signed out does'
   await page.locator('#visibility').selectOption('private')
   await page.getByRole('button', { name: 'Select groups...' }).click()
   await page.getByRole('button', { name: 'All staff (every employee)' }).click()
-  const saved = page.waitForResponse((r) => /\/api\/portal\/kb\/articles/.test(r.url()) && ['POST', 'PUT', 'PATCH'].includes(r.request().method()))
+  const saved = page.waitForResponse((r) => /\/api\/v1\/kb\/articles/.test(r.url()) && ['POST', 'PUT', 'PATCH'].includes(r.request().method()))
   await page.getByRole('button', { name: 'Publish' }).click()
   const res = await saved
   expect(res.status(), await res.text()).toBeLessThan(300)

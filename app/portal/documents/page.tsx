@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { api } from '@/lib/api-client'
 
 interface Folder {
   id: string
@@ -145,8 +146,7 @@ export default function DocumentsPage() {
       const params = new URLSearchParams()
       if (selectedFolder) params.set('folderId', selectedFolder)
       if (search) params.set('q', search)
-      const res = await fetch(`/api/portal/documents?${params}`)
-      const json = await res.json()
+      const json = await api<{ documents: Document[]; folders: Folder[] }>(`/api/v1/documents?${params}`)
       setDocuments(json.documents || [])
       setFolders(json.folders || [])
     } catch {
@@ -172,20 +172,13 @@ export default function DocumentsPage() {
     if (!newTitle.trim()) return
     setCreating(true)
     try {
-      const res = await fetch('/api/portal/documents', {
+      const json = await api<{ document: { id: string } }>('/api/v1/documents', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: newTitle,
-          folderId: selectedFolder || undefined,
-        }),
+        json: { title: newTitle, folderId: selectedFolder || undefined },
       })
-      if (res.ok) {
-        const json = await res.json()
-        setNewTitle('')
-        setShowNewDoc(false)
-        window.location.href = `/portal/documents/${json.document.id}`
-      }
+      setNewTitle('')
+      setShowNewDoc(false)
+      window.location.href = `/portal/documents/${json.document.id}`
     } catch {
       console.error('Failed to create document')
     } finally {
@@ -198,19 +191,13 @@ export default function DocumentsPage() {
     if (!newFolderName.trim()) return
     setCreating(true)
     try {
-      const res = await fetch('/api/portal/documents/folders', {
+      await api('/api/v1/documents/folders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newFolderName,
-          parentId: selectedFolder || undefined,
-        }),
+        json: { name: newFolderName, parentId: selectedFolder || undefined },
       })
-      if (res.ok) {
-        setNewFolderName('')
-        setShowNewFolder(false)
-        fetchDocuments()
-      }
+      setNewFolderName('')
+      setShowNewFolder(false)
+      fetchDocuments()
     } catch {
       console.error('Failed to create folder')
     } finally {
@@ -221,16 +208,10 @@ export default function DocumentsPage() {
   async function handleRenameFolder(folderId: string) {
     if (!renameValue.trim()) return
     try {
-      const res = await fetch(`/api/portal/documents/folders/${folderId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: renameValue }),
-      })
-      if (res.ok) {
-        setRenamingFolder(null)
-        setRenameValue('')
-        fetchDocuments()
-      }
+      await api(`/api/v1/documents/folders/${folderId}`, { method: 'PUT', json: { name: renameValue } })
+      setRenamingFolder(null)
+      setRenameValue('')
+      fetchDocuments()
     } catch {
       console.error('Failed to rename folder')
     }
@@ -242,11 +223,9 @@ export default function DocumentsPage() {
       : `Delete "${folder.name}"?`
     if (!confirm(msg)) return
     try {
-      const res = await fetch(`/api/portal/documents/folders/${folder.id}`, { method: 'DELETE' })
-      if (res.ok) {
-        if (selectedFolder === folder.id) setSelectedFolder(null)
-        fetchDocuments()
-      }
+      await api(`/api/v1/documents/folders/${folder.id}`, { method: 'DELETE' })
+      if (selectedFolder === folder.id) setSelectedFolder(null)
+      fetchDocuments()
     } catch {
       console.error('Failed to delete folder')
     }
@@ -255,8 +234,7 @@ export default function DocumentsPage() {
   async function openPermissions(folder: Folder) {
     setPermissionsFolder(folder)
     try {
-      const res = await fetch(`/api/portal/documents/folders/${folder.id}/permissions`)
-      const json = await res.json()
+      const json = await api<{ isRestricted: boolean; permissions: { role: string; permission: string }[] }>(`/api/v1/documents/folders/${folder.id}/permissions`)
       setPermIsRestricted(json.isRestricted || false)
       setPermRoles(json.permissions || [])
     } catch {
@@ -269,10 +247,9 @@ export default function DocumentsPage() {
     if (!permissionsFolder) return
     setPermSaving(true)
     try {
-      await fetch(`/api/portal/documents/folders/${permissionsFolder.id}/permissions`, {
+      await api(`/api/v1/documents/folders/${permissionsFolder.id}/permissions`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isRestricted: permIsRestricted, permissions: permRoles }),
+        json: { isRestricted: permIsRestricted, permissions: permRoles },
       })
       setPermissionsFolder(null)
       fetchDocuments()

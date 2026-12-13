@@ -23,7 +23,7 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
     await page.getByRole('button', { name: 'New category' }).click()
     await page.locator('#cat-name').fill(name)
     if (parent) await page.locator('#cat-parent').selectOption({ label: parent })
-    const created = page.waitForResponse((r) => /\/api\/portal\/kb\/categories/.test(r.url()) && r.request().method() === 'POST')
+    const created = page.waitForResponse((r) => /\/api\/v1\/kb\/categories/.test(r.url()) && r.request().method() === 'POST')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     const createdRes = await created
     expect(createdRes.status(), await createdRes.text()).toBeLessThan(300)
@@ -38,7 +38,7 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
   await page.locator('#content').fill('## Steps\n\n1. Hold the power button for 15 seconds.\n2. Unplug the charger.\n3. Start it again.')
   await page.locator('#category').selectOption({ label: `${categoryName} › ${subcategoryName}` })
   await page.locator('#visibility').selectOption('public')
-  const saved = page.waitForResponse((r) => /\/api\/portal\/kb\/articles/.test(r.url()) && ['POST', 'PUT', 'PATCH'].includes(r.request().method()))
+  const saved = page.waitForResponse((r) => /\/api\/v1\/kb\/articles/.test(r.url()) && ['POST', 'PUT', 'PATCH'].includes(r.request().method()))
   await page.getByRole('button', { name: 'Publish' }).click()
   const res = await saved
   expect(res.status(), await res.text()).toBeLessThan(300)

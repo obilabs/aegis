@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useFeature } from '@/lib/hooks/useFeatures'
+import { api } from '@/lib/api-client'
 
 interface UnansweredQuestion {
   question: string
@@ -37,9 +38,7 @@ export default function KBSuggestionsPage() {
   useEffect(() => {
     async function fetchSuggestions() {
       try {
-        const res = await fetch('/api/portal/kb/suggestions')
-        if (!res.ok) throw new Error('Failed to fetch suggestions')
-        const data = await res.json()
+        const data = await api<any>('/api/v1/kb/suggestions')
         setUnansweredQuestions(data.unansweredQuestions || [])
         setUnderservedCategories(data.underservedCategories || [])
         setCommonTopics(data.commonTopics || [])
@@ -55,13 +54,10 @@ export default function KBSuggestionsPage() {
   const handleGenerate = async (topic: string, category?: string) => {
     setGenerating(topic)
     try {
-      const res = await fetch('/api/portal/kb/generate', {
+      const data = await api<any>('/api/v1/kb/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, category }),
+        json: { topic, category },
       })
-      if (!res.ok) throw new Error('Generation failed')
-      const data = await res.json()
       const article = data.article
 
       // Navigate to editor with generated content as query params

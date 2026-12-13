@@ -15,6 +15,7 @@ import {
   CheckCircleIcon,
   ArrowPathIcon,
 } from '@heroicons/react/24/outline'
+import { api } from '@/lib/api-client'
 
 interface KbGap {
   id: string
@@ -131,11 +132,8 @@ export default function KbGapsPage() {
 
     setLoadingArticles(true)
     try {
-      const res = await fetch(`/api/portal/kb/search?q=${encodeURIComponent(searchQuery)}&limit=10`)
-      if (res.ok) {
-        const data = await res.json()
-        setArticles(data.data || data.articles || [])
-      }
+      const data = await api<{ articles: KbArticle[] }>(`/api/v1/kb/search?q=${encodeURIComponent(searchQuery)}&limit=10`)
+      setArticles(data.articles || [])
     } catch {
       // Swallow
     } finally {

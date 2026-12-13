@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { LinkedItemsSummary, RelatedPanel } from '@/components/items/RelatedPanel'
+import { api, ApiError } from '@/lib/api-client'
 
 interface DocumentDetail {
   id: string
@@ -79,9 +80,7 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
 
   async function fetchDocument() {
     try {
-      const res = await fetch(`/api/portal/documents/${id}`)
-      if (!res.ok) throw new Error('Not found')
-      const json = await res.json()
+      const json = await api<any>(`/api/v1/documents/${id}`)
       setDoc(json.document)
       setVersions(json.versions || [])
       setAttachments(json.attachments || [])
@@ -102,21 +101,18 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
   async function handleSave() {
     setSaving(true)
     try {
-      const res = await fetch(`/api/portal/documents/${id}`, {
+      await api(`/api/v1/documents/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           title,
           description: description || undefined,
           content,
           changeSummary: changeSummary || undefined,
-        }),
+        },
       })
-      if (res.ok) {
-        setEditing(false)
-        setChangeSummary('')
-        fetchDocument()
-      }
+      setEditing(false)
+      setChangeSummary('')
+      fetchDocument()
     } catch {
       console.error('Failed to save')
     } finally {
@@ -126,10 +122,8 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
 
   async function handleDelete() {
     try {
-      const res = await fetch(`/api/portal/documents/${id}`, { method: 'DELETE' })
-      if (res.ok) {
-        router.push('/portal/documents')
-      }
+      await api(`/api/v1/documents/${id}`, { method: 'DELETE' })
+      router.push('/portal/documents')
     } catch {
       console.error('Failed to delete')
     }
@@ -142,13 +136,11 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
       for (const file of Array.from(files)) {
         const formData = new FormData()
         formData.append('file', file)
-        const res = await fetch(`/api/portal/documents/${id}/attachments`, {
-          method: 'POST',
-          body: formData,
-        })
-        if (!res.ok) {
-          const err = await res.json()
-          alert(err.error || 'Upload failed')
+        try {
+          await api(`/api/v1/documents/${id}/attachments`, { method: 'POST', body: formData })
+        } catch (err) {
+          if (!(err instanceof ApiError)) throw err
+          alert(err.message || 'Upload failed')
         }
       }
       fetchDocument()
@@ -163,7 +155,7 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
   async function handleDeleteAttachment(attachmentId: string, fileName: string) {
     if (!confirm(`Delete "${fileName}"?`)) return
     try {
-      await fetch(`/api/portal/documents/${id}/attachments/${attachmentId}`, { method: 'DELETE' })
+      await api(`/api/v1/documents/${id}/attachments/${attachmentId}`, { method: 'DELETE' })
       fetchDocument()
     } catch {
       console.error('Failed to delete attachment')
@@ -368,7 +360,7 @@ export default function DocumentDetailPage({ params }: { params: Promise<{ id: s
                     </div>
                     <div className="flex-1 min-w-0">
                       <a
-                        href={`/api/portal/documents/${id}/attachments/${att.id}`}
+                        href={`/api/v1/documents/${id}/attachments/${att.id}`}
                         className="text-sm text-brand-400 hover:text-brand-300 truncate block"
                         download={att.file_name}
                       >

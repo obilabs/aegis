@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState, use } from 'react'
 import { CategoryPath, SubcategoryTiles } from '@/components/kb/CategoryBrowse'
 import type { CategoryCard, CategoryCrumb } from '@/lib/kb-category-browse'
+import { api } from '@/lib/api-client'
 
 interface KBArticle {
   id: string
@@ -53,9 +54,7 @@ export default function KBCategoryPage({ params }: { params: Promise<{ slug: str
   useEffect(() => {
     async function fetchCategory() {
       try {
-        const res = await fetch(`/api/portal/kb/search?category=${encodeURIComponent(slug)}`)
-        if (!res.ok) throw new Error('Failed to fetch category')
-        const data = await res.json()
+        const data = await api<any>(`/api/v1/kb/search?category=${encodeURIComponent(slug)}`)
         setArticles(data.articles || [])
         setCategory(data.category || null)
         setPath(data.path || [])

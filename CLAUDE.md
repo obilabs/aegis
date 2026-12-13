@@ -288,6 +288,18 @@ tasks are browser-session handlers: a ticket outside the caller's access is
 `hasTriage`. A team backlog item ends `done` or `dropped`; dropping needs a
 reason (`drop_reason`, a CHECK on the table and a 400 in the API).
 
+**Knowledge base and documents** are browser-session handlers under
+`/api/v1/kb/*`, `/api/v1/documents/*`, `/api/v1/policies/*`,
+`/api/v1/categories` (ticket categories) and `/api/v1/media`. The signed-in
+KB home and search (`/api/v1/kb`, `/api/v1/kb/search`) and the anonymous
+public site (`/api/v1/kb/public`, `/api/v1/kb/public/search`, public
+articles only) are separate handlers. What a signed-in viewer may read is
+decided only by `lib/kb-visibility.ts` or its database twin
+`search_kb_articles_for_user()`. A document in a restricted
+folder goes through `lib/folder-access.ts`. `app/api/v1/kb/kb-access.db.test.ts`
+(CI database job) calls the handlers against a real database as a guest, a
+member and a technician.
+
 ## Feature Flags (Already Built)
 
 System in `lib/features.ts`. Categories: core, standard, advanced, enterprise, experimental. Maturity is `FeatureMaturity` from `@obilabs/core`: stable, preview, experimental (preview and experimental ask for an acknowledgement before they turn on). A feature that is not built is not in the list: there is no "coming soon".
