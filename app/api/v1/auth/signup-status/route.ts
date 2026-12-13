@@ -1,4 +1,3 @@
-import { NextResponse } from 'next/server'
 import { ok } from '@/lib/api-reply'
 import { getSignupStatus } from '@/lib/auth'
 

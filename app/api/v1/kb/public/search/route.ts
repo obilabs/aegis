@@ -5,7 +5,7 @@
  * No authentication required — scoped to single-tenant org
  */
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { ok, fail } from '@/lib/api-reply'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'

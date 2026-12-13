@@ -5,7 +5,7 @@
  * Scoped to single-tenant org
  */
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { fail, ok } from '@/lib/api-reply'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'

@@ -9,7 +9,7 @@
  * Only GET requests are sent to BookStack. The token is used for this run and
  * is not stored. Needs the kb:write permission, like other knowledge base imports.
  */
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { fail, ok } from '@/lib/api-reply'
 import { getAuthContext } from '@/lib/org'
 import { hasPermission } from '@/lib/permissions'

@@ -6,7 +6,7 @@
  * for any signed-in user, internal for staff roles, private by audience.
  */
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { fail, ok } from '@/lib/api-reply'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'

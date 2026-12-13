@@ -1,4 +1,3 @@
-import { NextResponse } from 'next/server'
 import { fail, ok } from '@/lib/api-reply'
 import { Pool } from 'pg'
 import { ensureSetupToken } from '@/lib/first-run-token'

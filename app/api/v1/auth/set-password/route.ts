@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { fail, ok } from '@/lib/api-reply'
 import { pool } from '@/lib/db'
 import { consumeToken } from '@/lib/setup-tokens'
