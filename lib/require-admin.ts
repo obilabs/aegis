@@ -36,7 +36,7 @@ export async function requireAdmin(
     return await checkAdmin(request)
   } catch (err) {
     // No database connection: a 503 the caller retries, not a refusal.
-    if (isDatabaseUnavailable(err)) return guardRefusal(request, 503, 'unavailable', 'The service is busy. Try again shortly.')
+    if (isDatabaseUnavailable(err)) return guardRefusal(503, 'unavailable', 'The service is busy. Try again shortly.')
     throw err
   }
 }
@@ -44,7 +44,7 @@ export async function requireAdmin(
 async function checkAdmin(request: NextRequest): Promise<AdminContext | NextResponse> {
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {
-    return guardRefusal(request, 401, 'unauthorized', 'Unauthorized')
+    return guardRefusal(401, 'unauthorized', 'Unauthorized')
   }
 
   const orgId = await getOrgId()
@@ -53,10 +53,10 @@ async function checkAdmin(request: NextRequest): Promise<AdminContext | NextResp
     [session.user.id, orgId],
   )
   if (!user) {
-    return guardRefusal(request, 404, 'not_found', 'User not found')
+    return guardRefusal(404, 'not_found', 'User not found')
   }
   if (!(await isAdmin(user.id))) {
-    return guardRefusal(request, 403, 'forbidden', 'Admin access required')
+    return guardRefusal(403, 'forbidden', 'Admin access required')
   }
   return { userId: user.id, orgId }
 }

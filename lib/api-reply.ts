@@ -182,22 +182,9 @@ export async function readCoreBody<K extends EndpointsWithBody>(
 // Shared guards (lib/access.ts, lib/require-admin.ts, lib/first-run-guard.ts)
 // ---------------------------------------------------------------------------
 
-/**
- * The refusal a shared guard returns. Under /api/v1 it is the error shape;
- * routes not yet moved to /api/v1 (portal, settings) still get the old
- * `{ error: '<message>' }` their pages read. The old branch goes when the
- * last of them moves (lib/api-route-location.test.ts lists them).
- */
-export function guardRefusal(request: Request, status: number, code: string, message: string): NextResponse {
-  let path = ''
-  try {
-    path = new URL(request.url).pathname
-  } catch {
-    // No usable URL: answer in the current shape.
-    return fail(status, code, message)
-  }
-  if (!path.startsWith('/api/') || path.startsWith('/api/v1/')) return fail(status, code, message)
-  return NextResponse.json({ error: message }, { status })
+/** The refusal a shared guard returns, in the error shape. */
+export function guardRefusal(status: number, code: string, message: string): NextResponse {
+  return fail(status, code, message)
 }
 
 const CODE_BY_STATUS: Record<number, string> = {

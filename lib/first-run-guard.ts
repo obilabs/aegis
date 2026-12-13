@@ -20,7 +20,6 @@ export async function isSetupOpen(): Promise<boolean> {
 export function requireSetupToken(request: NextRequest): NextResponse | null {
   if (verifySetupToken(setupTokenFromHeaders(request.headers))) return null
   return guardRefusal(
-    request,
     403,
     'setup_token_invalid',
     "A valid setup token is required. Find it in the server log: docker compose logs aegis | grep 'setup token'",

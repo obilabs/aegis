@@ -237,15 +237,12 @@ KB, AI, admin, features, support, files, health and the OpenAPI document
 alike. One versioned surface, so a later `/api/v2` can be served and tested
 beside it. The only exception is Better Auth at `/api/auth/*` (its catch-all
 handler, nothing else). `lib/api-route-location.test.ts` fails on a route
-anywhere else; its `NOT_YET_MOVED` list (the portal areas still at
-`/api/portal/<area>`) only shrinks and is empty when the move is done. No old-path
-redirects or aliases.
+anywhere else. No old-path redirects or aliases.
 
 | Routes | Auth |
 |--------|------|
 | `/api/v1/*` | Session cookie, API key or Bearer token, per handler |
 | `/api/auth/*` | Better Auth |
-| `/api/portal/*` | Session cookie (moving to `/api/v1`) |
 
 **Reply shapes are core's** (`@obilabs/core`): success `{ data }`, lists
 `{ data, next_cursor }` honouring `limit` (1..500) and `cursor`, errors
@@ -256,8 +253,7 @@ with `readCoreBody` (core `parseCoreBody`) and answers the `CORE_ENDPOINTS`
 shape, checked by a contract test with `parseCoreReply`
 (`app/api/v1/features/features.contract.test.ts`). The shared guards
 (`lib/access.ts`, `lib/require-admin.ts`, `lib/first-run-guard.ts`) refuse
-with `guardRefusal`, which keeps the old `{ error: '<message>' }` only for
-routes not yet moved. A request that cannot get a database connection
+with `guardRefusal` (the error shape). A request that cannot get a database connection
 (`lib/db-availability.ts`: the pools wait 10 s) is a 503 `unavailable`, not a
 500: the guards answer it, and a handler passes the caught error to
 `serverError(message, error)`. `lib/api-v1-replies.test.ts` fails on a bare
