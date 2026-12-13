@@ -237,9 +237,14 @@ Two API layers:
 | Layer | Routes | Auth | Versioned |
 |-------|--------|------|-----------|
 | **Internal** (portal frontend) | `/api/portal/*`, `/api/admin/*`, `/api/settings/*`, `/api/kb/*`, `/api/ai/*`, `/api/features/*` | Session cookie | No |
-| **External** (integrations) | `/api/v1/*` | API key or Bearer token | Yes |
+| **External** (integrations) | `/api/v1/*` | API key or Bearer token (a session is checked like a key) | Yes |
 
 Internal routes serve the Next.js frontend. External routes serve third-party integrations, RMM/MDM agents, and automation scripts.
+Every v1 handler calls `requireScope`, which checks a session's role
+permissions exactly like a key's scopes; a session or personal key sees only
+the tickets its role's ticket access allows, and a session never reaches
+`/api/v1/mtp/*`. `lib/v1-session-access.test.ts` calls every v1 handler as a
+member and fails if one answers with data.
 
 ## Feature Flags (Already Built)
 
@@ -406,7 +411,7 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | `lib/email-queue.ts` | Email queue (pg-boss); worker dispatches via `@obilabs/email` |
 | `lib/email-settings.ts` | Email provider config (encrypted), `sendViaConfiguredProvider`, audit |
 | `lib/support-prompt.ts` | AI support prompt templates |
-| `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + `permissions: AegisPermission[]` |
+| `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + `permissions: AegisPermission[]` (a session's role permissions; a personal key's scopes cut to its owner's role) |
 | `lib/require-scope.ts` | THE chokepoint for every `/api/v1/*` handler; enforces core's `hasPermission()` AND the actor headers for vendor and MTP pairing keys |
 | `lib/api-key-scopes.ts` | `userMaxScopes()`, `personalKeysForUser()`, `intersectScopes()`; `PERSONAL_KEY_QUOTA=5` |
 | `components/ui/Button.tsx` | THE button primitive. Variants: primary / secondary / danger / ghost. `whitespace-nowrap` + `flex-shrink-0` baked in — text can't wrap. |
@@ -514,7 +519,7 @@ Every `api_keys` row (core table) has a `key_type`:
 
 | Type | Owner | Audit contract |
 |------|-------|----------------|
-| `personal` | `account_id` (set) | Bearer key acts as the account, only while it is active; scopes capped by `userMaxScopes()` at issuance |
+| `personal` | `account_id` (set) | Bearer key acts as the account, only while it is active; scopes capped by `userMaxScopes()` at issuance and again at every use (a demoted owner's key loses the dropped scopes at once) |
 | `service` | org-owned | Bearer key acts for the organization (scripts, integrations); no actor headers |
 | `vendor` | org-owned | An outside firm's key. Every write/delete REQUIRES `X-Aegis-Action-Ticket` + `X-Aegis-Acting-User-Email` per call |
 | `mtp_pairing` | org-owned | Bespoke handshake + single-use binding (see "MTP pairing model"). Writes/deletes need the same two headers as `vendor`; reads are header-free |

@@ -1,4 +1,6 @@
 import { requireScope } from '@/lib/require-scope'
+import { actsAsAccount } from '@/lib/api-auth'
+import { getTicketAccessFilter } from '@/lib/permissions'
 import { pool } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -30,6 +32,16 @@ export async function GET(request: NextRequest) {
     if (updatedSince) {
       conditions.push(`t.updated_at >= $${idx++}`)
       values.push(updatedSince)
+    }
+    // A session or a personal key sees the tickets its account may see (the
+    // role's ticket access: own, team or all), as in the portal.
+    if (actsAsAccount(ctx)) {
+      const access = await getTicketAccessFilter(ctx.userId, ctx.orgId, 't', idx)
+      if (access.clause) {
+        conditions.push(access.clause.trim().replace(/^AND\s+/, ''))
+        values.push(...(access.params as (string | number)[]))
+        idx += access.params.length
+      }
     }
 
     const where = conditions.join(' AND ')

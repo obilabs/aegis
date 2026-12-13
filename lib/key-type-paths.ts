@@ -32,3 +32,13 @@ export function keyTypeAllowedOnPath(
   if (!prefix) return true
   return pathname.startsWith(prefix)
 }
+
+/**
+ * v1 paths a browser session may not use at all, whatever its role: the MTP
+ * endpoints act for a paired MTP (pairing key, actor headers), not a person.
+ */
+export const SESSION_REFUSED_PATH_PREFIXES: readonly string[] = ['/api/v1/mtp/']
+
+export function sessionAllowedOnPath(pathname: string): boolean {
+  return !SESSION_REFUSED_PATH_PREFIXES.some(prefix => pathname.startsWith(prefix))
+}
