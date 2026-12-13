@@ -7,7 +7,6 @@ import { z } from 'zod'
 
 const AssignSchema = z.object({
   assigned_to: z.string().uuid().nullable(),
-  assigned_team: z.string().uuid().nullable().optional(),
 })
 
 /**
@@ -29,8 +28,8 @@ export async function PATCH(
     const { id } = await params
 
     const itsmUser = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE email = $1 LIMIT 1`,
-      [session.user.email]
+      `SELECT id FROM accounts WHERE id = $1`,
+      [session.user.id]
     )
     if (!itsmUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
@@ -47,7 +46,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Invalid input', details: parsed.error.flatten() }, { status: 400 })
     }
 
-    const { assigned_to, assigned_team } = parsed.data
+    const { assigned_to } = parsed.data
 
     // Get current ticket state
     const ticket = await queryOne<{
@@ -73,11 +72,6 @@ export async function PATCH(
     const updates: string[] = ['assigned_to = $1', 'updated_at = NOW()']
     const values: any[] = [assigned_to]
     let paramIdx = 2
-
-    if (assigned_team !== undefined) {
-      updates.push(`assigned_team = $${paramIdx++}`)
-      values.push(assigned_team)
-    }
 
     // Auto-transition New → Open
     let transitioned = false
@@ -145,7 +139,6 @@ export async function PATCH(
         JSON.stringify({
           from: ticket.assigned_to,
           to: assigned_to,
-          team: assigned_team ?? null,
         }),
       ]
     ).catch(() => {})

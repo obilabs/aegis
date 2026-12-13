@@ -3,7 +3,8 @@ import { requireStaff } from '@/lib/access'
 import { query, queryOne, pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { isAdmin } from '@/lib/permissions'
-import { RolePermissionsSchema, parseRolePermissions } from '@/lib/roles'
+import { RolePermissionsSchema, parseRolePermissions, roleShapeSql } from '@/lib/roles'
+import { loadRolePermissions, saveRolePermissions } from '@/lib/role-store'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -20,18 +21,11 @@ async function requireAdmin(request: NextRequest): Promise<{ userId: string; org
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const orgId = await getOrgId()
-  const itsmUser = await queryOne<{ id: string }>(
-    'SELECT id FROM users WHERE email = $1 AND organization_id = $2 LIMIT 1',
-    [session.user.email, orgId]
-  )
-  if (!itsmUser) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 })
-  }
-  const userIsAdmin = await isAdmin(itsmUser.id)
+  const userIsAdmin = await isAdmin(session.user.id)
   if (!userIsAdmin) {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
   }
-  return { userId: itsmUser.id, orgId }
+  return { userId: session.user.id, orgId }
 }
 
 /**
@@ -62,13 +56,17 @@ export async function GET(
     user_count: string
   }>(
     `SELECT
-      r.id, r.name, r.description, r.permissions, r.is_system,
-      r.created_at, r.updated_at,
-      COUNT(u.id)::text as user_count
-    FROM user_roles r
-    LEFT JOIN users u ON u.role_id = r.id AND u.organization_id = r.organization_id
-    WHERE r.id = $1 AND r.organization_id = $2
-    GROUP BY r.id`,
+      r.id,
+      r.name,
+      r.description,
+      ${roleShapeSql('r')} AS permissions,
+      r.is_built_in AS is_system,
+      r.created_at,
+      r.updated_at,
+      (SELECT COUNT(*) FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
+        WHERE ar.role_id = r.id AND ac.status <> 'deleted')::text AS user_count
+    FROM roles r
+    WHERE r.id = $1 AND r.organization_id = $2`,
     [id, orgId]
   )
 
@@ -93,7 +91,7 @@ export async function GET(
 /**
  * PATCH /api/settings/roles/[id] — update a role's permissions
  *
- * Built-in roles (is_system): their permissions and ticket access are set by
+ * Built-in roles (core's owner, admin, technician, reader, member): their permissions and ticket access are set by
  * Aegis (lib/roles.ts) and cannot be changed; only the description can.
  * Custom roles: can change everything.
  */
@@ -116,9 +114,8 @@ export async function PATCH(
   const existing = await queryOne<{
     id: string
     is_system: boolean
-    permissions: Record<string, unknown>
   }>(
-    'SELECT id, is_system, permissions FROM user_roles WHERE id = $1 AND organization_id = $2',
+    'SELECT id, is_built_in AS is_system FROM roles WHERE id = $1 AND organization_id = $2',
     [id, orgId]
   )
 
@@ -150,34 +147,39 @@ export async function PATCH(
         { status: 400 },
       )
     }
-    updates.push(`permissions = $${paramIndex++}`)
-    values.push(JSON.stringify(parsed.data.permissions))
   }
 
-  if (updates.length === 0) {
+  if (updates.length === 0 && parsed.data.permissions === undefined) {
     return NextResponse.json({ error: 'No updates provided' }, { status: 400 })
   }
 
-  updates.push(`updated_at = NOW()`)
   values.push(id, orgId)
 
+  const client = await pool.connect()
   try {
-    const result = await pool.query(
-      `UPDATE user_roles SET ${updates.join(', ')}
+    await client.query('BEGIN')
+    const before = await loadRolePermissions(client, id)
+    const result = await client.query(
+      `UPDATE roles SET ${updates.length ? updates.join(', ') : 'name = name'}
        WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}
-       RETURNING id, name, description, permissions, is_system, created_at, updated_at`,
+       RETURNING id, name, description, is_built_in AS is_system, created_at, updated_at`,
       values
     )
-
     if (result.rows.length === 0) {
+      await client.query('ROLLBACK')
       return NextResponse.json({ error: 'Role not found' }, { status: 404 })
     }
+    if (parsed.data.permissions !== undefined) {
+      await saveRolePermissions(client, id, parsed.data.permissions)
+    }
+    const after = await loadRolePermissions(client, id)
+    await client.query('COMMIT')
 
-    const r = result.rows[0]
+    const r = { ...result.rows[0], permissions: after }
     logAudit({
       orgId, userId: adminCheck.userId, action: 'role.update', actionCategory: 'settings',
       entityType: 'roles', entityId: id, entityName: r.name,
-      oldValues: existing.permissions as Record<string, unknown>,
+      oldValues: before as unknown as Record<string, unknown>,
       newValues: parsed.data as Record<string, unknown>,
       actorIp: getClientIp(request.headers),
     })
@@ -194,10 +196,13 @@ export async function PATCH(
       },
     })
   } catch (err: unknown) {
-    if (err instanceof Error && err.message.includes('user_roles_organization_id_name_key')) {
+    await client.query('ROLLBACK').catch(() => {})
+    if ((err as { code?: string })?.code === '23505') {
       return NextResponse.json({ error: 'A role with that name already exists' }, { status: 409 })
     }
     throw err
+  } finally {
+    client.release()
   }
 }
 
@@ -222,7 +227,7 @@ export async function DELETE(
     is_system: boolean
     name: string
   }>(
-    'SELECT id, is_system, name FROM user_roles WHERE id = $1 AND organization_id = $2',
+    'SELECT id, is_built_in AS is_system, name FROM roles WHERE id = $1 AND organization_id = $2',
     [id, orgId]
   )
 
@@ -236,7 +241,8 @@ export async function DELETE(
 
   // Check if any users have this role
   const userCount = await queryOne<{ count: string }>(
-    'SELECT COUNT(*)::text as count FROM users WHERE role_id = $1 AND organization_id = $2',
+    `SELECT COUNT(*)::text as count FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
+      WHERE ar.role_id = $1 AND ac.organization_id = $2 AND ac.status <> 'deleted'`,
     [id, orgId]
   )
 
@@ -247,7 +253,7 @@ export async function DELETE(
   }
 
   await pool.query(
-    'DELETE FROM user_roles WHERE id = $1 AND organization_id = $2',
+    'DELETE FROM roles WHERE id = $1 AND organization_id = $2 AND NOT is_built_in',
     [id, orgId]
   )
 

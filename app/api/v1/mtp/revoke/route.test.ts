@@ -25,7 +25,7 @@ const CTX = {
   orgId: 'org-1',
   keyId: 'key-1',
   permissions: ['tickets:read'],
-  keyType: 'aegis-mtp-pairing',
+  keyType: 'mtp_pairing',
   authMethod: 'aegis_bearer',
 }
 

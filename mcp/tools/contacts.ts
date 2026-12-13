@@ -24,13 +24,15 @@ export function createContactTools(pool: Pool) {
             c.first_name,
             c.last_name,
             c.email,
-            c.phone,
-            c.title as job_title,
+            c.work_phone as phone,
+            jt.name as job_title,
             cl.name as company_name,
             (SELECT COUNT(*) FROM tickets t WHERE t.contact_id = c.id) as ticket_count
-          FROM contacts c
+          FROM people c
           LEFT JOIN companies cl ON c.company_id = cl.id
+          LEFT JOIN job_titles jt ON jt.id = c.job_title_id
           WHERE c.organization_id = $1
+            AND c.deleted_at IS NULL
             AND (
               c.first_name ILIKE '%' || $2 || '%'
               OR c.last_name ILIKE '%' || $2 || '%'
@@ -89,14 +91,14 @@ export function createContactTools(pool: Pool) {
             a.asset_tag,
             a.serial_number,
             a.status,
-            a.manufacturer,
+            a.make as manufacturer,
             a.model,
             at.name as type_name,
             CONCAT(c.first_name, ' ', c.last_name) as assigned_to,
             c.email as assigned_email
           FROM assets a
           LEFT JOIN asset_types at ON a.type_id = at.id
-          LEFT JOIN contacts c ON a.assigned_to = c.id
+          LEFT JOIN people c ON a.contact_id = c.id
           WHERE ${conditions.join(' AND ')}
           ORDER BY a.name
           LIMIT $${idx}

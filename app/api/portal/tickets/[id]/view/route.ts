@@ -29,7 +29,7 @@ export async function POST(
 
     // Get the ITSM user id (not the auth user id)
     const itsmUser = await queryOne<{ id: string; organization_id: string }>(
-      `SELECT id, organization_id FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT id, organization_id FROM accounts WHERE email = $1 LIMIT 1`,
       [session.user.email]
     )
 

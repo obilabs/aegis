@@ -1,7 +1,7 @@
 /**
  * Which people roles the organization tracks (Settings > People roles).
  *
- * Stored once: organizations.settings.people_roles_tracked, an array of the
+ * Stored once: aegis_organization_details.settings.people_roles_tracked, an array of the
  * optional role names below. A missing key (or anything that is not an
  * array) means every role is tracked, so an install from before this setting
  * loses nothing. license_holder is not optional: it is how seats are counted.
@@ -41,7 +41,7 @@ export function isOptionalPeopleRole(value: unknown): value is OptionalPeopleRol
 }
 
 /**
- * The people roles tracked, given organizations.settings. Every people role
+ * The people roles tracked, given the organization settings. Every people role
  * when the key is missing or not an array; otherwise the optional roles it
  * names (unknown names ignored) plus every role that is not optional.
  * Ordered as PEOPLE_ROLES.
@@ -84,7 +84,7 @@ export function parseTrackedInput(
 
 /**
  * SQL that is true when `roleExpr` is shown under `settingsExpr` (an
- * organizations.settings value): the same rule as isRoleShown(role,
+ * aegis_organization_details.settings value): the same rule as isRoleShown(role,
  * trackedRoles(settings)), for queries that cannot call back into
  * TypeScript (request routing, lists). Both arguments are SQL expressions
  * written by the caller, never user input.
@@ -104,7 +104,7 @@ interface Queryable {
 
 /** The people roles this organization tracks. */
 export async function getTrackedRoles(orgId: string, db: Queryable): Promise<PeopleRole[]> {
-  const res = await db.query('SELECT settings FROM organizations WHERE id = $1', [orgId])
+  const res = await db.query('SELECT settings FROM aegis_organization_details WHERE organization_id = $1', [orgId])
   return trackedRoles(res.rows[0]?.settings)
 }
 
@@ -118,14 +118,21 @@ export async function setTrackedRoles(
   db: Queryable,
 ): Promise<{ before: PeopleRole[]; after: PeopleRole[] }> {
   const value = OPTIONAL_PEOPLE_ROLES.filter(r => tracked.includes(r))
+  // The organization row is locked so two saves cannot interleave; its
+  // details row may not exist yet, so it is written with an upsert.
   const res = await db.query(
-    `WITH prev AS (SELECT id, settings FROM organizations WHERE id = $1 FOR UPDATE)
-     UPDATE organizations o
-        SET settings = jsonb_set(COALESCE(o.settings, '{}'::jsonb), '{${PEOPLE_ROLES_TRACKED_KEY}}', $2::jsonb),
+    `WITH prev AS (
+       SELECT o.id, d.settings FROM organizations o
+         LEFT JOIN aegis_organization_details d ON d.organization_id = o.id
+        WHERE o.id = $1
+        FOR UPDATE OF o
+     )
+     INSERT INTO aegis_organization_details AS d (organization_id, settings)
+     SELECT prev.id, jsonb_set(COALESCE(prev.settings, '{}'::jsonb), '{${PEOPLE_ROLES_TRACKED_KEY}}', $2::jsonb) FROM prev
+     ON CONFLICT (organization_id) DO UPDATE
+        SET settings = jsonb_set(COALESCE(d.settings, '{}'::jsonb), '{${PEOPLE_ROLES_TRACKED_KEY}}', $2::jsonb),
             updated_at = NOW()
-       FROM prev
-      WHERE o.id = prev.id
-     RETURNING prev.settings AS before, o.settings AS after`,
+     RETURNING (SELECT settings FROM prev) AS before, d.settings AS after`,
     [orgId, JSON.stringify(value)],
   )
   if (res.rows.length === 0) throw new Error('Organization not found')
@@ -145,8 +152,8 @@ export interface RoleHolders {
 export async function roleHolderCounts(orgId: string, db: Queryable): Promise<Record<PeopleRole, RoleHolders>> {
   const res = await db.query(
     `SELECT l.role,
-            count(DISTINCT c.id) FILTER (WHERE NOT COALESCE(c.is_deleted, false))::int AS people,
-            count(DISTINCT c.id) FILTER (WHERE COALESCE(c.is_deleted, false))::int AS former_people,
+            count(DISTINCT c.id) FILTER (WHERE c.deleted_at IS NULL)::int AS people,
+            count(DISTINCT c.id) FILTER (WHERE c.deleted_at IS NOT NULL)::int AS former_people,
             count(*)::int AS links
        FROM (
          SELECT role, a_id AS contact_id FROM item_links
@@ -155,7 +162,7 @@ export async function roleHolderCounts(orgId: string, db: Queryable): Promise<Re
          SELECT role, b_id FROM item_links
           WHERE organization_id = $1 AND b_type = 'contact' AND a_type <> 'contact' AND role = ANY($2::text[])
        ) l
-       JOIN contacts c ON c.id = l.contact_id
+       JOIN people c ON c.id = l.contact_id
       GROUP BY l.role`,
     [orgId, [...PEOPLE_ROLES]],
   )

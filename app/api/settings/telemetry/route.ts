@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
   // Get telemetry settings
   const org = await queryOne<{ instance_id: string; license_key: string | null; telemetry_tier: number }>(
-    'SELECT instance_id, license_key, telemetry_tier FROM organizations WHERE id = $1',
+    'SELECT instance_id, license_key, telemetry_tier FROM aegis_organization_details WHERE organization_id = $1',
     [orgId]
   )
 

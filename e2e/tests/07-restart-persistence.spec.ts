@@ -14,7 +14,7 @@ test('data, attachments, secrets and sessions survive a stack restart', async ({
   test.setTimeout(600_000)
   const before = {
     tickets: sql('SELECT COUNT(*) FROM tickets'),
-    users: sql('SELECT COUNT(*) FROM users'),
+    users: sql('SELECT COUNT(*) FROM accounts'),
     feedback: sql('SELECT COUNT(*) FROM kb_article_feedback'),
     assets: sql('SELECT COUNT(*) FROM assets'),
   }
@@ -30,7 +30,7 @@ test('data, attachments, secrets and sessions survive a stack restart', async ({
 
   expect({
     tickets: sql('SELECT COUNT(*) FROM tickets'),
-    users: sql('SELECT COUNT(*) FROM users'),
+    users: sql('SELECT COUNT(*) FROM accounts'),
     feedback: sql('SELECT COUNT(*) FROM kb_article_feedback'),
     assets: sql('SELECT COUNT(*) FROM assets'),
   }).toEqual(before)

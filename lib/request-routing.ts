@@ -2,11 +2,11 @@
  * Who approves a service request, and who fulfils it (migrations 110, 111, 115).
  *
  * Who approves is set on the service (services.approval_chain), or else the
- * organization default (organizations.settings.request_approval_chain; a
+ * organization default (aegis_organization_details.settings.request_approval_chain; a
  * missing key means service_owner, the behaviour from before 115):
  *
  *   none                no approval; straight to fulfilment
- *   manager             the requester's manager (contacts.reports_to_id)
+ *   manager             the requester's manager (people.reports_to_id)
  *   service_owner       the owner: the catalog item's own owner, else the
  *                       service owner
  *   manager_then_owner  the manager first; the owner is asked only once the
@@ -20,8 +20,8 @@
  * recorded on request_approvals, with the reason; a waiting step keeps its
  * approver whatever changes later. The rules:
  *
- *   - Nobody decides their own request. "The requester" is their contact:
- *     any user account on that contact counts (samePerson). A step whose
+ *   - Nobody decides their own request. "The requester" is a person
+ *     (people.id); the account of that person counts (samePerson). A step whose
  *     approver would be the requester goes to IT; an IT step is decided by
  *     IT other than the requester.
  *   - No manager on record, a manager without an active account, no owner, or
@@ -39,8 +39,8 @@
  *   - IT (an administrator or a role with triage) may decide any step in place
  *     of its approver, with a reason: it_override, audited.
  *
- * "IT" is what could approve before: an administrator or a role with the
- * tickets:write permission (isIt). The database parts are in lib/request-approvals.ts;
+ * "IT" is an administrator or a role that may triage (isIt, lib/roles.ts
+ * canTriage). The database parts are in lib/request-decisions.ts;
  * this module has no database import, so client pages use its labels.
  */
 
@@ -86,7 +86,7 @@ export const APPROVAL_CHAIN_HELP: Record<ApprovalChain, string> = {
   it: 'An administrator or a role with triage approves.',
 }
 
-/** The organizations.settings key for the organization default. */
+/** The organization settings key (aegis_organization_details.settings) for the organization default. */
 export const ORG_APPROVAL_CHAIN_KEY = 'request_approval_chain'
 /** The default when the organization never chose one: what Aegis did before. */
 export const DEFAULT_APPROVAL_CHAIN: ApprovalChain = 'service_owner'
@@ -95,7 +95,7 @@ export function isApprovalChain(value: unknown): value is ApprovalChain {
   return typeof value === 'string' && (APPROVAL_CHAINS as readonly string[]).includes(value)
 }
 
-/** The organization default, given organizations.settings. */
+/** The organization default, given the organization settings. */
 export function orgApprovalChain(settings: unknown): ApprovalChain {
   const v = settings && typeof settings === 'object'
     ? (settings as Record<string, unknown>)[ORG_APPROVAL_CHAIN_KEY]
@@ -138,10 +138,11 @@ export const ITEM_CHAIN_SQL = `(SELECT COALESCE(
       CASE WHEN ic_org.settings ->> '${ORG_APPROVAL_CHAIN_KEY}' IN (${CHAIN_LIST_SQL})
            THEN ic_org.settings ->> '${ORG_APPROVAL_CHAIN_KEY}' END,
       '${DEFAULT_APPROVAL_CHAIN}')
-    FROM organizations ic_org
+    FROM organizations ic_o
+    LEFT JOIN aegis_organization_details ic_org ON ic_org.organization_id = ic_o.id
     LEFT JOIN applications ic_app ON ic_app.id = ci.application_id AND ic_app.organization_id = ci.organization_id
     LEFT JOIN services ic_svc ON ic_svc.id = ic_app.service_id AND ic_svc.organization_id = ci.organization_id
-   WHERE ic_org.id = ci.organization_id)`
+   WHERE ic_o.id = ci.organization_id)`
 
 export type StepKind = 'manager' | 'owner' | 'it'
 
@@ -191,15 +192,15 @@ export function routeReasonText(reason: string | null, approverName: string | nu
   }
 }
 
-/** A person as the rules compare them: a user account and its contact. */
+/** A person as the rules compare them: an account and its person (people.id). */
 export interface Person {
   userId: string | null
   contactId: string | null
 }
 
 /**
- * Are these the same person? The same user account, or two accounts of the
- * same contact.
+ * Are these the same person? The same account, or the same person
+ * (people.id).
  */
 export function samePerson(a: Person, b: Person): boolean {
   return (!!a.userId && a.userId === b.userId) || (!!a.contactId && a.contactId === b.contactId)
@@ -209,7 +210,7 @@ export function samePerson(a: Person, b: Person): boolean {
 export interface StepFacts {
   /** The requester's user account; null when they have none. */
   requesterUserId: string | null
-  /** The requester: the request's contact (service_requests.requester_id). */
+  /** The requester: the request's person (service_requests.requester_id). */
   requesterContactId: string | null
   manager: {
     /** none: no manager on record; left: the manager has no active account. */
@@ -336,7 +337,7 @@ export const OWN_REQUEST_ERROR = 'You cannot approve or reject your own request'
  * May this user approve or reject the waiting step? `standsIn` is true when
  * the user is the approver's active stand-in now (Settings > Delegation). An
  * IT override is allowed here; the caller must still ask for a reason. The
- * requester (any account of the request's contact) never decides.
+ * requester (the account of the request's person) never decides.
  */
 export function decideStep(
   step: WaitingStep,
@@ -400,8 +401,8 @@ export function mayCancel(input: {
 
 /**
  * Joins for a query over `catalog_items ci`: the item's application, its
- * service, the organization and the owner. A departed owner (deleted contact,
- * inactive or disabled account) is skipped, so the request falls back to the
+ * service, the organization's settings and the owner. A departed owner
+ * (deleted person, or an account that is not active) is skipped, so the request falls back to the
  * service owner, then to IT. So is an owner whose role the organization does
  * not track (Settings > People roles): with catalog_item_owner off the
  * service owner decides; with service_owner off as well, IT does.
@@ -411,10 +412,9 @@ export const ROUTING_JOIN = `
          ON rr_app.id = ci.application_id AND rr_app.organization_id = ci.organization_id
   LEFT JOIN services rr_svc
          ON rr_svc.id = rr_app.service_id AND rr_svc.organization_id = ci.organization_id
-  LEFT JOIN organizations rr_org ON rr_org.id = ci.organization_id
+  LEFT JOIN aegis_organization_details rr_org ON rr_org.organization_id = ci.organization_id
   LEFT JOIN LATERAL (
-    SELECT u.id AS user_id, o.source, o.contact_id,
-           COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS name
+    SELECT u.id AS user_id, o.source, o.contact_id, person_display_name(c) AS name
       FROM (
         SELECT 1 AS rank, 'catalog_item'::text AS source, il.b_id AS contact_id
           FROM item_links il
@@ -428,9 +428,9 @@ export const ROUTING_JOIN = `
            AND il.b_id = rr_svc.id AND il.a_type = 'contact' AND il.role = 'service_owner'
            AND ${roleTrackedSql('rr_org.settings', "'service_owner'")}
       ) o
-      JOIN contacts c ON c.id = o.contact_id AND COALESCE(c.is_deleted, false) = false
-      JOIN users u ON u.contact_id = c.id AND u.organization_id = ci.organization_id
-                  AND u.status = 'active' AND u.disabled_at IS NULL
+      JOIN people c ON c.id = o.contact_id AND c.deleted_at IS NULL
+      JOIN accounts u ON u.person_id = c.id AND u.organization_id = ci.organization_id
+                     AND u.status = 'active'
      ORDER BY o.rank, u.created_at, u.id
      LIMIT 1
   ) rr_owner ON true`

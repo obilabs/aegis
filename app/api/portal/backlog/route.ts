@@ -32,13 +32,13 @@ export async function GET(request: NextRequest) {
         b.aborted_at,
         b.created_at,
         b.updated_at,
-        CONCAT(su.first_name, ' ', su.last_name) as submitted_by_name,
-        CONCAT(au.first_name, ' ', au.last_name) as aborted_by_name,
+        su.name as submitted_by_name,
+        au.name as aborted_by_name,
         t.name as team_name,
         (SELECT COUNT(*) FROM backlog_comments bc WHERE bc.backlog_item_id = b.id) as comment_count
       FROM team_backlog_items b
-      LEFT JOIN users su ON b.submitted_by = su.id
-      LEFT JOIN users au ON b.aborted_by = au.id
+      LEFT JOIN accounts su ON b.submitted_by = su.id
+      LEFT JOIN accounts au ON b.aborted_by = au.id
       LEFT JOIN teams t ON b.team_id = t.id
       WHERE b.organization_id = $1
     `

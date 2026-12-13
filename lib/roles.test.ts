@@ -132,11 +132,12 @@ describe('starting roles', () => {
       ...files(join(ROOT, 'database', 'migrations'), /\.sql$/),
     ]
     const seeding = repoFiles
-      .filter(f => /INSERT INTO (public\.)?user_roles/i.test(readFileSync(f, 'utf8')))
+      .filter(f => /INSERT INTO (public\.)?roles\b/i.test(readFileSync(f, 'utf8')))
       .map(f => relative(ROOT, f).replace(/\\/g, '/'))
       .sort()
-    // setup seeds the starting roles; the roles route creates an admin's own roles.
-    expect(seeding).toEqual(['app/api/settings/roles/route.ts', 'app/api/setup/complete/route.ts'])
-    expect(readFileSync(join(ROOT, 'app/api/setup/complete/route.ts'), 'utf8')).toMatch(/for \(const role of STARTING_ROLES\)/)
+    // lib/role-store.ts creates the starting roles (setup calls it); the
+    // roles route creates an admin's own roles.
+    expect(seeding).toEqual(['app/api/settings/roles/route.ts', 'lib/role-store.ts'])
+    expect(readFileSync(join(ROOT, 'app/api/setup/complete/route.ts'), 'utf8')).toMatch(/createStartingRoles\(/)
   })
 })

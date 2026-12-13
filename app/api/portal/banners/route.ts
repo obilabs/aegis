@@ -19,7 +19,10 @@ export async function GET(request: NextRequest) {
   try {
     // Get user's dismissed banners
     const user = await queryOne<{ dismissed_banners: string[] }>(
-      `SELECT dismissed_banners FROM users WHERE organization_id = $1 AND email = $2`,
+      `SELECT pr.dismissed_banners
+         FROM accounts ac
+         JOIN aegis_account_preferences pr ON pr.account_id = ac.id
+        WHERE ac.organization_id = $1 AND lower(ac.email) = lower($2) AND ac.status <> 'deleted'`,
       [orgId, session.user.email]
     )
     const dismissed = user?.dismissed_banners || []
@@ -77,14 +80,16 @@ export async function POST(request: NextRequest) {
     }
 
     await pool.query(
-      `UPDATE users
-       SET dismissed_banners = array_append(
-         COALESCE(dismissed_banners, '{}'),
-         $1
-       )
-       WHERE organization_id = $2
-         AND email = $3
-         AND NOT ($1 = ANY(COALESCE(dismissed_banners, '{}')))`,
+      `INSERT INTO aegis_account_preferences AS pr (account_id, dismissed_banners)
+       SELECT ac.id, ARRAY[$1::text]
+         FROM accounts ac
+        WHERE ac.organization_id = $2
+          AND lower(ac.email) = lower($3)
+          AND ac.status <> 'deleted'
+       ON CONFLICT (account_id) DO UPDATE
+          SET dismissed_banners = array_append(pr.dismissed_banners, $1::text),
+              updated_at = NOW()
+        WHERE NOT ($1::text = ANY(pr.dismissed_banners))`,
       [banner_id, orgId, session.user.email]
     )
 

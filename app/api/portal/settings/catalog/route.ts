@@ -42,10 +42,10 @@ export async function GET(request: NextRequest) {
       -- shown only while the role is tracked (Settings > People roles).
       LEFT JOIN LATERAL (
         SELECT NULLIF(btrim(concat_ws(' ', oc.first_name, oc.last_name)), '') as name,
-               COALESCE(oc.is_deleted, false) as former
+               (oc.deleted_at IS NOT NULL) as former
           FROM item_links il
-          JOIN contacts oc ON oc.id = il.b_id
-          JOIN organizations org ON org.id = il.organization_id
+          JOIN people oc ON oc.id = il.b_id
+          LEFT JOIN aegis_organization_details org ON org.organization_id = il.organization_id
          WHERE il.organization_id = ci.organization_id AND il.a_type = 'catalog_item'
            AND il.a_id = ci.id AND il.b_type = 'contact' AND il.role = 'catalog_item_owner'
            AND ${roleTrackedSql('org.settings', 'il.role')}

@@ -24,7 +24,9 @@ export async function POST(
 
     // Look up the ITSM user
     const itsmUser = await queryOne<{ id: string; first_name: string; last_name: string }>(
-      `SELECT id, first_name, last_name FROM users WHERE organization_id = $1 AND email = $2`,
+      `SELECT ac.id, p.first_name, p.last_name
+         FROM accounts ac JOIN people p ON p.id = ac.person_id
+        WHERE ac.organization_id = $1 AND ac.email = $2`,
       [orgId, session.user.email]
     )
     if (!itsmUser) {

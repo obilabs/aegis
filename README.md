@@ -263,13 +263,22 @@ setup completes. To choose it yourself — for example in a scripted deploy — 
 On every container start, the entrypoint:
 
 1. Waits for PostgreSQL to be ready
-2. On a fresh database, applies the full schema from `database/init.sql`
+2. On a fresh database, applies the `@obilabs/core` SQL and then the full
+   schema from `database/init.sql` (see `database/README.md`)
 3. Applies any migrations in `database/migrations/` not yet recorded in
    `schema_migrations` (boot stops if one fails)
-4. Seeds the admin account only if `ADMIN_PASSWORD` is set and no users exist
+4. Seeds the admin account only if `ADMIN_PASSWORD` is set and no account exists
 5. Starts the Next.js server
 
 No manual migration or seed commands are needed.
+
+### Upgrading
+
+Aegis has not reached 1.0, and a pre-1.0 release may change the database in a
+way that is not upgraded in place. The move of people, accounts and roles onto
+`@obilabs/core` is one: a database created by an earlier build is refused at
+start, with a message pointing here. Export what you need, then start from an
+empty database (see **Full reset** below) and run setup again.
 
 ---
 

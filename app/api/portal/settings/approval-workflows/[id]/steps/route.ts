@@ -31,9 +31,9 @@ export async function GET(
     }
 
     const result = await pool.query(`
-      SELECT s.*, CONCAT(u.first_name, ' ', u.last_name) as approver_name
+      SELECT s.*, u.name as approver_name
       FROM approval_workflow_steps s
-      LEFT JOIN users u ON s.approver_id = u.id
+      LEFT JOIN accounts u ON s.approver_id = u.id
       WHERE s.workflow_id = $1
       ORDER BY s.step_order ASC
     `, [id])

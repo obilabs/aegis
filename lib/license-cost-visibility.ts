@@ -4,9 +4,9 @@
  *
  *   everyone signed in      their own licenses
  *   a manager               plus everyone below them, the whole line down
- *                           (contacts.reports_to_id), not only direct reports
+ *                           (people.reports_to_id), not only direct reports
  *   a department head       plus everyone in their department and its
- *                           sub-departments (departments.head_contact_id)
+ *                           sub-departments (departments.head_id)
  *   admins, and roles with  everyone, including former people still holding
  *   license_costs           a seat and device licenses with nobody assigned
  *
@@ -16,7 +16,7 @@
  *
  * Nobody sees anyone above them: the viewer's own managers, all the way up,
  * are taken out of a limited view even when they sit in the viewer's
- * department. Former people (deleted contacts) appear only in the everyone
+ * department. Former people (deleted people) appear only in the everyone
  * view, marked, because a leaver holding a paid seat is what HR and IT need
  * to find.
  *
@@ -230,20 +230,19 @@ export async function loadCostScope(viewer: Viewer): Promise<CostScope> {
   const everyone = seesEveryone(viewer.perms)
   if (everyone) return { kind: 'everyone', reason: everyone }
   const me = await pool.query<{ contact_id: string | null }>(
-    `SELECT contact_id FROM users WHERE id = $1 AND organization_id = $2`,
+    `SELECT person_id AS contact_id FROM accounts WHERE id = $1 AND organization_id = $2`,
     [viewer.userId, viewer.orgId],
   )
   const viewerContactId = me.rows[0]?.contact_id ?? null
   if (!viewerContactId) return { kind: 'none' }
   const [people, departments] = await Promise.all([
     pool.query<ScopePerson>(
-      `SELECT id, reports_to_id, department_id,
-              (COALESCE(is_deleted, false) OR deleted_at IS NOT NULL) AS former
-         FROM contacts WHERE organization_id = $1`,
+      `SELECT id, reports_to_id, department_id, deleted_at IS NOT NULL AS former
+         FROM people WHERE organization_id = $1`,
       [viewer.orgId],
     ),
     pool.query<ScopeDepartment>(
-      `SELECT id, parent_id, head_contact_id
+      `SELECT id, parent_id, head_id AS head_contact_id
          FROM departments WHERE organization_id = $1 AND COALESCE(is_active, true)`,
       [viewer.orgId],
     ),
@@ -383,10 +382,10 @@ export async function listLicenseCosts(
   const peopleRes = holderIds.size
     ? await pool.query<PersonRow>(
       `SELECT c.id, NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS name, c.email,
-              (COALESCE(c.is_deleted, false) OR c.deleted_at IS NOT NULL) AS former,
+              c.deleted_at IS NOT NULL AS former,
               c.department_id, d.name AS department_name,
-              COALESCE(jt.name, c.job_title) AS job_title
-         FROM contacts c
+              jt.name AS job_title
+         FROM people c
          LEFT JOIN departments d ON d.id = c.department_id
          LEFT JOIN job_titles jt ON jt.id = c.job_title_id
         WHERE c.organization_id = $1 AND c.id = ANY($2::uuid[])`,
@@ -470,7 +469,7 @@ export async function listLicenseCosts(
       scope.kind === 'everyone'
         ? `${GROUP_MEMBERS_SQL}
             WHERE c.organization_id = $1
-              AND ((c.contact_type = 'employee' AND NOT (COALESCE(c.is_deleted, false) OR c.deleted_at IS NOT NULL))
+              AND ((c.person_type = 'staff' AND c.deleted_at IS NULL)
                    OR c.id = ANY($2::uuid[]))`
         : `${GROUP_MEMBERS_SQL}
             WHERE c.organization_id = $1 AND c.id = ANY($2::uuid[]) AND c.department_id = ANY($3::uuid[])`,
@@ -509,8 +508,8 @@ interface GroupMemberRow {
 
 const GROUP_MEMBERS_SQL = `
   SELECT c.id, c.department_id, d.name AS department_name, c.job_title_id,
-         NULLIF(btrim(COALESCE(jt.name, c.job_title)), '') AS job_title
-    FROM contacts c
+         NULLIF(btrim(jt.name), '') AS job_title
+    FROM people c
     LEFT JOIN departments d ON d.id = c.department_id
     LEFT JOIN job_titles jt ON jt.id = c.job_title_id`
 
@@ -577,7 +576,7 @@ export async function auditEveryoneView(viewer: Viewer, ip: string | null, filte
     )
     let written = false
     if (recent.rowCount === 0) {
-      const who = await client.query<{ name: string | null }>(`SELECT name FROM "user" WHERE email = $1 LIMIT 1`, [viewer.email])
+      const who = await client.query<{ name: string | null }>(`SELECT name FROM accounts WHERE id::text = $1 LIMIT 1`, [viewer.userId])
       await logAuditOnClient(client, {
         orgId: viewer.orgId, userId: viewer.userId,
         action: 'license_costs.view_all', actionCategory: 'view',

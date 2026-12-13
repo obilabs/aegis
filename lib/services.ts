@@ -246,12 +246,10 @@ export async function isOrgCompany(orgId: string, companyId: string): Promise<bo
 /** The person holding the service_owner role, for lists (none while the role is turned off). */
 const OWNER_JOIN = `
   LEFT JOIN LATERAL (
-    SELECT c.id AS contact_id,
-           COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS name,
-           COALESCE(c.is_deleted, false) AS former
+    SELECT c.id AS contact_id, person_display_name(c) AS name, (c.deleted_at IS NOT NULL) AS former
       FROM item_links il
-      JOIN contacts c ON c.id = il.a_id
-      JOIN organizations org ON org.id = il.organization_id
+      JOIN people c ON c.id = il.a_id
+      LEFT JOIN aegis_organization_details org ON org.organization_id = il.organization_id
      WHERE il.organization_id = s.organization_id AND il.b_type = 'service' AND il.b_id = s.id
        AND il.a_type = 'contact' AND il.role = 'service_owner'
        AND ${roleTrackedSql('org.settings', 'il.role')}
@@ -456,11 +454,11 @@ export async function giveSeat(input: {
     const found = await client.query(
       `SELECT sr.id, sr.request_number, sr.status, sr.requester_id, sr.license_id,
               COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS requester_name,
-              COALESCE(c.is_deleted, false) AS requester_deleted,
+              (c.deleted_at IS NOT NULL) AS requester_deleted,
               ${ROUTING_COLUMNS}
          FROM service_requests sr
          JOIN catalog_items ci ON ci.id = sr.catalog_item_id
-         LEFT JOIN contacts c ON c.id = sr.requester_id
+         LEFT JOIN people c ON c.id = sr.requester_id
          ${ROUTING_JOIN}
         WHERE sr.id = $1 AND sr.organization_id = $2
           FOR UPDATE OF sr`,
@@ -527,14 +525,14 @@ export async function giveSeat(input: {
 
 /**
  * Give back every seat these people hold, at offboarding: called by every
- * path that soft-deletes a contact or disables a user account, on the
+ * path that soft-deletes a person or suspends an account, on the
  * caller's client so it commits or fails with the deactivation. Each removed
  * link is audited with the actor and the reason "released at offboarding".
  * Restoring the person later does not give the seats back. Returns what was
  * released, for the "Released N seats: ..." message.
  *
  * lib/seat-release-guard.test.ts fails when a route that sets
- * contacts.is_deleted or disables a user does not call this.
+ * people.deleted_at or suspends an account does not call this.
  */
 export async function releaseSeatsAtOffboarding(
   db: Queryable,

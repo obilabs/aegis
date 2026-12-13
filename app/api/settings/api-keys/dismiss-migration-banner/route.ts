@@ -2,7 +2,7 @@
  * POST /api/settings/api-keys/dismiss-migration-banner
  *
  * Admin acknowledges the org-wide "verify your migrated scopes"
- * banner. Stamps `organizations.migration_banner_dismissed_at` so the
+ * banner. Stamps `aegis_organization_details.migration_banner_dismissed_at` so the
  * banner stops rendering for everyone in the org. Per-key `migrated_at`
  * flags are untouched — admins still verify scopes per key via the
  * PATCH route with `acknowledge_migration: true`.
@@ -25,10 +25,11 @@ export async function POST(request: NextRequest) {
     }
 
     const row = await queryOne<{ migration_banner_dismissed_at: string }>(
-      `UPDATE organizations
+      `INSERT INTO aegis_organization_details (organization_id, migration_banner_dismissed_at)
+       VALUES ($1, NOW())
+       ON CONFLICT (organization_id) DO UPDATE
           SET migration_banner_dismissed_at = NOW()
-        WHERE id = $1
-        RETURNING migration_banner_dismissed_at`,
+       RETURNING migration_banner_dismissed_at`,
       [orgId],
     )
 

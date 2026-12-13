@@ -21,19 +21,18 @@
 
 import { pool } from '@/lib/db';
 import { allows } from '@/lib/access-policy';
-import { permissionsFromRole } from '@/lib/roles';
+import { getUserPermissions } from '@/lib/permissions';
 
-// Staff may see `internal` articles: a role with admin:full or ticket access
-// team/all (allows(..., { level: 'staff' })). search_kb_articles_for_user()
-// (init.sql, migration 117) applies the same rule. If you change one, change both.
+// Staff may see `internal` articles: an account whose roles hold admin:full or
+// ticket access team/all (allows(..., { level: 'staff' })). The database twin
+// is aegis_account_is_staff(), which search_kb_articles_for_user() (init.sql)
+// uses. If you change one, change both.
 
 /** Resolved viewer attributes the visibility predicate keys on. */
 export interface KbViewer {
   userId: string | null;
   /** The viewer's role makes them staff; drives the `internal` gate. */
   isStaff: boolean;
-  /** Role UUID; matched against visible_to_roles. */
-  userRoleId: string | null;
   contactId: string | null;
   companyId: string | null;
   locationId: string | null;
@@ -43,7 +42,7 @@ export interface KbViewer {
 }
 
 const EMPTY_VIEWER: KbViewer = {
-  userId: null, isStaff: false, userRoleId: null, contactId: null,
+  userId: null, isStaff: false, contactId: null,
   companyId: null, locationId: null, departmentId: null,
   jobTitleId: null, employmentTypeId: null,
 };
@@ -60,23 +59,13 @@ export async function resolveKbViewer(
   const viewer: KbViewer = { ...EMPTY_VIEWER, userId, contactId };
 
   if (userId) {
-    const r = await pool.query(
-      `SELECT ur.permissions, u.role_id
-         FROM users u
-         LEFT JOIN user_roles ur ON ur.id = u.role_id
-        WHERE u.id = $1`,
-      [userId],
-    );
-    viewer.isStaff = r.rows[0]?.permissions
-      ? allows(permissionsFromRole(r.rows[0].permissions), { level: 'staff' })
-      : false;
-    viewer.userRoleId = r.rows[0]?.role_id ?? null;
+    viewer.isStaff = allows(await getUserPermissions(userId), { level: 'staff' });
   }
 
   if (contactId) {
     const r = await pool.query(
       `SELECT company_id, location_id, department_id, job_title_id, employment_type_id
-         FROM contacts WHERE id = $1`,
+         FROM people WHERE id = $1`,
       [contactId],
     );
     const c = r.rows[0];
@@ -127,7 +116,9 @@ export function kbVisibilityPredicate(
   const internalOk = isKbStaff(viewer);
 
   // Private-tier bound params: one per audience array the article can carry.
-  const roleId = p(viewer.userRoleId);
+  // Roles: the viewer's account holds one of the article's roles
+  // (account_roles; visible_to_roles holds roles.id values).
+  const accountId = p(viewer.userId);
   const companyId = p(viewer.companyId);
   const locationId = p(viewer.locationId);
   const departmentId = p(viewer.departmentId);
@@ -139,7 +130,8 @@ export function kbVisibilityPredicate(
     OR (${a}.visibility = 'authenticated' AND ${authenticatedOk ? 'TRUE' : 'FALSE'})
     OR (${a}.visibility = 'internal' AND ${internalOk ? 'TRUE' : 'FALSE'})
     OR (${a}.visibility = 'private' AND (
-        ${roleId} = ANY(${a}.visible_to_roles)
+        EXISTS (SELECT 1 FROM account_roles ar
+                 WHERE ar.account_id = ${accountId} AND ar.role_id = ANY(${a}.visible_to_roles))
         OR ${companyId} = ANY(${a}.visible_to_companies)
         OR ${locationId} = ANY(${a}.visible_to_locations)
         OR ${departmentId} = ANY(${a}.visible_to_departments)

@@ -54,12 +54,12 @@ export async function GET(request: NextRequest) {
         obreq.created_at,
         CONCAT(c.first_name, ' ', c.last_name) as person_name,
         c.email as person_email,
-        CONCAT(m.first_name, ' ', m.last_name) as manager_name,
-        CONCAT(b.first_name, ' ', b.last_name) as buddy_name
+        m.name as manager_name,
+        b.name as buddy_name
       FROM onboarding_requests obreq
-      LEFT JOIN contacts c ON obreq.contact_id = c.id
-      LEFT JOIN users m ON obreq.manager_id = m.id
-      LEFT JOIN users b ON obreq.buddy_id = b.id
+      LEFT JOIN people c ON obreq.contact_id = c.id
+      LEFT JOIN accounts m ON obreq.manager_id = m.id
+      LEFT JOIN accounts b ON obreq.buddy_id = b.id
       WHERE obreq.organization_id = $1
         AND obreq.status = ANY($2)
       ORDER BY obreq.start_date ASC, obreq.created_at ASC
@@ -89,9 +89,9 @@ export async function GET(request: NextRequest) {
         tt.is_completed,
         tt.is_required,
         tt.assigned_to,
-        CONCAT(u.first_name, ' ', u.last_name) as assigned_to_name
+        u.name as assigned_to_name
       FROM ticket_tasks tt
-      LEFT JOIN users u ON tt.assigned_to = u.id
+      LEFT JOIN accounts u ON tt.assigned_to = u.id
       WHERE tt.ticket_id = ANY($1)
         AND tt.organization_id = $2
         AND tt.service_category IS NOT NULL

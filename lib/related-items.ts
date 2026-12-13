@@ -31,8 +31,8 @@ export interface RelatedViewer {
   userId: string
   orgId: string
   perms: UserPermissions
-  /** Better Auth session role, matched against folder_permissions.role. */
-  sessionRole: string | null
+  /** Names of the account's roles, matched against folder_permissions.role. */
+  roleNames: string[]
   kb: KbViewer
 }
 
@@ -68,15 +68,15 @@ export interface RelatedResult {
   total: number
 }
 
-/** Build the viewer from the access context, the session role and the user's contact. */
+/** Build the viewer from the access context, the account's roles and its person. */
 export async function relatedViewer(input: {
   userId: string
   orgId: string
   perms: UserPermissions
-  sessionRole: string | null
+  roleNames: string[]
 }): Promise<RelatedViewer> {
-  const res = await pool.query('SELECT contact_id FROM users WHERE id = $1', [input.userId])
-  const kb = await resolveKbViewer(input.userId, res.rows[0]?.contact_id ?? null)
+  const res = await pool.query('SELECT person_id FROM accounts WHERE id = $1', [input.userId])
+  const kb = await resolveKbViewer(input.userId, res.rows[0]?.person_id ?? null)
   return { ...input, kb }
 }
 
@@ -110,9 +110,9 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
     r => `/portal/assets/${r.id}`,
   ),
   contact: staffType(
-    `SELECT id, NULLIF(btrim(concat_ws(' ', first_name, last_name)), '') AS name,
-            COALESCE(is_deleted, false) AS former
-       FROM contacts WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+    `SELECT p.id, NULLIF(btrim(person_display_name(p)), '') AS name,
+            (p.deleted_at IS NOT NULL) AS former
+       FROM people p WHERE p.organization_id = $1 AND p.id = ANY($2::uuid[])`,
     r => `/portal/contacts/${r.id}`,
   ),
   // The vault: the credentials permissions (admins always). Only the name is
@@ -150,7 +150,7 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
   document: {
     load: (v, ids) => {
       if (!isStaff(v)) return Promise.resolve([])
-      const folder = folderAccessFilter(folderAccess(v.perms, v.sessionRole), 3, { folderId: 'd.folder_id', nullable: true })
+      const folder = folderAccessFilter(folderAccess(v.perms, v.roleNames), 3, { folderId: 'd.folder_id', nullable: true })
       return rows(
         `SELECT d.id, d.title AS name, d.is_deleted AS former
            FROM documents d

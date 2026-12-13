@@ -13,9 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "eval:prompts": "tsx evals/prompts/run.ts",
-    "db:generate": "npx @better-auth/cli@latest generate",
-    "db:migrate": "npx @better-auth/cli@latest migrate",
-    "seed:admin": "npx tsx scripts/seed-admin.ts",
+    "seed:admin": "node scripts/seed-admin.mjs",
     "check:secrets": "node scripts/check-no-secrets.mjs"
   },
   "dependencies": {
@@ -27,7 +25,7 @@
     "@headlessui/react": "^2.2.9",
     "@heroicons/react": "^2.2.0",
     "@modelcontextprotocol/sdk": "^1.31.0",
-    "@obilabs/core": "^0.2.0",
+    "@obilabs/core": "^0.3.0",
     "@obilabs/documents": "^0.1.1",
     "@obilabs/email": "^0.1.0",
     "@obilabs/licensing": "^0.1.2",

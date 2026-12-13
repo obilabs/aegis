@@ -25,11 +25,15 @@
  *      pg-boss job and leaves a durable, queryable record in the job table
  *      that does not depend on `audit_log` being writable — because the thing
  *      that failed may BE the audit write.
+ *
+ * People are never hard-deleted here. A person (and their account and
+ * company) is soft-deleted and stays, so history keeps naming them; removing
+ * what Aegis holds about a person is an erasure an administrator runs
+ * (aegis_erase_person), never a timer. A `contacts` policy is skipped.
  */
 
 import { pool } from '@/lib/db'
 import { getQueue, QUEUES } from '@/lib/queue'
-import { countContactAnonymisations, purgeContactLinkRows } from '@/lib/contact-purge'
 
 const BATCH_SIZE = 100
 
@@ -41,7 +45,7 @@ const BATCH_SIZE = 100
  * reading a caller.
  */
 const PURGEABLE_ENTITY_TYPES = [
-  'contacts', 'tickets', 'assets', 'credentials', 'kb_articles', 'documents',
+  'tickets', 'assets', 'credentials', 'kb_articles', 'documents',
 ] as const
 
 type PurgeableEntityType = (typeof PURGEABLE_ENTITY_TYPES)[number]
@@ -137,15 +141,9 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
 
   switch (entity_type) {
     case 'contacts':
-      query = `
-        SELECT id FROM contacts
-        WHERE organization_id = $1
-          AND is_deleted = true
-          AND legal_hold = false
-          AND deleted_at < NOW() - make_interval(days => $2)
-        ORDER BY deleted_at ASC
-      `
-      break
+      // People are erased by an administrator, never purged on a timer.
+      console.warn('[Retention] Skipping the contacts policy: people are never hard-deleted by the purge')
+      return
 
     case 'tickets':
       if (exempt_if_closed) {
@@ -253,7 +251,6 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
 
 /**
  * Hard-delete a batch of records AND record it, in a single transaction.
- * Cleans up junction tables first for contacts.
  *
  * Returns the number of entity rows actually deleted.
  *
@@ -282,24 +279,6 @@ async function purgeBatch(args: {
   try {
     await client.query('BEGIN')
 
-    let junctionRows = 0
-    let anonymisedRows = 0
-    let anonymisedByColumn: Record<string, number> = {}
-    if (entityType === 'contacts') {
-      // Same definition of "purge a contact" the two admin routes use — the
-      // list of tables and the reason for each lives in lib/contact-purge.ts,
-      // because three copies of it is three chances to drift.
-      junctionRows = await purgeContactLinkRows(client, ids)
-
-      // The records that survive the person with their link nulled (migration
-      // 100). Counted before the DELETE, because afterwards nothing can say
-      // which rows they were — and for a purge nobody watched, the audit row is
-      // the only account of it there will ever be.
-      const anonymised = await countContactAnonymisations(client, ids)
-      anonymisedRows = anonymised.total
-      anonymisedByColumn = anonymised.byColumn
-    }
-
     // Delete the entity records
     const deleted = await client.query(`DELETE FROM ${entityType} WHERE id = ANY($1)`, [ids])
     const deletedCount = deleted.rowCount ?? 0
@@ -322,9 +301,6 @@ async function purgeBatch(args: {
           requested: ids.length,
           retention_days: retentionDays,
           batch_offset: batchOffset,
-          junction_rows: junctionRows,
-          anonymised_rows: anonymisedRows,
-          anonymised_by_column: anonymisedByColumn,
           // Which rows, not just how many. Reconstructing "what did the 2am job
           // destroy" from a count alone is not possible.
           entity_ids: ids,

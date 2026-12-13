@@ -3,7 +3,8 @@ import { requireStaff } from '@/lib/access'
 import { query, pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { isAdmin } from '@/lib/permissions'
-import { RolePermissionsSchema, parseRolePermissions } from '@/lib/roles'
+import { RolePermissionsSchema, parseRolePermissions, roleShapeSql } from '@/lib/roles'
+import { saveRolePermissions } from '@/lib/role-store'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -40,16 +41,15 @@ export async function GET(request: NextRequest) {
       r.id,
       r.name,
       r.description,
-      r.permissions,
-      r.is_system,
+      ${roleShapeSql('r')} AS permissions,
+      r.is_built_in AS is_system,
       r.created_at,
       r.updated_at,
-      COUNT(u.id)::text as user_count
-    FROM user_roles r
-    LEFT JOIN users u ON u.role_id = r.id AND u.organization_id = r.organization_id
+      (SELECT COUNT(*) FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
+        WHERE ar.role_id = r.id AND ac.status <> 'deleted')::text AS user_count
+    FROM roles r
     WHERE r.organization_id = $1
-    GROUP BY r.id
-    ORDER BY r.is_system DESC, r.name ASC`,
+    ORDER BY r.is_built_in DESC, r.name ASC`,
     [orgId]
   )
 
@@ -79,14 +79,7 @@ export async function POST(request: NextRequest) {
   const orgId = await getOrgId()
 
   // Check admin permission
-  const itsmUser = await query<{ id: string }>(
-    'SELECT id FROM users WHERE email = $1 AND organization_id = $2 LIMIT 1',
-    [session.user.email, orgId]
-  )
-  if (!itsmUser[0]) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 })
-  }
-  const userIsAdmin = await isAdmin(itsmUser[0].id)
+  const userIsAdmin = await isAdmin(session.user.id)
   if (!userIsAdmin) {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
   }
@@ -100,14 +93,26 @@ export async function POST(request: NextRequest) {
   const { name, description, permissions } = parsed.data
 
   try {
-    const result = await pool.query(
-      `INSERT INTO user_roles (organization_id, name, description, permissions, is_system)
-       VALUES ($1, $2, $3, $4, false)
-       RETURNING id, name, description, permissions, is_system, created_at, updated_at`,
-      [orgId, name, description || null, JSON.stringify(permissions)]
-    )
-
-    const r = result.rows[0]
+    const client = await pool.connect()
+    let r
+    try {
+      await client.query('BEGIN')
+      const result = await client.query(
+        `INSERT INTO roles (organization_id, name, description, is_built_in, created_by)
+         VALUES ($1, $2, $3, false, $4)
+         RETURNING id, name, description, is_built_in AS is_system, created_at, updated_at`,
+        [orgId, name, description || null, session.user.id]
+      )
+      r = result.rows[0]
+      await saveRolePermissions(client, r.id, permissions)
+      await client.query('COMMIT')
+      r.permissions = permissions
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      client.release()
+    }
     return NextResponse.json({
       role: {
         id: r.id,
@@ -121,7 +126,7 @@ export async function POST(request: NextRequest) {
       },
     }, { status: 201 })
   } catch (err: unknown) {
-    if (err instanceof Error && err.message.includes('user_roles_organization_id_name_key')) {
+    if ((err as { code?: string })?.code === '23505') {
       return NextResponse.json({ error: 'A role with that name already exists' }, { status: 409 })
     }
     throw err

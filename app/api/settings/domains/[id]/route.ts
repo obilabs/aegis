@@ -2,6 +2,7 @@
  * Organization Domain API - Single Domain Operations
  */
 
+import { personTypeFor } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
 import { isAdminRequest } from '@/lib/access'
 import { auth } from '@/lib/auth'
@@ -39,18 +40,18 @@ export async function PUT(
       SET 
         domain = COALESCE($1, domain),
         domain_type = COALESCE($2, domain_type),
-        auto_contact_type = COALESCE($3, auto_contact_type),
+        auto_person_type = COALESCE($3, auto_person_type),
         description = $4,
         allow_self_registration = COALESCE($5, allow_self_registration),
         require_email_verification = COALESCE($6, require_email_verification),
         auto_approve_users = COALESCE($7, auto_approve_users),
         updated_at = NOW()
       WHERE id = $8
-      RETURNING *
+      RETURNING *, CASE auto_person_type WHEN 'staff' THEN 'employee' ELSE 'customer' END AS auto_contact_type
     `, [
       domain?.toLowerCase(),
       domain_type,
-      auto_contact_type,
+      auto_contact_type ? personTypeFor(auto_contact_type) : null,
       description,
       allow_self_registration,
       require_email_verification,

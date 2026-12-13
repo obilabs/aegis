@@ -229,7 +229,7 @@ export async function getSlaHistory(ticketId: string): Promise<SlaHistoryEntry[]
       h.id,
       fs.name as from_status_name,
       ts.name as to_status_name,
-      CONCAT(u.first_name, ' ', u.last_name) as changed_by_name,
+      u.name as changed_by_name,
       h.reason,
       COALESCE(h.sla_paused_seconds_at_change, 0) as sla_paused_seconds_at_change,
       COALESCE(h.sla_was_paused, false) as sla_was_paused,
@@ -237,7 +237,7 @@ export async function getSlaHistory(ticketId: string): Promise<SlaHistoryEntry[]
     FROM ticket_status_history h
     LEFT JOIN ticket_statuses fs ON h.from_status_id = fs.id
     JOIN ticket_statuses ts ON h.to_status_id = ts.id
-    LEFT JOIN users u ON h.changed_by = u.id
+    LEFT JOIN accounts u ON h.changed_by = u.id
     WHERE h.ticket_id = $1
     ORDER BY h.created_at ASC`,
     [ticketId]

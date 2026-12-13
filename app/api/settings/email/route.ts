@@ -48,9 +48,15 @@ export async function GET(request: NextRequest) {
       last_send_status: string | null
       last_send_error_message: string | null
     }>(
+      // Outcomes are stored as 'success' | 'failure'; the reply says
+      // 'success' | 'failed' as before.
       `SELECT provider, config_envelope, from_address, from_name, reply_to,
-              last_test_at, last_test_status, last_test_error_message,
-              last_send_at, last_send_status, last_send_error_message
+              last_test_at,
+              CASE last_test_outcome WHEN 'failure' THEN 'failed' ELSE last_test_outcome END AS last_test_status,
+              last_test_error AS last_test_error_message,
+              last_send_at,
+              CASE last_send_outcome WHEN 'failure' THEN 'failed' ELSE last_send_outcome END AS last_send_status,
+              last_send_error AS last_send_error_message
          FROM email_settings
         WHERE organization_id = $1`,
       [orgId],

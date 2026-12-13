@@ -12,7 +12,6 @@ const COMPANY_TYPES = [
   { value: 'vendor', label: 'Vendor' },
   { value: 'partner', label: 'Partner' },
   { value: 'prospect', label: 'Prospect' },
-  { value: 'internal', label: 'Internal' },
 ]
 
 const inputClass =

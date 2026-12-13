@@ -12,12 +12,7 @@ import { NextRequest, NextResponse } from 'next/server'
  * on this request — empty for session auth (where permissions are gated by the
  * UI), populated for API-key auth.
  */
-export type KeyType =
-  | 'personal'
-  | 'mtp-polling'
-  | 'delegated-write'
-  | 'standard'
-  | 'aegis-mtp-pairing'
+export type KeyType = 'personal' | 'service' | 'vendor' | 'mtp_pairing'
 
 export interface ApiAuthContext {
   userId: string
@@ -30,14 +25,13 @@ export interface ApiAuthContext {
   authMethod: 'aegis_bearer' | 'session'
   /**
    * The api_keys.key_type for the key that authenticated this request.
-   * Used by requireScope to enforce delegated-write per-call header
-   * requirements. Absent for session auth (the UI is the gate).
+   * Used by requireScope to enforce the per-call action headers on
+   * vendor and mtp_pairing keys. Absent for session auth (the UI is the gate).
    */
   keyType?: KeyType
   /**
-   * The api_keys.key_owner_user_id — the user this personal key belongs
-   * to. NULL for org-owned admin-issued keys (mtp-polling, delegated-
-   * write). Used by the audit log to record who owned the key.
+   * api_keys.account_id — the account a personal key belongs to. NULL for
+   * org-owned keys (service, vendor, mtp_pairing).
    */
   keyOwnerUserId?: string | null
 }
@@ -62,9 +56,9 @@ export function logApiKeyCall(opts: {
   /** Set only when requireScope itself returns a response (e.g., 403). */
   statusCode?: number | null
   /**
-   * Delegated-write assertion captured from the request headers. NULL
-   * for personal / mtp-polling keys and for delegated-write keys when
-   * the request omitted the headers (which would have been rejected
+   * Action headers captured from the request. NULL for personal and
+   * service keys, and for vendor / mtp_pairing keys when the request
+   * omitted the headers (which would have been rejected
    * earlier with 412 — the call still gets a row so forensic queries
    * can see attempted-without-context patterns).
    */
@@ -160,44 +154,39 @@ export async function validateApiRequest(
       const key = await queryOne<{
         id: string
         organization_id: string
-        created_by: string
-        is_active: boolean
-        is_revoked: boolean
+        created_by: string | null
+        revoked_at: string | null
         expires_at: string | null
         scopes: string[] | null
         key_type: KeyType
-        key_owner_user_id: string | null
+        account_id: string | null
       }>(
-        `SELECT id, organization_id, created_by, is_active, is_revoked,
-                expires_at, scopes, key_type, key_owner_user_id
+        `SELECT id, organization_id, created_by, revoked_at,
+                expires_at, scopes, key_type, account_id
          FROM api_keys WHERE key_hash = $1`,
         [hash]
       )
-      if (!key || !key.is_active || key.is_revoked) {
+      if (!key || key.revoked_at) {
         return NextResponse.json({ error: 'Invalid or revoked API key' }, { status: 401 })
       }
       if (key.expires_at && new Date(key.expires_at) < new Date()) {
         return NextResponse.json({ error: 'API key has expired' }, { status: 401 })
       }
 
-      // Cascade-revocation gate: if the bearer key belongs to a disabled
-      // user, refuse — regardless of the key's own state. This closes
-      // the NIST AC-12 window where a personal-key holder whose user
-      // account got cascade-disabled would still authenticate until the
-      // key's own TTL. Two paths matter here:
-      //   1. Personal key: key_owner_user_id points at the disabled user
-      //   2. Delegated-write or mtp-polling key: org-owned; no owner
-      //      user, so no user-level gate applies. Cascade doesn't touch
-      //      these — they'd be revoked by their own admin action.
-      // Skip the lookup entirely for org-owned keys (fast path).
-      if (key.key_owner_user_id) {
-        const owner = await queryOne<{ status: string | null }>(
-          `SELECT status FROM users WHERE id = $1 LIMIT 1`,
-          [key.key_owner_user_id]
+      // Owner gate: a personal key works only while its account is
+      // active. This closes the NIST AC-12 window where the holder of a
+      // personal key whose account was suspended (by hand or by a cascade
+      // revocation) would still authenticate until the key's own expiry.
+      // Org-owned keys (service, vendor, mtp_pairing) have no account; a
+      // cascade revokes those directly.
+      if (key.account_id) {
+        const owner = await queryOne<{ status: string }>(
+          `SELECT status FROM accounts WHERE id = $1 LIMIT 1`,
+          [key.account_id]
         )
-        if (owner?.status === 'disabled') {
+        if (owner?.status !== 'active') {
           return NextResponse.json(
-            { error: 'API key owner is disabled' },
+            { error: 'API key owner is not active' },
             { status: 401 }
           )
         }
@@ -205,7 +194,7 @@ export async function validateApiRequest(
 
       // Path scoping by key type (audit C4). Enforced here — the single
       // resolution point every bearer flow passes through — so a restricted
-      // key type (e.g. aegis-mtp-pairing, confined to /api/v1/mtp/*) cannot
+      // key type (e.g. mtp_pairing, confined to /api/v1/mtp/*) cannot
       // reach a disallowed endpoint regardless of how that route wires auth.
       if (!keyTypeAllowedOnPath(key.key_type, new URL(request.url).pathname)) {
         return NextResponse.json(
@@ -217,14 +206,16 @@ export async function validateApiRequest(
         )
       }
 
+      // A personal key acts as its owner; an org-owned key acts as the
+      // account that issued it.
       return {
-        userId: key.created_by,
+        userId: (key.account_id ?? key.created_by) as string,
         orgId: key.organization_id,
         keyId: key.id,
         permissions: toApiScopes(key.scopes, key.id),
         authMethod: 'aegis_bearer',
         keyType: key.key_type,
-        keyOwnerUserId: key.key_owner_user_id,
+        keyOwnerUserId: key.account_id,
       }
     }
 

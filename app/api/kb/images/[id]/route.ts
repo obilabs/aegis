@@ -32,7 +32,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (session) {
     userId = await getUserId(session.user.email).catch(() => null)
     if (userId) {
-      const r = await pool.query('SELECT contact_id FROM users WHERE id = $1', [userId])
+      const r = await pool.query('SELECT person_id AS contact_id FROM accounts WHERE id = $1', [userId])
       contactId = r.rows[0]?.contact_id ?? null
     }
   }

@@ -3,7 +3,7 @@ import { pool, queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { getUserPermissions } from '@/lib/permissions'
 import { canTriage } from '@/lib/roles'
-import { ASSIGNMENT_BOOSTS } from '@/lib/triage'
+import { computeAssignmentBoost } from '@/lib/triage'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from 'next/server'
  *
  * Smart queue endpoint. Returns tickets organized by section:
  * - mine:       assigned to the current user
- * - team:       assigned to the user's team (not to them directly)
+ * - team:       assigned to a teammate (someone on one of the user's teams)
  * - unassigned: no assignee (requires triage access)
  * - other:      all remaining open tickets (requires ticket_access = 'all')
  *
@@ -38,10 +38,10 @@ export async function GET(request: NextRequest) {
     const actionStateFilter = searchParams.get('action_state')
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)))
 
-    // Get ITSM user
+    // The signed-in account
     const itsmUser = await queryOne<{ id: string; organization_id: string }>(
-      `SELECT id, organization_id FROM users WHERE email = $1 LIMIT 1`,
-      [session.user.email]
+      `SELECT id, organization_id FROM accounts WHERE id = $1 AND organization_id = $2`,
+      [session.user.id, orgId]
     )
     if (!itsmUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
@@ -49,12 +49,16 @@ export async function GET(request: NextRequest) {
 
     const perms = await getUserPermissions(itsmUser.id)
 
-    // Get user's team IDs
-    const teamRows = await pool.query<{ team_id: string }>(
-      `SELECT team_id FROM team_members WHERE user_id = $1`,
+    // The user's teammates: everyone else on a team they belong to. A ticket
+    // is the team's when one of them is its assignee.
+    const mateRows = await pool.query<{ user_id: string }>(
+      `SELECT DISTINCT mate.user_id
+         FROM team_members mine
+         JOIN team_members mate ON mate.team_id = mine.team_id
+        WHERE mine.user_id = $1 AND mate.user_id IS NOT NULL AND mate.user_id <> $1`,
       [itsmUser.id]
     )
-    const teamIds = teamRows.rows.map((r) => r.team_id)
+    const teammateIds = mateRows.rows.map((r) => r.user_id)
 
     // Build shared query parts
     const baseSelect = `
@@ -65,7 +69,6 @@ export async function GET(request: NextRequest) {
         t.subject,
         t.priority,
         t.assigned_to,
-        t.assigned_team,
         t.created_at,
         t.updated_at,
         t.first_viewed_at,
@@ -74,9 +77,9 @@ export async function GET(request: NextRequest) {
         ts.base_status,
         ts.sla_paused,
         tt.name as type_name,
-        CONCAT(au.first_name, ' ', au.last_name) as assigned_name,
+        au.name as assigned_name,
         CONCAT(cu.first_name, ' ', cu.last_name) as contact_name,
-        cu.is_deleted as contact_is_deleted,
+        (cu.deleted_at IS NOT NULL) as contact_is_deleted,
         qs.action_state,
         qs.confidence,
         qs.base_score,
@@ -104,8 +107,8 @@ export async function GET(request: NextRequest) {
       LEFT JOIN ticket_queue_scores qs ON t.id = qs.ticket_id
       LEFT JOIN ticket_types tt_type ON t.type_id = tt_type.id
       LEFT JOIN ticket_types tt ON t.type_id = tt.id
-      LEFT JOIN users au ON t.assigned_to = au.id
-      LEFT JOIN contacts cu ON t.contact_id = cu.id
+      LEFT JOIN accounts au ON t.assigned_to = au.id
+      LEFT JOIN people cu ON t.contact_id = cu.id
       WHERE t.organization_id = $1
         AND ts.base_status != 'closed'
     `
@@ -131,15 +134,14 @@ export async function GET(request: NextRequest) {
       [orgId, itsmUser.id, limit]
     )
 
-    // Section: team (assigned to my team but not to me)
+    // Section: team (assigned to a teammate, not to me)
     let teamResult = { rows: [] as any[] }
-    if (teamIds.length > 0 && (perms.ticketAccess === 'team' || perms.ticketAccess === 'all')) {
+    if (teammateIds.length > 0 && (perms.ticketAccess === 'team' || perms.ticketAccess === 'all')) {
       teamResult = await pool.query(
         `${baseSelect} ${pauseFilter} ${actionFilter} ${schedulingFilter}
-         AND t.assigned_team = ANY($2)
-         AND (t.assigned_to IS NULL OR t.assigned_to != $3)
-         ${orderBy} LIMIT $4`,
-        [orgId, teamIds, itsmUser.id, limit]
+         AND t.assigned_to = ANY($2::uuid[])
+         ${orderBy} LIMIT $3`,
+        [orgId, teammateIds, limit]
       )
     }
 
@@ -186,15 +188,8 @@ export async function GET(request: NextRequest) {
 
     // Add assignment boost to each ticket
     const viewerId = itsmUser.id
-    const viewerTeamId = teamIds[0] || null
     function mapTicket(row: any, section: string) {
-      const assignmentBoost = !row.assigned_to
-        ? ASSIGNMENT_BOOSTS.unassigned
-        : row.assigned_to === viewerId
-          ? ASSIGNMENT_BOOSTS.assigned_to_viewer
-          : row.assigned_team && teamIds.includes(row.assigned_team)
-            ? ASSIGNMENT_BOOSTS.assigned_to_viewer_team
-            : ASSIGNMENT_BOOSTS.assigned_to_other
+      const assignmentBoost = computeAssignmentBoost(row.assigned_to, viewerId, teammateIds)
 
       return {
         id: row.id,
@@ -203,7 +198,6 @@ export async function GET(request: NextRequest) {
         subject: row.subject,
         priority: row.priority,
         assignedTo: row.assigned_to,
-        assignedTeam: row.assigned_team,
         assignedName: row.assigned_name?.trim() || null,
         contactName: row.contact_name?.trim() || null,
         contactIsDeleted: row.contact_is_deleted || false,

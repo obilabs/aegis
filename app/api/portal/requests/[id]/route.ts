@@ -37,26 +37,26 @@ export async function GET(
         sr.submitted_at, sr.approved_at, sr.rejected_at, sr.fulfilled_at,
         sr.rejection_reason, sr.fulfillment_notes, sr.ticket_id,
         sr.cancelled_at, sr.cancel_reason, sr.total_cost, sr.requester_id,
-        NULLIF(btrim(concat_ws(' ', canceller.first_name, canceller.last_name)), '') as cancelled_by_name,
+        NULLIF(btrim(canceller.name), '') as cancelled_by_name,
         sr.license_id, sr.seat_given_at, seat_lic.name as seat_license_name,
-        NULLIF(btrim(concat_ws(' ', giver.first_name, giver.last_name)), '') as seat_given_by_name,
+        NULLIF(btrim(giver.name), '') as seat_given_by_name,
         ci.name as item_name, ci.slug as item_slug, ci.description as item_description,
         ci.icon as item_icon, ci.request_form,
         ci.estimated_fulfillment_days,
         CONCAT(req.first_name, ' ', req.last_name) as requester_name,
-        req.email as requester_email, COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) as requester_department,
-        req.title as requester_title,
-        -- approved_by / rejected_by hold users ids (the approve and reject routes).
-        NULLIF(btrim(concat_ws(' ', approver.first_name, approver.last_name)), '') as approved_by_name,
-        NULLIF(btrim(concat_ws(' ', rejector.first_name, rejector.last_name)), '') as rejected_by_name
+        req.email as requester_email, (SELECT d.name FROM departments d WHERE d.id = req.department_id) as requester_department,
+        (SELECT jt.name FROM job_titles jt WHERE jt.id = req.job_title_id) as requester_title,
+        -- approved_by / rejected_by hold account ids (the approve and reject routes).
+        NULLIF(btrim(approver.name), '') as approved_by_name,
+        NULLIF(btrim(rejector.name), '') as rejected_by_name
       FROM service_requests sr
       JOIN catalog_items ci ON sr.catalog_item_id = ci.id
-      LEFT JOIN contacts req ON sr.requester_id = req.id
-      LEFT JOIN users approver ON approver.id = sr.approved_by
-      LEFT JOIN users rejector ON rejector.id = sr.rejected_by
-      LEFT JOIN users canceller ON canceller.id = sr.cancelled_by
+      LEFT JOIN people req ON sr.requester_id = req.id
+      LEFT JOIN accounts approver ON approver.id = sr.approved_by
+      LEFT JOIN accounts rejector ON rejector.id = sr.rejected_by
+      LEFT JOIN accounts canceller ON canceller.id = sr.cancelled_by
       LEFT JOIN service_licenses seat_lic ON seat_lic.id = sr.license_id
-      LEFT JOIN users giver ON giver.id = sr.seat_given_by
+      LEFT JOIN accounts giver ON giver.id = sr.seat_given_by
       WHERE sr.id = $1 AND sr.organization_id = $2
     `, [id, orgId])
 

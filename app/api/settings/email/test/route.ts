@@ -94,6 +94,18 @@ export async function POST(request: NextRequest) {
       replyTo: settings.reply_to ?? undefined,
     }
 
+    // The production send state before this test, put back below.
+    const before = await pool.query<{
+      last_send_at: Date | null
+      last_send_outcome: string | null
+      last_send_error: string | null
+    }>(
+      `SELECT last_send_at, last_send_outcome, last_send_error
+         FROM email_settings WHERE organization_id = $1`,
+      [orgId],
+    )
+    const lastSend = before.rows[0]
+
     const result = await provider.sendEmail(input, settings.config)
 
     // Audit row for the send attempt itself (separate from last_test_*).
@@ -117,19 +129,14 @@ export async function POST(request: NextRequest) {
     })
     // Override last_send_* — test sends shouldn't pollute production status.
     // recordEmailAttempt above updated last_send_*; reset it here.
-    if (settings.last_send_at) {
+    if (lastSend?.last_send_at) {
       await pool.query(
         `UPDATE email_settings
             SET last_send_at = $2,
-                last_send_status = $3,
-                last_send_error_message = $4
+                last_send_outcome = $3,
+                last_send_error = $4
           WHERE organization_id = $1`,
-        [
-          orgId,
-          settings.last_send_at,
-          settings.last_send_status,
-          settings.last_send_error_message,
-        ],
+        [orgId, lastSend.last_send_at, lastSend.last_send_outcome, lastSend.last_send_error],
       )
     }
 

@@ -20,7 +20,7 @@
  * heartbeat-audit appender on the control plane, so it stays behind
  * `getEffectiveTelemetryState()` (PRINCIPLES.md #2) exactly as before.
  *
- * Community installs carry `license_key = NULL` on `organizations` and never
+ * Community installs carry `license_key = NULL` on `aegis_organization_details` and never
  * phone home from here — there is nothing to validate. (The old self-minted
  * `AEGIS-*` key path was dead code with no server-side landing; deleted.)
  *
@@ -102,16 +102,16 @@ function parseSnapshot(raw: string | null | undefined): CachedLicenseSnapshot | 
 }
 
 /**
- * Persist the last authoritative answer into `organizations.settings`
+ * Persist the last authoritative answer into `aegis_organization_details.settings`
  * (JSONB key `license_state`). Additive write — no other settings key is
  * touched. Best-effort: a failed write never surfaces to the heartbeat.
  */
 async function storeSnapshot(orgId: string, snapshot: CachedLicenseSnapshot): Promise<void> {
   try {
     await query(
-      `UPDATE organizations
+      `UPDATE aegis_organization_details
           SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{license_state}', $1::jsonb)
-        WHERE id = $2`,
+        WHERE organization_id = $2`,
       [JSON.stringify(snapshot), orgId],
     )
   } catch (err) {
@@ -133,9 +133,11 @@ async function fireOnce(): Promise<void> {
       license_key: string | null
       license_state: string | null
     }>(
-      `SELECT id, instance_id, license_key,
-              settings #>> '{license_state}' AS license_state
-         FROM organizations LIMIT 1`,
+      `SELECT o.id, d.instance_id, d.license_key,
+              d.settings #>> '{license_state}' AS license_state
+         FROM organizations o
+         LEFT JOIN aegis_organization_details d ON d.organization_id = o.id
+        LIMIT 1`,
     )
 
     // Load the last-good snapshot once, on the first cycle, so the very

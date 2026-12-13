@@ -86,6 +86,46 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+  check-core:
+    name: Core contract (check-core)
+    runs-on: ubuntu-latest
+    # @obilabs/core's own check: it builds the core SQL and then init.sql in
+    # two scratch databases and fails if init.sql changes, drops or replaces
+    # anything the core owns, or if the installed core is not the newest
+    # published version.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: aegis
+          POSTGRES_DB: aegis
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis -d aegis"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: check-core
+        run: >-
+          node node_modules/@obilabs/core/bin/check-core.mjs
+          --database-url "postgres://aegis:aegis@localhost:5432/aegis"
+          --product-sql database/init.sql
+
   database:
     name: Database contract (audit immutability)
     runs-on: ubuntu-latest
@@ -121,15 +161,28 @@ jobs:
       - name: Install psql client
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
 
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        # For @obilabs/core: its SQL is applied before init.sql.
+        run: pnpm install --frozen-lockfile
+
       - name: Build the schema the way a fresh install does
-        # Mirrors docker-entrypoint.sh: init.sql first, then any migration not
-        # already recorded in schema_migrations (init.sql marks every migration it
-        # folds in as applied).
+        # Mirrors docker-entrypoint.sh: the core SQL (recorded as core/NNN in
+        # schema_migrations), then init.sql, then any migration not yet
+        # recorded.
         run: |
           set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -q -c "CREATE EXTENSION IF NOT EXISTS vector"
+          DATABASE_URL="postgres://aegis:aegis@localhost:5432/aegis" node scripts/apply-core.mjs
           psql -v ON_ERROR_STOP=1 -q -f database/init.sql
-          psql -v ON_ERROR_STOP=1 -q -c "CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());"
           for migration in database/migrations/*.sql; do
+            [ -e "$migration" ] || continue
             name="$(basename "$migration" .sql)"
             applied="$(psql -t -A -c "SELECT 1 FROM schema_migrations WHERE version = '$name';")"
             if [ "$applied" = "1" ]; then continue; fi
@@ -137,6 +190,14 @@ jobs:
             psql -v ON_ERROR_STOP=1 -q -f "$migration"
             psql -q -c "INSERT INTO schema_migrations (version) VALUES ('$name');"
           done
+
+      - name: Roles on the core tables
+        # lib/role-store.db.test.ts: built-in roles get lib/roles.ts's
+        # permissions and a second sync changes nothing; grants are checked
+        # by the database.
+        run: pnpm exec vitest run lib/role-store.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
       - name: Audit-log immutability + hash chain
         run: psql -v ON_ERROR_STOP=1 -f database/tests/audit-immutability.integration.test.sql
@@ -148,11 +209,18 @@ jobs:
         # whose audit write fails leaves the data where it was.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/retention-purge-audit.integration.test.sql
 
-      - name: Contact purge records what it destroys
-        # The manually triggered siblings of the retention purge, and the ones
-        # a human can reach today. Same proof: a trigger that raises on the
-        # real audit INSERT, then check the contacts are still there.
-        run: psql -v ON_ERROR_STOP=1 -f database/tests/contact-purge-audit.integration.test.sql
+      - name: Person erasure
+        # aegis_erase_person: refused unless the person is soft-deleted, not on
+        # legal hold, not the actor, and the actor is an owner or admin; clears
+        # the Aegis-only rows, keeps history pointing at the anonymised person,
+        # and erases nothing when its audit write fails.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/person-erasure.integration.test.sql
+
+      - name: Identity rows are restricted; roles decide ticket access
+        # People, companies and accounts that history names cannot be deleted
+        # (RESTRICT); a role's ticket access drives triage; only an owner or
+        # admin grants roles.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/restrict-and-roles.integration.test.sql
 
       - name: Ticket status state has one source
         # base_status is a status's state; a trigger keeps the older
@@ -167,42 +235,38 @@ jobs:
 
       - name: Item links keep their ends honest
         # item_links joins any two items, so no foreign key protects its ends;
-        # a trigger does (migration 107). Only Postgres can show it refuses a
+        # a trigger does. Only Postgres can show it refuses a
         # link across organizations or client companies, and that every added
         # or removed link reaches the audit log.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/item-links.integration.test.sql
 
       - name: The owner approves, IT does the work
-        # Migration 110: request handling (per service since 111), catalog item
-        # owners as people-role links, a contact for every user, and the
-        # requester key on contacts. Runs the migration on sample rows shaped
-        # like a 109 database and checks every row is accounted for.
+        # Request handling per service, catalog item owners as people-role
+        # links, and the requester is a person.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/owner-approves.integration.test.sql
 
       - name: Services, applications and licenses
-        # Migration 111: one service with its applications and licenses, a
+        # One service with its applications and licenses, a
         # single service owner, many license holders, software and system no
         # longer item types.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/services-model.integration.test.sql
 
       - name: Requests give seats
-        # Migration 112: the license a request's seat was given on (RESTRICT),
-        # one seat per license per person, the reason (such as "released at
-        # offboarding") in the link audit, and 112 running twice.
+        # The license a request's seat was given on (RESTRICT), one seat per
+        # license per person, the reason (such as "released at offboarding")
+        # in the link audit.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/request-seats.integration.test.sql
 
       - name: License seat kinds and device licenses
-        # Migration 113: fixed / unlimited / not entered seat counts (backfill
-        # never guesses unlimited), licenses held by people or devices, a
-        # holder of the wrong kind refused, held-by locked while there are
-        # holders, and 113 running twice.
+        # Fixed / unlimited / not entered seat counts, licenses held by people
+        # or devices, a holder of the wrong kind refused, held-by locked while
+        # there are holders.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/license-seat-kinds.integration.test.sql
 
       - name: Approval chain
-        # Migration 115: who approves is set on the service (or the
+        # Who approves is set on the service (or the
         # organization default); request handling is only who fulfils; each
         # request waiting for approval gets its current step with the reason
         # (owner, catalog item owner, manager, IT when there is no one or the
-        # requester would approve their own); one waiting step per request;
-        # 115 running twice.
+        # requester would approve their own); one waiting step per request.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/approval-chain.integration.test.sql

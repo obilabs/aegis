@@ -52,14 +52,14 @@ export function createTicketTools(pool: Pool) {
             t.updated_at,
             ts.name as status,
             tc.name as category,
-            CONCAT(u.first_name, ' ', u.last_name) as assigned_to,
-            CONCAT(c.first_name, ' ', c.last_name) as contact_name,
+            u.name as assigned_to,
+            CASE WHEN c.id IS NOT NULL THEN person_display_name(c) END as contact_name,
             c.email as contact_email
           FROM tickets t
           LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
           LEFT JOIN ticket_categories tc ON t.category_id = tc.id
-          LEFT JOIN users u ON t.assigned_to = u.id
-          LEFT JOIN contacts c ON t.contact_id = c.id
+          LEFT JOIN accounts u ON t.assigned_to = u.id
+          LEFT JOIN people c ON t.contact_id = c.id
           WHERE ${where}
           ORDER BY t.created_at DESC
           LIMIT $${idx}
@@ -99,17 +99,17 @@ export function createTicketTools(pool: Pool) {
             t.resolved_at,
             ts.name as status,
             tc.name as category,
-            CONCAT(u.first_name, ' ', u.last_name) as assigned_to,
+            u.name as assigned_to,
             u.email as assigned_email,
-            CONCAT(c.first_name, ' ', c.last_name) as contact_name,
+            CASE WHEN c.id IS NOT NULL THEN person_display_name(c) END as contact_name,
             c.email as contact_email,
-            c.phone as contact_phone,
+            c.work_phone as contact_phone,
             cl.name as company_name
           FROM tickets t
           LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
           LEFT JOIN ticket_categories tc ON t.category_id = tc.id
-          LEFT JOIN users u ON t.assigned_to = u.id
-          LEFT JOIN contacts c ON t.contact_id = c.id
+          LEFT JOIN accounts u ON t.assigned_to = u.id
+          LEFT JOIN people c ON t.contact_id = c.id
           LEFT JOIN companies cl ON c.company_id = cl.id
           WHERE t.id = $1
         `, [args.id])
@@ -127,13 +127,13 @@ export function createTicketTools(pool: Pool) {
             tr.is_internal,
             tr.created_at,
             COALESCE(
-              CONCAT(u.first_name, ' ', u.last_name),
-              CONCAT(c.first_name, ' ', c.last_name),
+              NULLIF(u.name, ''),
+              CASE WHEN c.id IS NOT NULL THEN person_display_name(c) END,
               'System'
             ) as author
           FROM ticket_replies tr
-          LEFT JOIN users u ON tr.user_id = u.id
-          LEFT JOIN contacts c ON tr.contact_id = c.id
+          LEFT JOIN accounts u ON tr.user_id = u.id
+          LEFT JOIN people c ON tr.contact_id = c.id
           WHERE tr.ticket_id = $1
           ORDER BY tr.created_at ASC
         `, [args.id])
@@ -187,7 +187,7 @@ export function createTicketTools(pool: Pool) {
         let contactId = null
         if (args.contact_email) {
           const contactResult = await pool.query(
-            'SELECT id FROM contacts WHERE organization_id = $1 AND email = $2',
+            'SELECT id FROM people WHERE organization_id = $1 AND email = $2 AND deleted_at IS NULL LIMIT 1',
             [orgId, args.contact_email]
           )
           contactId = contactResult.rows[0]?.id || null

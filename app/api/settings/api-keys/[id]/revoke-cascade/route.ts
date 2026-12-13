@@ -4,9 +4,9 @@
  * Spec: openspec/changes/msp-cascade-revocation/design.md
  *
  * Cascade-revoke an MSP firm's pairing key. All downstream child
- * api_keys are revoked, all msp_provisioned users under the pairing
- * are disabled with a key_version bump, and every Better Auth session
- * for those users is expired. The whole thing runs as one atomic
+ * api_keys are revoked, all msp_provisioned accounts under the pairing
+ * are suspended with a key_version bump, and every session for those
+ * accounts is ended. The whole thing runs as one atomic
  * audit-traceable transaction (see lib/cascade-revoke.ts).
  *
  * Two modes:
@@ -24,9 +24,9 @@
  *     60s is an eternity.
  *
  * Guards enforced here (design D6):
- *   * Target must be key_type='aegis-mtp-pairing'
+ *   * Target must be key_type='mtp_pairing'
  *   * Self-DoS guard: refuse with 409 self-dos-guard if the caller's
- *     own user record is msp_provisioned under this pairing
+ *     own account is msp_provisioned under this pairing
  *   * Admin-only
  */
 
@@ -73,27 +73,27 @@ export async function POST(
   }
   const { reason, skip_undo } = parsed.data
 
-  // Resolve session user → application users.id UUID.
+  // The session user id is the account id; confirm the account exists.
   const actor = await pool.query(
-    `SELECT id FROM users WHERE email = $1 LIMIT 1`,
-    [session.user.email],
+    `SELECT id FROM accounts WHERE id = $1 LIMIT 1`,
+    [session.user.id],
   )
   const actorUserId: string | undefined = actor.rows[0]?.id
   if (!actorUserId) {
     return NextResponse.json(
-      { error: 'Actor user not found in application users table' },
+      { error: 'Actor account not found' },
       { status: 500 },
     )
   }
 
-  // Guard 1: target must exist, belong to this org, and be aegis-mtp-pairing.
+  // Guard 1: target must exist, belong to this org, and be mtp_pairing.
   const target = await queryOne<{
     id: string
     key_type: string
     is_revoked: boolean
     name: string
   }>(
-    `SELECT id, key_type, is_revoked, name
+    `SELECT id, key_type, (revoked_at IS NOT NULL) AS is_revoked, name
        FROM api_keys
       WHERE id = $1 AND organization_id = $2`,
     [pairingKeyId, orgId],
@@ -101,10 +101,10 @@ export async function POST(
   if (!target) {
     return NextResponse.json({ error: 'API key not found' }, { status: 404 })
   }
-  if (target.key_type !== 'aegis-mtp-pairing') {
+  if (target.key_type !== 'mtp_pairing') {
     return NextResponse.json(
       {
-        error: 'Cascade revoke only applies to aegis-mtp-pairing keys',
+        error: 'Cascade revoke only applies to Aegis MTP pairing keys',
         key_type: target.key_type,
       },
       { status: 400 },
@@ -117,11 +117,11 @@ export async function POST(
     )
   }
 
-  // Guard 2: self-DoS. Would the caller's own user record be cascade-disabled?
+  // Guard 2: self-DoS. Would the caller's own account be cascade-suspended?
   const selfCheck = await pool.query(
     `SELECT 1
-       FROM users
-      WHERE id = $1
+       FROM aegis_account_details
+      WHERE account_id = $1
         AND msp_pairing_key_id = $2
         AND user_origin = 'msp_provisioned'`,
     [actorUserId, pairingKeyId],
@@ -132,7 +132,7 @@ export async function POST(
         error: 'self-dos-guard',
         message:
           'Your current user account was provisioned by this MSP pairing. ' +
-          'Revoking it would disable your own account. Re-authenticate as a ' +
+          'Revoking it would suspend your own account. Re-authenticate as a ' +
           'customer-native admin first, then retry.',
       },
       { status: 409 },

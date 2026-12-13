@@ -1,7 +1,7 @@
 /**
  * MTP pairing key utilities — issue, verify, revoke, atomic handshake.
  *
- * Storage backend: `api_keys` table with `key_type='aegis-mtp-pairing'`.
+ * Storage backend: `api_keys` table with `key_type='mtp_pairing'`.
  * The atomic-claim contract on handshake is preserved EXACTLY per
  * CLAUDE.md (the `WHERE paired_at IS NULL AND pairing_window_expires_at
  * > NOW()` predicate stays inside the UPDATE; never refactor to
@@ -18,6 +18,7 @@
  */
 
 import { timingSafeEqual } from 'crypto'
+import { isIP } from 'net'
 import { pool, queryOne } from '@/lib/db'
 import { generateApiKey, hashApiKey } from '@/lib/api-keys'
 
@@ -55,9 +56,7 @@ export interface MtpPairingRecord {
  * active pairing or null if invalid/revoked.
  *
  * Constant-time hash comparison via timingSafeEqual. The DB lookup
- * is keyed on hash; the partial index
- * `idx_api_keys_pairing_lookup` makes this O(log n) for unpaired
- * keys.
+ * is keyed on hash (unique index on api_keys.key_hash).
  */
 export async function verifyPairingKey(rawKey: string): Promise<MtpPairingRecord | null> {
   if (!rawKey.startsWith('aegis_')) return null
@@ -69,17 +68,13 @@ export async function verifyPairingKey(rawKey: string): Promise<MtpPairingRecord
     name: string
     key_hash: string
     scopes: string[]
-    is_active: boolean
-    is_revoked: boolean
     last_used_at: Date | null
   }>(
-    `SELECT id, organization_id, name, key_hash, scopes,
-            is_active, is_revoked, last_used_at
+    `SELECT id, organization_id, name, key_hash, scopes, last_used_at
        FROM api_keys
       WHERE key_hash = $1
-        AND key_type = 'aegis-mtp-pairing'
-        AND is_active = true
-        AND is_revoked = false
+        AND key_type = 'mtp_pairing'
+        AND revoked_at IS NULL
       LIMIT 1`,
     [expectedHash],
   )
@@ -101,7 +96,7 @@ export async function verifyPairingKey(rawKey: string): Promise<MtpPairingRecord
     organization_id: row.organization_id,
     display_name: row.name,
     scopes: row.scopes,
-    status: row.is_revoked ? 'revoked' : 'active',
+    status: 'active',
     last_used_at: row.last_used_at,
   }
 }
@@ -126,23 +121,27 @@ export async function issuePairing(opts: {
   const generated = generatePairingKey()
   const scopes = opts.scopes && opts.scopes.length > 0 ? opts.scopes : ['tickets:read']
 
+  // One statement writes the key and its Aegis details row, so both land
+  // or neither does.
   const inserted = await queryOne<{ id: string; pairing_window_expires_at: Date }>(
-    `INSERT INTO api_keys (
-       organization_id, name, key_hash, key_prefix,
-       scopes, permissions,
-       rate_limit, is_active, ai_context_level,
-       created_by,
-       key_type, key_owner_user_id,
-       pairing_window_expires_at
-     ) VALUES (
-       $1, $2, $3, $4,
-       $5::text[], to_jsonb($5::text[]),
-       500, true, 'technician',
-       $6,
-       'aegis-mtp-pairing', NULL,
-       NOW() + INTERVAL '15 minutes'
+    `WITH k AS (
+       INSERT INTO api_keys (
+         organization_id, name, key_hash, key_prefix,
+         scopes, rate_limit_per_minute,
+         created_by, key_type, account_id,
+         pairing_window_expires_at
+       ) VALUES (
+         $1, $2, $3, $4,
+         $5::text[], 500,
+         $6, 'mtp_pairing', NULL,
+         NOW() + INTERVAL '15 minutes'
+       )
+       RETURNING id, pairing_window_expires_at
+     ), d AS (
+       INSERT INTO aegis_api_key_details (api_key_id, ai_context_level)
+       SELECT id, 'technician' FROM k
      )
-     RETURNING id, pairing_window_expires_at`,
+     SELECT id, pairing_window_expires_at FROM k`,
     [opts.organizationId, opts.displayName, generated.hash, generated.prefix,
      scopes, opts.createdByUserId],
   )
@@ -189,6 +188,9 @@ export async function completeHandshake(opts: {
   }
 
   const expectedHash = hashPairingKey(opts.rawKey)
+  // paired_from_ip is inet; a forged or malformed header must not fail
+  // the claim, so anything that is not an IP address is stored as NULL.
+  const fromIp = opts.fromIp && isIP(opts.fromIp) ? opts.fromIp : null
 
   // Atomic claim: succeeds iff the key is active AND not yet paired
   // AND the window is still open. Diagnostic columns returned for
@@ -203,17 +205,16 @@ export async function completeHandshake(opts: {
   }>(
     `UPDATE api_keys
         SET paired_at = NOW(),
-            paired_from_ip = $2,
+            paired_from_ip = $2::inet,
             paired_user_agent = $3,
             last_used_at = NOW()
       WHERE key_hash = $1
-        AND key_type = 'aegis-mtp-pairing'
-        AND is_active = true
-        AND is_revoked = false
+        AND key_type = 'mtp_pairing'
+        AND revoked_at IS NULL
         AND paired_at IS NULL
         AND pairing_window_expires_at > NOW()
       RETURNING id, organization_id, name, key_hash, scopes, last_used_at`,
-    [expectedHash, opts.fromIp, opts.userAgent],
+    [expectedHash, fromIp, opts.userAgent],
   )
 
   if (claimed) {
@@ -240,18 +241,17 @@ export async function completeHandshake(opts: {
   const row = await queryOne<{
     paired_at: Date | null
     pairing_window_expires_at: Date | null
-    is_active: boolean
-    is_revoked: boolean
+    revoked_at: Date | null
   }>(
-    `SELECT paired_at, pairing_window_expires_at, is_active, is_revoked
+    `SELECT paired_at, pairing_window_expires_at, revoked_at
        FROM api_keys
       WHERE key_hash = $1
-        AND key_type = 'aegis-mtp-pairing'
+        AND key_type = 'mtp_pairing'
       LIMIT 1`,
     [expectedHash],
   )
 
-  if (!row || !row.is_active || row.is_revoked) return { kind: 'invalid' }
+  if (!row || row.revoked_at) return { kind: 'invalid' }
   if (row.paired_at) return { kind: 'already_paired', pairedAt: row.paired_at }
   if (row.pairing_window_expires_at && row.pairing_window_expires_at <= new Date()) {
     return { kind: 'window_closed', windowExpiresAt: row.pairing_window_expires_at }
@@ -276,9 +276,8 @@ export async function extendPairingWindow(opts: {
         SET pairing_window_expires_at = NOW() + ($3 * INTERVAL '1 minute')
       WHERE id = $1
         AND organization_id = $2
-        AND key_type = 'aegis-mtp-pairing'
-        AND is_active = true
-        AND is_revoked = false
+        AND key_type = 'mtp_pairing'
+        AND revoked_at IS NULL
         AND paired_at IS NULL
       RETURNING pairing_window_expires_at`,
     [opts.pairingId, opts.organizationId, minutes],
@@ -294,14 +293,12 @@ export async function revokePairing(opts: {
 }): Promise<boolean> {
   const updated = await queryOne<{ id: string }>(
     `UPDATE api_keys
-        SET is_revoked = true,
-            is_active = false,
-            revoked_at = NOW(),
+        SET revoked_at = NOW(),
             revoked_reason = $3
       WHERE id = $1
         AND organization_id = $2
-        AND key_type = 'aegis-mtp-pairing'
-        AND is_revoked = false
+        AND key_type = 'mtp_pairing'
+        AND revoked_at IS NULL
       RETURNING id`,
     [opts.pairingId, opts.organizationId, opts.reason],
   )

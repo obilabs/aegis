@@ -53,8 +53,8 @@ export async function POST(
 
   if (result.cancelled) {
     const actor = await pool.query(
-      `SELECT id FROM users WHERE email = $1 LIMIT 1`,
-      [session.user.email],
+      `SELECT id FROM accounts WHERE id = $1 LIMIT 1`,
+      [session.user.id],
     )
     const actorUserId = actor.rows[0]?.id
     if (actorUserId) {

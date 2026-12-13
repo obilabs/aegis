@@ -18,7 +18,7 @@
  * picker treats it as "no cap" since the wildcard grants everything.
  *
  * Optional `typeHint` prop tints the picker for the create-modal type
- * tabs: mtp-polling recommends read scopes only (no enforcement —
+ * tabs: a vendor key recommends read scopes only (no enforcement —
  * admin can still pick write if they want).
  */
 
@@ -91,7 +91,7 @@ export interface ScopePickerProps {
   /**
    * Scopes the user / owner is allowed to grant. Anything outside this
    * set is rendered disabled. If undefined, no ceiling is enforced
-   * (admin-issued mtp-polling / delegated-write).
+   * (admin-issued service / vendor / mtp_pairing keys).
    *
    * If the ceiling contains `admin:full`, the wildcard short-circuits
    * the cap — every scope becomes selectable.
@@ -101,19 +101,20 @@ export interface ScopePickerProps {
    * Hint for which scopes are typical for this key type. Renders a
    * soft "recommended" pill — not enforced, purely advisory.
    */
-  typeHint?: 'personal' | 'mtp-polling' | 'delegated-write' | 'aegis-mtp-pairing'
+  typeHint?: 'personal' | 'service' | 'vendor' | 'mtp_pairing'
   /** Disable interaction (e.g. while submitting). */
   disabled?: boolean
 }
 
 const RECOMMENDED_BY_TYPE: Record<NonNullable<ScopePickerProps['typeHint']>, AegisPermission[]> = {
   personal: [],
-  // MTP polling — read-only ticket + audit pulls for non-Aegis tools.
-  'mtp-polling': ['tickets:read', 'audit:read'],
-  'delegated-write': [],
+  service: [],
+  // Vendor — an outside firm's tool; read-only ticket + audit pulls are
+  // the usual need. Writes need the per-call action headers.
+  vendor: ['tickets:read', 'audit:read'],
   // Aegis MTP pairing — read access is the safe default; the customer
   // can grant write scopes if they want their MSP to act on tickets.
-  'aegis-mtp-pairing': ['tickets:read', 'kb:read'],
+  mtp_pairing: ['tickets:read', 'kb:read'],
 }
 
 export function ScopePicker({

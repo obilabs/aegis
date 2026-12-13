@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   // Authorization (audit C1): the vault (including its category structure) is
   // admin-only. Resolve the ITSM user for the session and gate on admin.
   const itsmUser = await queryOne<{ id: string }>(
-    'SELECT id FROM users WHERE email = $1 AND organization_id = $2 LIMIT 1',
+    "SELECT id FROM accounts WHERE lower(email) = lower($1) AND organization_id = $2 AND status <> 'deleted' LIMIT 1",
     [session.user.email, orgId]
   )
   if (!itsmUser || !(await hasPermission(itsmUser.id, 'credentials:read'))) {

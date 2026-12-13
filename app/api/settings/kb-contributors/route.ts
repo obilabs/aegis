@@ -40,8 +40,8 @@ export async function GET(request: NextRequest) {
         u.email as user_email,
         ct.email as contact_email
       FROM kb_contributors c
-      LEFT JOIN users u ON c.user_id = u.id
-      LEFT JOIN contacts ct ON c.contact_id = ct.id
+      LEFT JOIN accounts u ON c.user_id = u.id
+      LEFT JOIN people ct ON c.contact_id = ct.id
       WHERE c.organization_id = $1
       ORDER BY c.is_featured DESC, c.articles_published DESC, c.display_name ASC
     `, [organizationId])

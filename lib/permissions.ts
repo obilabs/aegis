@@ -1,8 +1,9 @@
 /**
  * Role-Based Permission System
  *
- * Reads the caller's role from user_roles.permissions (shape in lib/roles.ts):
- *   { permissions: ["tickets:read", ...], ticket_access: "own"|"team"|"all" }
+ * Reads the caller's roles from the core tables (account_roles,
+ * role_permissions, aegis_role_settings; lib/roles.ts): the union of their
+ * roles' permissions and the widest ticket access.
  *
  * Permission names are the @obilabs/core list; `admin:full` grants every
  * permission. Which tickets a role sees is the ticket_access setting, not a
@@ -11,8 +12,8 @@
 
 import { cache } from 'react'
 import type { AegisPermission } from '@obilabs/core'
-import { queryOne } from './db'
-import { canTriage, permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
+import { query, queryOne } from './db'
+import { accountRoleShapeSql, canTriage, permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
 
 export { permissionsFromRole, permits, type TicketAccess, type UserPermissions } from './roles'
 
@@ -29,17 +30,25 @@ const DEFAULT_PERMISSIONS: UserPermissions = {
 export const getUserPermissions = cache(
   async (userId: string): Promise<UserPermissions> => {
     const row = await queryOne<{ permissions: Record<string, unknown> }>(
-      `SELECT r.permissions
-       FROM users u
-       JOIN user_roles r ON u.role_id = r.id
-       WHERE u.id = $1`,
+      `SELECT ${accountRoleShapeSql('ac.id')} AS permissions
+         FROM accounts ac
+        WHERE ac.id = $1 AND ac.status = 'active'`,
       [userId]
     )
     return row?.permissions ? permissionsFromRole(row.permissions) : DEFAULT_PERMISSIONS
   }
 )
 
-/** Does the user's role grant the permission? Admins (`admin:full`) always pass. */
+/** Names of the roles the account holds. */
+export const getAccountRoleNames = cache(async (accountId: string): Promise<string[]> => {
+  const rows = await query<{ name: string }>(
+    `SELECT r.name FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+      WHERE ar.account_id = $1 ORDER BY r.name`,
+    [accountId],
+  )
+  return rows.map(r => r.name)
+})
+
 /** May this user triage? (lib/roles.ts canTriage) */
 export async function hasTriage(userId: string): Promise<boolean> {
   return canTriage(await getUserPermissions(userId))
@@ -92,20 +101,16 @@ export async function getTicketAccessFilter(
       return { clause: '', params: [] }
 
     case 'team': {
-      // Can see tickets assigned to them or their team.
-      // NOTE: tickets.assigned_team is varchar(100) holding a team UUID string
-      // (the assign route validates it as z.string().uuid()), while
-      // team_members.team_id is uuid. Compare on ::text — a bare
-      // `assigned_team IN (SELECT team_id ...)` is a varchar-vs-uuid type error
-      // that 500s EVERY team-scoped ticket query (REST list/detail + AI). Fixed
-      // 2026-07-26.
+      // Their own and their teams' tickets: assigned to them or to anyone on
+      // a team they belong to, or raised by them.
       const p1 = startParamIndex
-      const p2 = startParamIndex + 1
       return {
-        clause: `AND (${alias}.assigned_to = $${p1} OR ${alias}.assigned_team IN (
-          SELECT team_id::text FROM team_members WHERE user_id = $${p2}
-        ) OR ${alias}.created_by = $${p2})`,
-        params: [userId, userId],
+        clause: `AND (${alias}.assigned_to = $${p1} OR ${alias}.created_by = $${p1}
+          OR ${alias}.assigned_to IN (
+            SELECT mate.user_id FROM team_members mine
+              JOIN team_members mate ON mate.team_id = mine.team_id
+             WHERE mine.user_id = $${p1}))`,
+        params: [userId],
       }
     }
 
@@ -113,9 +118,8 @@ export async function getTicketAccessFilter(
       // Can only see their own tickets (created by or assigned to them)
       const p1 = startParamIndex
       return {
-        clause: `AND (${alias}.created_by = $${p1} OR ${alias}.contact_id IN (
-          SELECT id FROM contacts WHERE email = (SELECT email FROM users WHERE id = $${p1})
-        ))`,
+        clause: `AND (${alias}.created_by = $${p1}
+          OR ${alias}.contact_id = (SELECT person_id FROM accounts WHERE id = $${p1}))`,
         params: [userId],
       }
     }
@@ -158,7 +162,7 @@ export async function isEmailSenderAuthorizedForTicket(
        t.collaborators,
        u.email AS assignee_email
      FROM tickets t
-     LEFT JOIN users u ON u.id = t.assigned_to
+     LEFT JOIN accounts u ON u.id = t.assigned_to
      WHERE t.id = $1 AND t.organization_id = $2`,
     [ticketId, orgId],
   )

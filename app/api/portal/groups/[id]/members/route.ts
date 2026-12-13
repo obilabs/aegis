@@ -50,9 +50,11 @@ export async function GET(
     } else {
       // User/contact type groups
       const result = await pool.query(`
-        SELECT dgm.*, c.first_name, c.last_name, c.email, c.department_legacy as department, c.job_title
+        SELECT dgm.*, c.first_name, c.last_name, c.email, d.name as department, jt.name as job_title
         FROM dynamic_group_members dgm
-        LEFT JOIN contacts c ON dgm.contact_id = c.id
+        LEFT JOIN people c ON dgm.contact_id = c.id
+        LEFT JOIN departments d ON d.id = c.department_id
+        LEFT JOIN job_titles jt ON jt.id = c.job_title_id
         WHERE dgm.group_id = $1 AND dgm.is_active = true
         ORDER BY c.first_name, c.last_name
       `, [id])

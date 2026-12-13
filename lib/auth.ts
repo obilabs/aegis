@@ -1,13 +1,15 @@
 import { betterAuth } from 'better-auth'
 import { buildTrustedOrigins } from '@/lib/trusted-origins'
-import { twoFactor, admin, bearer, emailOTP } from 'better-auth/plugins'
+import { twoFactor, bearer, emailOTP } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
 import { createAuthMiddleware, APIError } from 'better-auth/api'
+import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
 import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
+import { prepareNewAccount } from '@/lib/new-account'
 import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
 import { resolveSecret } from '@/lib/secret-bootstrap'
 import { setupTokenFromHeaders, verifySetupToken } from '@/lib/first-run-token'
@@ -76,6 +78,11 @@ export const auth = betterAuth({
   // before: no new session for an account an administrator deactivated or a
   // cascade revoke disabled (lib/account-status.ts);
   // after: Settings > Users "Last login" (lib/last-sign-in.ts).
+  //
+  // Better Auth's user model is the core `accounts` table and every account
+  // belongs to a person: user.create.before makes the person (and, on first
+  // run, the organization) and refuses a sign-up the signup rules do not
+  // allow, whatever the method (lib/new-account.ts).
   databaseHooks: {
     session: {
       create: {
@@ -87,7 +94,18 @@ export const auth = betterAuth({
           }
         },
         after: async (session) => {
-          await recordSignIn(pool, session as { userId?: string; impersonatedBy?: string | null })
+          await recordSignIn(pool, session as { userId?: string })
+        },
+      },
+    },
+    user: {
+      create: {
+        before: async (user, ctx) => {
+          const prepared = await prepareNewAccount(pool, user, ctx?.path ?? null, isSelfSignupPermitted)
+          if (!prepared.ok) {
+            throw new APIError('FORBIDDEN', { message: prepared.message })
+          }
+          return { data: { ...user, ...prepared.fields } }
         },
       },
     },
@@ -120,10 +138,49 @@ export const auth = betterAuth({
     },
   },
 
+  // Table and column names: the core sign-in tables (accounts, auth_accounts,
+  // auth_sessions, auth_verifications, two_factor, passkeys), uuid ids.
+  user: {
+    modelName: 'accounts',
+    fields: {
+      emailVerified: 'email_verified',
+      image: 'photo_url',
+      createdAt: 'created_at',
+      updatedAt: 'updated_at',
+    },
+    additionalFields: {
+      organizationId: { type: 'string', fieldName: 'organization_id', required: false, input: false },
+      personId: { type: 'string', fieldName: 'person_id', required: false, input: false },
+      status: { type: 'string', required: false, input: false },
+    },
+  },
+
   account: {
+    modelName: 'auth_accounts',
+    fields: {
+      userId: 'account_id',
+      accountId: 'provider_account_id',
+      providerId: 'provider_id',
+      accessToken: 'access_token',
+      refreshToken: 'refresh_token',
+      idToken: 'id_token',
+      accessTokenExpiresAt: 'access_token_expires_at',
+      refreshTokenExpiresAt: 'refresh_token_expires_at',
+      createdAt: 'created_at',
+      updatedAt: 'updated_at',
+    },
     accountLinking: {
       enabled: true,
       trustedProviders: ['google'],
+    },
+  },
+
+  verification: {
+    modelName: 'auth_verifications',
+    fields: {
+      expiresAt: 'expires_at',
+      createdAt: 'created_at',
+      updatedAt: 'updated_at',
     },
   },
 
@@ -142,18 +199,38 @@ export const auth = betterAuth({
         period: 30,
         digits: 6,
       },
+      schema: {
+        twoFactor: {
+          modelName: 'two_factor',
+          fields: {
+            userId: 'account_id',
+            backupCodes: 'backup_codes',
+          },
+        },
+        user: {
+          fields: { twoFactorEnabled: 'two_factor_enabled' },
+        },
+      },
     }),
-    // Passkeys (fingerprint, face, device PIN or security key). Tables come
-    // from migration 114; the site name and origin from lib/passkey-config.ts.
+    // Passkeys (fingerprint, face, device PIN or security key), in the core
+    // `passkeys` table; the site name and origin from lib/passkey-config.ts.
     passkey({
       rpName: 'Aegis',
       rpID: passkeyRpId(),
       origin: passkeyOrigin(),
-    }),
-    admin({
-      defaultRole: 'user',
-      adminRoles: ['admin'],
-      impersonationSessionDuration: 60 * 60, // 1 hour
+      schema: {
+        passkey: {
+          modelName: 'passkeys',
+          fields: {
+            userId: 'account_id',
+            publicKey: 'public_key',
+            credentialID: 'credential_id',
+            deviceType: 'device_type',
+            backedUp: 'backed_up',
+            createdAt: 'created_at',
+          },
+        },
+      },
     }),
     bearer(),
     emailOTP({
@@ -473,6 +550,15 @@ export const auth = betterAuth({
   },
 
   session: {
+    modelName: 'auth_sessions',
+    fields: {
+      userId: 'account_id',
+      expiresAt: 'expires_at',
+      ipAddress: 'ip_address',
+      userAgent: 'user_agent',
+      createdAt: 'created_at',
+      updatedAt: 'updated_at',
+    },
     expiresIn: 60 * 60 * 24,
     updateAge: 60 * 60,
     cookieCache: {
@@ -482,19 +568,9 @@ export const auth = betterAuth({
   },
 
   advanced: {
+    database: { generateId: () => randomUUID() },
     cookiePrefix: 'better-auth',
     useSecureCookies: process.env.BETTER_AUTH_URL?.startsWith('https') ?? false,
-  },
-
-  user: {
-    additionalFields: {
-      role: {
-        type: 'string',
-        required: false,
-        defaultValue: 'user',
-        input: false,
-      },
-    },
   },
 
   // Additional trusted origins (e.g. aliases pointing at the same backend
@@ -511,12 +587,10 @@ export const auth = betterAuth({
 export type Session = typeof auth.$Infer.Session
 export type User = typeof auth.$Infer.Session.user
 
-// Helper to check if registration is allowed
-// Used by middleware and API routes
 /** Whether the account with this email has two-factor on (Better Auth's own flag). */
 async function hasTwoFactorOn(email: string): Promise<boolean> {
   const r = await pool.query<{ on: boolean }>(
-    'SELECT "twoFactorEnabled" IS TRUE AS on FROM "user" WHERE lower(email) = $1 LIMIT 1',
+    "SELECT two_factor_enabled AS on FROM accounts WHERE lower(email) = $1 AND status <> 'deleted' LIMIT 1",
     [email],
   )
   return r.rows[0]?.on === true
@@ -524,7 +598,7 @@ async function hasTwoFactorOn(email: string): Promise<boolean> {
 
 async function hasNoUsers(): Promise<boolean> {
   try {
-    const result = await pool.query('SELECT COUNT(*) as count FROM "user"')
+    const result = await pool.query('SELECT COUNT(*) as count FROM accounts')
     return parseInt(result.rows[0].count, 10) === 0
   } catch {
     // Can't tell — treat as first run so the token is still required.
@@ -538,7 +612,7 @@ export async function isRegistrationAllowed(): Promise<boolean> {
   }
   
   try {
-    const result = await pool.query('SELECT COUNT(*) as count FROM "user"')
+    const result = await pool.query('SELECT COUNT(*) as count FROM accounts')
     const userCount = parseInt(result.rows[0].count, 10)
     return userCount === 0
   } catch {

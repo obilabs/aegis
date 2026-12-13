@@ -48,7 +48,7 @@ export async function GET(
     if (item.service_id) {
       const me = await pool.query(
         `SELECT c.id, COALESCE(NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email) AS name
-           FROM users u JOIN contacts c ON c.id = u.contact_id
+           FROM accounts u JOIN people c ON c.id = u.person_id
           WHERE u.organization_id = $1 AND lower(u.email) = lower($2) LIMIT 1`,
         [orgId, session.user.email],
       )

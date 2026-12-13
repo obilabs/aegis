@@ -35,8 +35,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify job title exists and is active
+    // A job title has no department of its own; the request records none.
     const jobTitleResult = await pool.query(`
-      SELECT id, name, department FROM job_titles
+      SELECT id, name, NULL::text AS department FROM job_titles
       WHERE id = $1 AND organization_id = $2 AND is_active = true
     `, [job_title_id, orgId])
 
@@ -59,9 +60,9 @@ export async function POST(request: NextRequest) {
       (e: any) => !removedSet.has(e.id)
     )
 
-    // Find or create contact
+    // Find or create the person (a new hire is staff)
     const existingContact = await pool.query(
-      'SELECT id FROM contacts WHERE organization_id = $1 AND email = $2',
+      'SELECT id FROM people WHERE organization_id = $1 AND email = $2 ORDER BY deleted_at NULLS FIRST LIMIT 1',
       [orgId, person.email.trim()]
     )
 
@@ -70,16 +71,16 @@ export async function POST(request: NextRequest) {
       contactId = existingContact.rows[0].id
     } else {
       const newContact = await pool.query(`
-        INSERT INTO contacts (organization_id, first_name, last_name, email, title, department, is_active)
-        VALUES ($1, $2, $3, $4, $5, $6, true)
+        INSERT INTO people (organization_id, person_type, first_name, last_name, email, job_title_id, created_by)
+        VALUES ($1, 'staff', $2, $3, $4, $5, $6)
         RETURNING id
       `, [
         orgId,
         person.first_name.trim(),
         person.last_name.trim(),
         person.email.trim(),
-        jobTitle.name,
-        jobTitle.department,
+        jobTitle.id,
+        userId,
       ])
       contactId = newContact.rows[0].id
     }

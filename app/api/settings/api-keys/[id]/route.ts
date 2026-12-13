@@ -2,7 +2,7 @@
  * Admin API Key — update & revoke.
  *
  * PATCH  /api/settings/api-keys/[id] — mutate name, scopes, rate_limit, expires_at
- * DELETE /api/settings/api-keys/[id] — soft-delete (is_active = false)
+ * DELETE /api/settings/api-keys/[id] — revoke (revoked_at / revoked_by set)
  *
  * Admin only. The key hash itself can never be changed — rotation is a
  * revoke + reissue.
@@ -18,7 +18,7 @@ import { isAdminRequest } from '@/lib/access'
 import { z } from 'zod'
 import { AegisPermissionSchema } from '@/lib/roles'
 import { auth } from '@/lib/auth'
-import { queryOne } from '@/lib/db'
+import { pool, queryOne } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 
 const UpdateKeySchema = z.object({
@@ -66,6 +66,8 @@ export async function PATCH(
       return NextResponse.json({ error: 'API key not found' }, { status: 404 })
     }
 
+    // Core columns live on api_keys; ai_context_level and migrated_at live
+    // on aegis_api_key_details. Both writes go in one transaction.
     const updates: string[] = []
     const values: unknown[] = []
     let paramIndex = 1
@@ -75,48 +77,69 @@ export async function PATCH(
       updates.push(`name = $${paramIndex++}`)
       values.push(data.name)
     }
-    // Scopes — write to BOTH `scopes` (text[], enforced) and
-    // `permissions` (jsonb, legacy UI surface). Keeping the two in
-    // sync is the price of not breaking a browser tab that's open
-    // during the rollout; Chunk 4 collapses the read side.
     if (data.scopes !== undefined) {
       updates.push(`scopes = $${paramIndex++}::text[]`)
       values.push(data.scopes)
-      updates.push(`permissions = $${paramIndex++}::jsonb`)
-      values.push(JSON.stringify(data.scopes))
-    }
-    if (data.ai_context_level !== undefined) {
-      updates.push(`ai_context_level = $${paramIndex++}`)
-      values.push(data.ai_context_level)
     }
     if (data.rate_limit !== undefined) {
-      updates.push(`rate_limit = $${paramIndex++}`)
-      values.push(data.rate_limit)
+      updates.push(`rate_limit_per_minute = $${paramIndex++}`)
+      values.push(data.rate_limit || null) // 0 = no limit (NULL)
     }
     if (data.expires_at !== undefined) {
       updates.push(`expires_at = $${paramIndex++}`)
       values.push(data.expires_at)
     }
-    if (data.acknowledge_migration === true) {
-      updates.push(`migrated_at = NULL`)
-    }
+    const detailChange =
+      data.ai_context_level !== undefined || data.acknowledge_migration === true
 
-    if (updates.length === 0) {
+    if (updates.length === 0 && !detailChange) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
     }
 
-    values.push(id)
-    values.push(orgId)
-
-    const row = await queryOne(
-      `UPDATE api_keys
-          SET ${updates.join(', ')}
-        WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}
-        RETURNING id, name, key_prefix, permissions, scopes, rate_limit,
-                  expires_at, ai_context_level, key_type, key_owner_user_id,
-                  migrated_at, is_active, created_at`,
-      values,
-    )
+    const client = await pool.connect()
+    let row: unknown
+    try {
+      await client.query('BEGIN')
+      if (updates.length > 0) {
+        values.push(id)
+        values.push(orgId)
+        await client.query(
+          `UPDATE api_keys
+              SET ${updates.join(', ')}
+            WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}`,
+          values,
+        )
+      }
+      if (detailChange) {
+        // The details row may not exist yet; create it with the change.
+        await client.query(
+          `INSERT INTO aegis_api_key_details (api_key_id, ai_context_level)
+           VALUES ($1, COALESCE($2, 'end_user'))
+           ON CONFLICT (api_key_id) DO UPDATE
+              SET ai_context_level = COALESCE($2, aegis_api_key_details.ai_context_level),
+                  migrated_at = CASE WHEN $3 THEN NULL ELSE aegis_api_key_details.migrated_at END`,
+          [id, data.ai_context_level ?? null, data.acknowledge_migration === true],
+        )
+      }
+      const res = await client.query(
+        `SELECT k.id, k.name, k.key_prefix, to_jsonb(k.scopes) AS permissions, k.scopes,
+                k.rate_limit_per_minute AS rate_limit, k.expires_at,
+                COALESCE(d.ai_context_level, 'end_user') AS ai_context_level,
+                k.key_type, k.account_id AS key_owner_user_id,
+                d.migrated_at, (k.revoked_at IS NULL) AS is_active, k.created_at
+           FROM api_keys k
+           LEFT JOIN aegis_api_key_details d ON d.api_key_id = k.id
+          WHERE k.id = $1 AND k.organization_id = $2`,
+        [id, orgId],
+      )
+      row = res.rows[0] ?? null
+      await client.query('COMMIT')
+    } catch (err) {
+      await client.query('ROLLBACK')
+      throw err
+    } finally {
+      client.release()
+    }
 
     return NextResponse.json(row)
   } catch (error) {
@@ -126,7 +149,7 @@ export async function PATCH(
 }
 
 // ---------------------------------------------------------------------------
-// DELETE — soft-delete (revoke) any key in the org
+// DELETE — revoke any key in the org (the row stays for the audit trail)
 // ---------------------------------------------------------------------------
 
 export async function DELETE(
@@ -145,12 +168,16 @@ export async function DELETE(
     const { id } = await params
     const orgId = await getOrgId()
 
+    // Revoking twice keeps the first revocation's time and actor.
     const row = await queryOne(
       `UPDATE api_keys
-          SET is_active = false
+          SET revoked_at = COALESCE(revoked_at, NOW()),
+              revoked_by = CASE WHEN revoked_at IS NULL THEN $3::uuid ELSE revoked_by END,
+              revoked_reason = CASE WHEN revoked_at IS NULL THEN 'revoked by an administrator'
+                                    ELSE revoked_reason END
         WHERE id = $1 AND organization_id = $2
-        RETURNING id, name, is_active`,
-      [id, orgId],
+        RETURNING id, name, (revoked_at IS NULL) AS is_active`,
+      [id, orgId, session.user.id],
     )
 
     if (!row) {

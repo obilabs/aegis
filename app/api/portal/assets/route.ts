@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     const refs: Array<[string, string | null | undefined, string]> = [
       ['asset_types', data.type_id, 'Asset type'],
       ['companies', data.company_id, 'Company'],
-      ['contacts', data.contact_id, 'Contact'],
+      ['people', data.contact_id, 'Contact'],
       ['companies', data.owned_by_company_id, 'Owning company'],
     ]
     for (const [table, id, label] of refs) {
@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
         a.serial_number,
         a.status,
         CONCAT(c.first_name, ' ', c.last_name) as assigned_to,
-        c.is_deleted as contact_is_deleted,
+        (c.deleted_at IS NOT NULL) as contact_is_deleted,
         COALESCE(l.name, a.physical_location) as location,
         a.primary_ip,
         a.os,
@@ -107,7 +107,7 @@ export async function GET(request: NextRequest) {
         a.updated_at
       FROM assets a
       LEFT JOIN asset_types at ON a.type_id = at.id
-      LEFT JOIN contacts c ON a.contact_id = c.id
+      LEFT JOIN people c ON a.contact_id = c.id
       LEFT JOIN locations l ON a.location_id = l.id
       WHERE a.organization_id = $1
         AND a.is_deleted = false

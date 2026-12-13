@@ -45,9 +45,9 @@ export async function GET(
         a.contact_id,
         -- NULL when nobody is assigned (CONCAT alone gives ' ').
         NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), '') as contact_name,
-        c.is_deleted as contact_is_deleted,
+        (c.deleted_at IS NOT NULL) as contact_is_deleted,
         c.email as contact_email,
-        c.phone as contact_phone,
+        c.work_phone as contact_phone,
         a.company_id,
         co.name as company_name,
         a.ownership,
@@ -56,12 +56,12 @@ export async function GET(
         a.ownership_ends_on,
         a.location_id,
         COALESCE(l.name, a.physical_location) as location_name,
-        l.address as location_address,
+        l.address_line1 as location_address,
         a.created_at,
         a.updated_at
       FROM assets a
       LEFT JOIN asset_types at ON a.type_id = at.id
-      LEFT JOIN contacts c ON a.contact_id = c.id
+      LEFT JOIN people c ON a.contact_id = c.id
       LEFT JOIN companies co ON a.company_id = co.id
       LEFT JOIN companies oc ON a.owned_by_company_id = oc.id
       LEFT JOIN locations l ON a.location_id = l.id
@@ -142,7 +142,7 @@ export async function PATCH(
     const refs: Array<[string, unknown, string]> = [
       ['asset_types', data.type_id, 'Asset type'],
       ['companies', data.company_id, 'Company'],
-      ['contacts', data.contact_id, 'Contact'],
+      ['people', data.contact_id, 'Contact'],
       ['companies', data.owned_by_company_id, 'Owning company'],
     ]
     for (const [table, refId, label] of refs) {

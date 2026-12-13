@@ -33,9 +33,17 @@ export async function PATCH(
     }
 
     const result = await pool.query(
-      `UPDATE contacts SET legal_hold = $3, updated_at = NOW()
-       WHERE id = $1 AND organization_id = $2
-       RETURNING id, first_name, last_name, legal_hold`,
+      `WITH p AS (
+         SELECT id, first_name, last_name FROM people
+          WHERE id = $1 AND organization_id = $2 AND erased_at IS NULL
+       ), saved AS (
+         INSERT INTO aegis_person_details (person_id, legal_hold)
+         SELECT id, $3 FROM p
+         ON CONFLICT (person_id) DO UPDATE SET legal_hold = EXCLUDED.legal_hold, updated_at = NOW()
+         RETURNING person_id, legal_hold
+       )
+       SELECT p.id, p.first_name, p.last_name, saved.legal_hold
+         FROM p JOIN saved ON saved.person_id = p.id`,
       [id, orgId, parsed.data.legal_hold]
     )
 

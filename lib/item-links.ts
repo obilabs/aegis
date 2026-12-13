@@ -9,8 +9,11 @@
  *
  * The database also checks that both ends exist, are in the link's
  * organization and do not belong to two different client companies, sets the
- * link's company, removes a hard-deleted item's links, and writes every added
- * or removed link to the audit log. The actor for that audit row is passed
+ * link's company, removes the links of a hard-deleted Aegis item (a trigger on
+ * each Aegis item table), and writes every added or removed link to the audit
+ * log. People, companies and locations are core tables without that trigger:
+ * people and companies are only soft-deleted, and code that hard-deletes a
+ * location removes its links with removeAllLinksOf() in the same transaction. The actor for that audit row is passed
  * here and handed to the trigger through transaction settings
  * (`aegis.actor_user_id`, `aegis.actor_ip`, and since migration 112
  * `aegis.actor_reason`) in the same statement.
@@ -276,8 +279,9 @@ export async function countRelatedItems(
 
 /**
  * Remove every link of these items, on the caller's client (and so inside the
- * caller's transaction). For a purge, which must count what it removes; a
- * plain hard delete of the item does this by itself through the database.
+ * caller's transaction). For a purge, which must count what it removes, and
+ * for a hard-deleted location (core table, no trigger). A plain hard delete of
+ * an Aegis item does this by itself through the database.
  */
 export async function removeAllLinksOf(
   db: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null }> },
@@ -336,7 +340,7 @@ export async function listPeople(
   const res = await db.query(
     `SELECT l.id, l.role, c.id AS contact_id,
             NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS name,
-            c.email, co.name AS company_name, COALESCE(c.is_deleted, false) AS former
+            c.email, co.name AS company_name, c.deleted_at IS NOT NULL AS former
        FROM (
          SELECT id, b_id AS contact_id, role FROM item_links
           WHERE organization_id = $1 AND a_type = $2 AND a_id = $3 AND b_type = 'contact'
@@ -344,12 +348,12 @@ export async function listPeople(
          SELECT id, a_id, role FROM item_links
           WHERE organization_id = $1 AND b_type = $2 AND b_id = $3 AND a_type = 'contact'
        ) l
-       JOIN contacts c ON c.id = l.contact_id
+       JOIN people c ON c.id = l.contact_id
        LEFT JOIN companies co ON co.id = c.company_id
-       JOIN organizations org ON org.id = $1
+       LEFT JOIN aegis_organization_details org ON org.organization_id = $1
       WHERE l.role = ANY($4::text[])
         AND ${roleTrackedSql('org.settings', 'l.role')}
-      ORDER BY array_position($4::text[], l.role), c.is_deleted, name, l.id`,
+      ORDER BY array_position($4::text[], l.role), c.deleted_at IS NOT NULL, name, l.id`,
     [input.orgId, item.type, item.id, [...PEOPLE_ROLES]],
   )
   return res.rows.map((r: any) => ({
@@ -445,7 +449,7 @@ export async function removePerson(input: {
 
 /**
  * The user account of a service's owner: the service_owner link's contact,
- * through users.contact_id. Null when the service has no owner or the owner
+ * through accounts.person_id. Null when the service has no owner or the owner
  * has no account. Requests for the service's applications are routed through
  * lib/request-routing.ts, which skips an owner who has left.
  */
@@ -458,7 +462,8 @@ export async function serviceOwnerUserId(
   const res = await db.query(
     `SELECT u.id
        FROM item_links il
-       JOIN users u ON u.contact_id = il.a_id AND u.organization_id = il.organization_id
+       JOIN accounts u ON u.person_id = il.a_id AND u.organization_id = il.organization_id
+                      AND u.status <> 'deleted'
       WHERE il.organization_id = $1 AND il.b_type = 'service' AND il.b_id = $2
         AND il.a_type = 'contact' AND il.role = 'service_owner'
       ORDER BY u.created_at, u.id

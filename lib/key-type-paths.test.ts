@@ -2,23 +2,23 @@ import { describe, expect, it } from 'vitest'
 import { keyTypeAllowedOnPath } from './key-type-paths'
 
 describe('keyTypeAllowedOnPath (C4 pairing-key path scope)', () => {
-  it('confines an aegis-mtp-pairing key to /api/v1/mtp/*', () => {
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/mtp/tickets')).toBe(true)
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/mtp/tickets/abc')).toBe(true)
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/mtp/handshake')).toBe(true)
+  it('confines an mtp_pairing key to /api/v1/mtp/*', () => {
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/mtp/tickets')).toBe(true)
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/mtp/tickets/abc')).toBe(true)
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/mtp/handshake')).toBe(true)
   })
 
-  it('rejects an aegis-mtp-pairing key on any non-MTP path', () => {
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/tickets')).toBe(false)
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/contacts')).toBe(false)
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/assets')).toBe(false)
+  it('rejects an mtp_pairing key on any non-MTP path', () => {
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/tickets')).toBe(false)
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/contacts')).toBe(false)
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/assets')).toBe(false)
     // Must not be fooled by a lookalike prefix.
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/mtptickets')).toBe(false)
-    expect(keyTypeAllowedOnPath('aegis-mtp-pairing', '/api/v1/mtp')).toBe(false)
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/mtptickets')).toBe(false)
+    expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/mtp')).toBe(false)
   })
 
   it('does not restrict other key types', () => {
-    for (const kt of ['personal', 'mtp-polling', 'delegated-write', 'standard']) {
+    for (const kt of ['personal', 'service', 'vendor']) {
       expect(keyTypeAllowedOnPath(kt, '/api/v1/tickets')).toBe(true)
       expect(keyTypeAllowedOnPath(kt, '/api/v1/mtp/tickets')).toBe(true)
     }

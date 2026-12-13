@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
   // A restricted folder is listed only for a role with a folder_permissions
   // grant (admins bypass) — the same predicate the document list applies, so
   // the two cannot disagree about what a caller may see.
-  const access = folderAccess(ctx.perms, session.user.role)
+  const access = folderAccess(ctx.perms, ctx.roleNames)
   const folder = folderAccessFilter(access, 2, { folderId: 'f.id' })
 
   try {

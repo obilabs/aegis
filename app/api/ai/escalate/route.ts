@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
       // Rate limit check for API key requests
       if (apiKeyId) {
         const keyRow = await queryOne<{ rate_limit: number }>(
-          'SELECT rate_limit FROM api_keys WHERE id = $1',
+          'SELECT rate_limit_per_minute AS rate_limit FROM api_keys WHERE id = $1',
           [apiKeyId]
         )
         const limit = keyRow?.rate_limit ?? 0
@@ -250,7 +250,7 @@ export async function POST(request: NextRequest) {
 
     // Get the user's contact_id for the ticket
     const userContact = await queryOne<{ contact_id: string | null }>(
-      `SELECT contact_id FROM users WHERE id = $1`,
+      `SELECT person_id AS contact_id FROM accounts WHERE id = $1`,
       [userId]
     )
 

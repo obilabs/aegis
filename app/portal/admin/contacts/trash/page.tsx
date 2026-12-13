@@ -83,7 +83,7 @@ export default function ContactsTrashPage() {
       setContacts(prev => prev.filter(c => c.id !== id))
       setTotal(prev => prev - 1)
       setPurgeTarget(null)
-      setMessage({ type: 'success', text: 'Contact permanently deleted' })
+      setMessage({ type: 'success', text: 'Contact erased' })
       setTimeout(() => setMessage(null), 3000)
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message || 'Failed to purge contact' })
@@ -137,6 +137,12 @@ export default function ContactsTrashPage() {
       })
       if (!res.ok) {
         const err = await res.json()
+        // Each person is erased on their own: some may be gone already.
+        if (err.purged > 0) {
+          setSelected(new Set())
+          fetchTrash()
+          throw new Error(`${err.purged} contacts were erased, then: ${err.error}`)
+        }
         throw new Error(err.error)
       }
       const data = await res.json()
@@ -144,7 +150,7 @@ export default function ContactsTrashPage() {
       setTotal(prev => prev - data.purged)
       setSelected(new Set())
       setBulkPurgeCount(null)
-      setMessage({ type: 'success', text: `${data.purged} contacts permanently deleted` })
+      setMessage({ type: 'success', text: `${data.purged} contacts erased` })
       setTimeout(() => setMessage(null), 3000)
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message || 'Failed to purge contacts' })

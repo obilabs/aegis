@@ -90,7 +90,7 @@ export async function POST(
     if (guard instanceof NextResponse) return guard
 
     const itsmUser = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT id FROM accounts WHERE email = $1 LIMIT 1`,
       [session.user.email]
     )
     if (!itsmUser) {

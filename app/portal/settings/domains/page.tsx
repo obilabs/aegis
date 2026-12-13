@@ -385,11 +385,8 @@ export default function DomainsSettingsPage() {
                   onChange={(e) => setFormData({ ...formData, auto_contact_type: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:ring-2 focus:ring-brand-500"
                 >
-                  <option value="employee">Employee</option>
-                  <option value="contractor">Contractor</option>
-                  <option value="vendor">Vendor</option>
-                  <option value="customer">Customer</option>
-                  <option value="partner">Partner</option>
+                  <option value="employee">Employee (staff)</option>
+                  <option value="customer">Contact (customer, vendor or partner)</option>
                 </select>
               </div>
 

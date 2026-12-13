@@ -149,7 +149,7 @@ export async function POST(
     // A new role goes to a current contact; someone who has left keeps the
     // roles they held but is not given new ones.
     const contact = await pool.query(
-      'SELECT 1 FROM contacts WHERE id = $1 AND organization_id = $2 AND COALESCE(is_deleted, false) = false',
+      'SELECT 1 FROM people WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
       [body.contactId, r.ctx.orgId],
     )
     if (contact.rows.length === 0) return NextResponse.json({ error: 'Contact not found' }, { status: 400 })

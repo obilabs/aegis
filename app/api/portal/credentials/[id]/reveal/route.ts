@@ -16,8 +16,8 @@ export async function POST(
   const { session, userId, orgId } = ctx
 
   // Authorization (audit C1): revealing decrypts infrastructure secrets. Org
-  // scope alone is NOT enough — a customer/vendor portal login has a users
-  // row too. Gate on admin OR the credentials permissions (granted to
+  // scope alone is NOT enough — a customer/vendor portal login has an
+  // account too. Gate on admin OR the credentials permissions (granted to
   // admin and technician by default; admins can grant it to any custom role).
   if (!(await hasPermission(userId, 'credentials:read'))) {
     return NextResponse.json({ error: 'Credential vault access required' }, { status: 403 })

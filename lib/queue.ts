@@ -137,7 +137,7 @@ export async function registerTelemetryJob(): Promise<void> {
 
     // Find all orgs with Tier 2 telemetry
     const orgs = await dbQuery<{ id: string }>(
-      'SELECT id FROM organizations WHERE telemetry_tier >= 2'
+      'SELECT organization_id AS id FROM aegis_organization_details WHERE telemetry_tier >= 2'
     )
 
     for (const org of orgs) {
@@ -169,12 +169,45 @@ export async function registerEmbeddingWorker(): Promise<void> {
     const { generateEmbedding } = await import('./embeddings')
     const { chunkText } = await import('./chunking')
 
+    // A person's vector lives in aegis_person_embeddings (a row may not exist
+    // yet); the other tables carry their own embedding columns.
+    const writeEmbedding = (
+      status: 'processing' | 'complete' | 'failed',
+      done?: { vector: string | null; model: string | null },
+    ) => {
+      if (table === 'contacts') {
+        return dbPool.query(
+          `INSERT INTO aegis_person_embeddings (person_id, embedding_status, embedding, embedding_model, embedded_at)
+           VALUES ($1, $2, $3::vector, $4, CASE WHEN $5::boolean THEN NOW() END)
+           ON CONFLICT (person_id) DO UPDATE
+             SET embedding_status = EXCLUDED.embedding_status,
+                 embedding = CASE WHEN $5::boolean THEN EXCLUDED.embedding ELSE aegis_person_embeddings.embedding END,
+                 embedding_model = CASE WHEN $5::boolean THEN EXCLUDED.embedding_model ELSE aegis_person_embeddings.embedding_model END,
+                 embedded_at = CASE WHEN $5::boolean THEN EXCLUDED.embedded_at ELSE aegis_person_embeddings.embedded_at END`,
+          [id, status, done?.vector ?? null, done?.model ?? null, !!done],
+        )
+      }
+      if (!done) {
+        return dbPool.query(`UPDATE ${table} SET embedding_status = $2 WHERE id = $1`, [id, status])
+      }
+      if (done.vector === null) {
+        return dbPool.query(
+          `UPDATE ${table} SET embedding_status = $2, embedded_at = NOW() WHERE id = $1`, [id, status])
+      }
+      return dbPool.query(
+        `UPDATE ${table}
+         SET embedding = $1::vector,
+             embedding_status = $4,
+             embedding_model = $2,
+             embedded_at = NOW()
+         WHERE id = $3`,
+        [done.vector, done.model, id, status],
+      )
+    }
+
     try {
       // Mark as processing
-      await dbPool.query(
-        `UPDATE ${table} SET embedding_status = 'processing' WHERE id = $1`,
-        [id]
-      )
+      await writeEmbedding('processing')
 
       // Get the text content to embed
       let textContent: string | null = null
@@ -199,7 +232,9 @@ export async function registerEmbeddingWorker(): Promise<void> {
         }
       } else if (table === 'contacts') {
         const result = await dbPool.query(
-          `SELECT first_name, last_name, email, title, notes FROM contacts WHERE id = $1`,
+          `SELECT p.first_name, p.last_name, p.email, jt.name AS title, p.notes
+             FROM people p LEFT JOIN job_titles jt ON jt.id = p.job_title_id
+            WHERE p.id = $1`,
           [id]
         )
         if (result.rows[0]) {
@@ -212,10 +247,7 @@ export async function registerEmbeddingWorker(): Promise<void> {
       }
 
       if (!textContent?.trim()) {
-        await dbPool.query(
-          `UPDATE ${table} SET embedding_status = 'complete', embedded_at = NOW() WHERE id = $1`,
-          [id]
-        )
+        await writeEmbedding('complete', { vector: null, model: null })
         return
       }
 
@@ -234,15 +266,7 @@ export async function registerEmbeddingWorker(): Promise<void> {
 
       // Write the embedding vector
       const vectorStr = `[${embedding.join(',')}]`
-      await dbPool.query(
-        `UPDATE ${table}
-         SET embedding = $1::vector,
-             embedding_status = 'complete',
-             embedding_model = $2,
-             embedded_at = NOW()
-         WHERE id = $3`,
-        [vectorStr, modelName, id]
-      )
+      await writeEmbedding('complete', { vector: vectorStr, model: modelName })
 
       // For KB articles, also generate chunks and embed them
       if (table === 'kb_articles') {
@@ -278,10 +302,7 @@ export async function registerEmbeddingWorker(): Promise<void> {
       console.error(`[Embedding] Failed for ${table}/${id}:`, error)
 
       // Mark as failed
-      await dbPool.query(
-        `UPDATE ${table} SET embedding_status = 'failed' WHERE id = $1`,
-        [id]
-      ).catch(() => {})
+      await writeEmbedding('failed').catch(() => {})
 
       throw error // pg-boss will retry
     }
@@ -352,13 +373,14 @@ export async function queueBulkEmbedding(organizationId: string): Promise<{ queu
     queued++
   }
 
-  // Contacts
+  // People
   const contacts = await dbPool.query(
-    `SELECT id FROM contacts
-     WHERE organization_id = $1
-       AND is_deleted = false
-       AND (embedding_status IS NULL OR embedding_status IN ('pending', 'failed', 'stale'))
-     ORDER BY created_at DESC
+    `SELECT p.id FROM people p
+       LEFT JOIN aegis_person_embeddings e ON e.person_id = p.id
+     WHERE p.organization_id = $1
+       AND p.deleted_at IS NULL
+       AND (e.embedding_status IS NULL OR e.embedding_status IN ('pending', 'failed', 'stale'))
+     ORDER BY p.created_at DESC
      LIMIT 1000`,
     [organizationId]
   )

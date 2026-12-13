@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     const orgId = await getOrgId()
 
     const itsmUser = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT id FROM accounts WHERE email = $1 LIMIT 1`,
       [session.user.email]
     )
     if (!itsmUser) {
@@ -47,11 +47,11 @@ export async function GET(request: Request) {
         d.id, d.delegator_id, d.delegate_id,
         d.scope, d.reason, d.starts_at, d.ends_at,
         d.is_active, d.created_at,
-        CONCAT(dr.first_name, ' ', dr.last_name) as delegator_name,
-        CONCAT(de.first_name, ' ', de.last_name) as delegate_name
+        dr.name as delegator_name,
+        de.name as delegate_name
       FROM user_delegations d
-      JOIN users dr ON d.delegator_id = dr.id
-      JOIN users de ON d.delegate_id = de.id
+      JOIN accounts dr ON d.delegator_id = dr.id
+      JOIN accounts de ON d.delegate_id = de.id
       WHERE d.organization_id = $1
         AND (d.delegator_id = $2 OR d.delegate_id = $2)
         AND d.is_active = true
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
     const orgId = await getOrgId()
 
     const itsmUser = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT id FROM accounts WHERE email = $1 LIMIT 1`,
       [session.user.email]
     )
     if (!itsmUser) {
@@ -130,7 +130,7 @@ export async function POST(request: NextRequest) {
 
     // Validate delegate exists in same org
     const delegate = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE id = $1 AND organization_id = $2`,
+      `SELECT id FROM accounts WHERE id = $1 AND organization_id = $2`,
       [delegate_id, orgId]
     )
     if (!delegate) {

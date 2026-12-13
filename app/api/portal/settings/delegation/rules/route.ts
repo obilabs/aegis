@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
       SELECT
         dr.id, dr.name, dr.description,
         dr.delegator_type, dr.delegator_id,
-        CONCAT(u.first_name, ' ', u.last_name) as delegator_name,
+        u.name as delegator_name,
         dr.action, dr.target_scope,
         dr.target_group_id,
         dr.requires_justification,
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
         dr.starts_at, dr.ends_at,
         dr.created_at
       FROM delegation_rules dr
-      LEFT JOIN users u ON dr.delegator_id = u.id
+      LEFT JOIN accounts u ON dr.delegator_id = u.id
       WHERE dr.organization_id = $1
       ORDER BY dr.name ASC
     `, [orgId])

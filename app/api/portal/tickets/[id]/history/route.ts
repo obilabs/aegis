@@ -48,7 +48,7 @@ export async function GET(
         tfc.change_source,
         tfc.change_reason,
         tfc.created_at,
-        COALESCE(CONCAT(u.first_name, ' ', u.last_name), ba.name, 'System') as actor_name,
+        COALESCE(NULLIF(btrim(u.name), ''), 'System') as actor_name,
         u.email as actor_email,
         -- An MSP-driven change has changed_by NULL (the actor is external), so
         -- the COALESCE above resolved to the literal 'System'. That is not just
@@ -62,8 +62,7 @@ export async function GET(
            ELSE 'system'
          END) as actor_type
       FROM ticket_field_changes tfc
-      LEFT JOIN users u ON tfc.changed_by = u.id
-      LEFT JOIN "user" ba ON tfc.changed_by::text = ba.id
+      LEFT JOIN accounts u ON tfc.changed_by = u.id
       WHERE tfc.ticket_id = $1 AND tfc.organization_id = $2
       ORDER BY tfc.created_at DESC
     `, [ticketId, orgId])
@@ -107,11 +106,11 @@ export async function GET(
         }
       } else if (row.field_name === 'assigned_to') {
         if (row.old_value) {
-          const old = await pool.query("SELECT CONCAT(first_name, ' ', last_name) as name FROM users WHERE id = $1", [row.old_value])
+          const old = await pool.query('SELECT name FROM accounts WHERE id = $1', [row.old_value])
           event.old_display = old.rows[0]?.name || row.old_value
         }
         if (row.new_value) {
-          const nw = await pool.query("SELECT CONCAT(first_name, ' ', last_name) as name FROM users WHERE id = $1", [row.new_value])
+          const nw = await pool.query('SELECT name FROM accounts WHERE id = $1', [row.new_value])
           event.new_display = nw.rows[0]?.name || row.new_value
         }
       }
@@ -131,13 +130,13 @@ export async function GET(
         tr.created_at,
         tr.is_internal,
         COALESCE(
-          CONCAT(u.first_name, ' ', u.last_name),
-          CONCAT(c.first_name, ' ', c.last_name),
+          NULLIF(btrim(u.name), ''),
+          NULLIF(btrim(CONCAT(c.first_name, ' ', c.last_name)), ''),
           'Unknown'
         ) as actor_name
       FROM ticket_replies tr
-      LEFT JOIN users u ON tr.user_id = u.id
-      LEFT JOIN contacts c ON tr.contact_id = c.id
+      LEFT JOIN accounts u ON tr.user_id = u.id
+      LEFT JOIN people c ON tr.contact_id = c.id
       WHERE tr.ticket_id = $1
         AND (tr.is_internal = false OR $2::boolean)
       ORDER BY tr.created_at DESC

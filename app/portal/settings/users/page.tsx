@@ -27,7 +27,7 @@ interface User {
   last_name: string
   role_id: string | null
   role_name: string | null
-  status: 'active' | 'inactive' | 'suspended'
+  status: 'active' | 'invited' | 'suspended' | 'locked'
   contact_id: string | null
   auth_method: string
   last_login_at: string | null
@@ -49,7 +49,8 @@ interface Role {
 
 const STATUS_CONFIG: Record<string, { label: string; classes: string }> = {
   active: { label: 'Active', classes: 'bg-green-500/10 text-green-400' },
-  inactive: { label: 'Inactive', classes: 'bg-slate-700 text-slate-400' },
+  invited: { label: 'Invited', classes: 'bg-slate-700 text-slate-400' },
+  locked: { label: 'Locked', classes: 'bg-amber-500/10 text-amber-400' },
   suspended: { label: 'Suspended', classes: 'bg-red-500/10 text-red-400' },
 }
 
@@ -138,7 +139,7 @@ export default function UsersPage() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/users')
+      const res = await fetch('/api/portal/users?all=true')
       if (!res.ok) throw new Error('Failed to fetch users')
       const data = await res.json()
       setUsers(data.users)
@@ -157,7 +158,7 @@ export default function UsersPage() {
       const active = (data.apiKeys || [])
         .filter(
           (k: { key_type: string; is_active: boolean }) =>
-            k.key_type === 'aegis-mtp-pairing' && k.is_active,
+            k.key_type === 'mtp_pairing' && k.is_active,
         )
         .map((k: { id: string; name: string }) => ({ id: k.id, name: k.name }))
       setPairingKeys(active)
@@ -281,7 +282,7 @@ export default function UsersPage() {
   }
 
   const handleToggleStatus = async (user: User) => {
-    const newStatus = user.status === 'active' ? 'inactive' : 'active'
+    const newStatus = user.status === 'active' ? 'suspended' : 'active'
     setSaving(true)
     setError(null)
     try {
@@ -332,7 +333,7 @@ export default function UsersPage() {
   }
 
   const activeCount = users.filter((u) => u.status === 'active').length
-  const inactiveCount = users.filter((u) => u.status === 'inactive').length
+  const invitedCount = users.filter((u) => u.status === 'invited').length
   const suspendedCount = users.filter((u) => u.status === 'suspended').length
 
   return (
@@ -389,8 +390,8 @@ export default function UsersPage() {
           <div className="text-2xl font-bold text-slate-100 mt-1">{activeCount}</div>
         </div>
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-4">
-          <div className="text-sm text-slate-400">Inactive</div>
-          <div className="text-2xl font-bold text-slate-100 mt-1">{inactiveCount}</div>
+          <div className="text-sm text-slate-400">Invited</div>
+          <div className="text-2xl font-bold text-slate-100 mt-1">{invitedCount}</div>
         </div>
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-4">
           <div className="text-sm text-slate-400">Suspended</div>
@@ -418,7 +419,7 @@ export default function UsersPage() {
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
+            <option value="invited">Invited</option>
             <option value="suspended">Suspended</option>
           </select>
           <ChevronDownIcon className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500 pointer-events-none" />
@@ -478,7 +479,7 @@ export default function UsersPage() {
               </thead>
               <tbody className="divide-y divide-slate-800/50">
                 {filteredUsers.map((user) => {
-                  const statusCfg = STATUS_CONFIG[user.status] || STATUS_CONFIG.inactive
+                  const statusCfg = STATUS_CONFIG[user.status] || STATUS_CONFIG.invited
                   const isEditing = editingUserId === user.id
 
                   return (
@@ -592,6 +593,8 @@ export default function UsersPage() {
                               <KeyIcon className="h-4 w-4" />
                             </button>
                           )}
+                          {/* An invited account becomes active when the person sets a password. */}
+                          {user.status !== 'invited' && (
                           <button
                             onClick={() => handleToggleStatus(user)}
                             disabled={saving}
@@ -600,7 +603,7 @@ export default function UsersPage() {
                                 ? 'text-slate-400 hover:text-red-400 hover:bg-slate-800'
                                 : 'text-slate-400 hover:text-green-400 hover:bg-slate-800'
                             }`}
-                            title={user.status === 'active' ? 'Deactivate user' : 'Activate user'}
+                            title={user.status === 'active' ? 'Suspend user' : 'Reactivate user'}
                           >
                             {user.status === 'active' ? (
                               <XCircleIcon className="h-4 w-4" />
@@ -608,6 +611,7 @@ export default function UsersPage() {
                               <CheckCircleIcon className="h-4 w-4" />
                             )}
                           </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -738,7 +742,7 @@ export default function UsersPage() {
               </div>
 
               {/* Provisioning MSP firm — only shown when at least one
-                  active aegis-mtp-pairing key exists. Selecting one
+                  active Aegis MTP pairing key exists. Selecting one
                   binds this user to that MSP; revoking the MSP later
                   cascade-disables the account (msp-cascade-revocation
                   spec). */}

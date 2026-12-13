@@ -2,12 +2,14 @@ import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
+import { coreCompanyType } from '@/lib/people-sql'
+import { COMPANY_REQUEST_TYPES, INTERNAL_COMPANY_REFUSAL } from '@/lib/people-directory'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
 const quickCreateSchema = z.object({
   name: z.string().min(1).max(200),
-  type: z.enum(['internal', 'client', 'customer', 'vendor', 'partner', 'prospect']).default('customer'),
+  type: z.enum(COMPANY_REQUEST_TYPES).default('customer'),
 })
 
 export async function POST(request: NextRequest) {
@@ -28,12 +30,15 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data
+    if (data.type === 'internal') {
+      return NextResponse.json({ error: INTERNAL_COMPANY_REFUSAL }, { status: 400 })
+    }
 
     const result = await pool.query(`
-      INSERT INTO companies (organization_id, name, type, is_active)
-      VALUES ($1, $2, $3, true)
-      RETURNING id, name, type
-    `, [orgId, data.name.trim(), data.type])
+      INSERT INTO companies (organization_id, name, company_type)
+      VALUES ($1, $2, $3)
+      RETURNING id, name, company_type AS type
+    `, [orgId, data.name.trim(), coreCompanyType(data.type)])
 
     return NextResponse.json(result.rows[0], { status: 201 })
   } catch (error: any) {

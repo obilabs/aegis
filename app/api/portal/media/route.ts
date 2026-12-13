@@ -17,9 +17,9 @@ export async function GET(request: NextRequest) {
   try {
     const assets = await query(
       `SELECT pa.id, pa.file_name, pa.file_type, pa.file_size, pa.alt_text, pa.storage_key, pa.created_at,
-        COALESCE(u.first_name || ' ' || u.last_name, u.email) AS uploaded_by_name
+        COALESCE(NULLIF(u.name, ''), u.email) AS uploaded_by_name
        FROM public_assets pa
-       LEFT JOIN users u ON pa.uploaded_by = u.id
+       LEFT JOIN accounts u ON pa.uploaded_by = u.id
        WHERE pa.organization_id = $1
        ORDER BY pa.created_at DESC`,
       [orgId]

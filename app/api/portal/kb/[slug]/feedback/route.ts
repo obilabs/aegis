@@ -18,7 +18,7 @@ const bodySchema = z.object({ is_helpful: z.boolean() }).strict()
 /** The article, if it is published and this person may read it. */
 async function findArticle(orgId: string, userId: string, slug: string) {
   const contact = await pool.query<{ contact_id: string | null }>(
-    `SELECT contact_id FROM users WHERE id = $1`, [userId],
+    `SELECT person_id AS contact_id FROM accounts WHERE id = $1`, [userId],
   )
   const viewer = await resolveKbViewer(userId, contact.rows[0]?.contact_id ?? null)
   const vis = kbVisibilityPredicate(viewer, { alias: 'a', startIndex: 3 })

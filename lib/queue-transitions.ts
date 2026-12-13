@@ -79,14 +79,14 @@ export async function getEscalationContext(
        ttq.reason,
        ttq.created_at AS escalated_at,
        COALESCE(
-         u.first_name || ' ' || u.last_name,
+         NULLIF(btrim(u.name), ''),
          ak.name,
          'system'
        ) AS escalated_by_display
        FROM ticket_queue_transitions ttq
        JOIN tickets t ON t.id = ttq.ticket_id
        LEFT JOIN ticket_queues fq ON fq.id = ttq.from_queue_id
-       LEFT JOIN users u ON u.id = ttq.changed_by_user_id
+       LEFT JOIN accounts u ON u.id = ttq.changed_by_user_id
        LEFT JOIN api_keys ak ON ak.id = ttq.changed_via_pairing_key_id
       WHERE ttq.ticket_id = $1
         AND ttq.to_queue_id = t.queue_id

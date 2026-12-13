@@ -26,7 +26,7 @@ export async function register() {
       console.error('[instrumentation] Failed to start alive ping:', err)
     }
 
-    // First-run setup token: while no organization exists, generate (or load)
+    // First-run setup token: while setup is not complete, generate (or load)
     // the one-time token and print it to the log so the operator can claim the
     // instance. See lib/first-run-token.ts.
     try {
@@ -37,6 +37,15 @@ export async function register() {
       }
     } catch (err) {
       console.error('[instrumentation] Setup token check failed:', err)
+    }
+
+    // Core's built-in roles get the permissions lib/roles.ts gives them
+    // (idempotent: a second start changes nothing). See lib/role-store.ts.
+    try {
+      const { syncBuiltInRolesAtStartup } = await import('./lib/role-store')
+      await syncBuiltInRolesAtStartup()
+    } catch (err) {
+      console.error('[instrumentation] Built-in role sync failed:', err)
     }
 
     // AI provider keys saved before they were sealed are sealed now (idempotent).

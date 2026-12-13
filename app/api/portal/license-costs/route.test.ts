@@ -94,7 +94,7 @@ function seatRows(only: string[] | null) {
 async function fakeQuery(sql: string, params: unknown[] = []) {
   const s = sql.replace(/\s+/g, ' ')
   if (/^ ?(BEGIN|COMMIT|ROLLBACK)/.test(s) || /pg_advisory_xact_lock/.test(s)) return { rows: [], rowCount: 0 }
-  if (/SELECT contact_id FROM users/.test(s)) {
+  if (/SELECT person_id AS contact_id FROM accounts/.test(s)) {
     const u = Object.entries(users).find(([k]) => id(900 + Object.keys(users).indexOf(k)) === params[0])
     return { rows: u ? [{ contact_id: u[1].contact }] : [], rowCount: u ? 1 : 0 }
   }
@@ -103,7 +103,7 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     return { rows, rowCount: rows.length }
   }
   if (/AS department_name, c\.job_title_id/.test(s)) {
-    const everyone = /contact_type = 'employee'/.test(s)
+    const everyone = /person_type = 'staff'/.test(s)
     const rows = people.filter(p => everyone
       ? (!p.former || (params[1] as string[]).includes(p.id))
       : (params[1] as string[]).includes(p.id) && (params[2] as string[]).includes(p.department_id as string))
@@ -114,7 +114,7 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
       }))
     return { rows, rowCount: rows.length }
   }
-  if (/FROM contacts c/.test(s)) {
+  if (/FROM people c\b/.test(s)) {
     const ids = params[1] as string[]
     const rows = people.filter(p => ids.includes(p.id)).map(p => ({
       id: p.id, name: p.first, email: null, former: p.former, department_id: p.department_id,
@@ -122,7 +122,7 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     }))
     return { rows, rowCount: rows.length }
   }
-  if (/FROM contacts WHERE organization_id/.test(s)) {
+  if (/FROM people WHERE organization_id/.test(s)) {
     return { rows: people.map(({ id: pid, reports_to_id, department_id, former }) => ({ id: pid, reports_to_id, department_id, former })) }
   }
   if (/FROM departments WHERE organization_id/.test(s)) return { rows: departments }
@@ -130,12 +130,12 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     const hit = audit.some(a => a.userId === params[1] && a.action === 'license_costs.view_all')
     return { rows: hit ? [{}] : [], rowCount: hit ? 1 : 0 }
   }
-  // Before the "user" lookup: the audit INSERT names the actor with a sub-select on "user".
+  // Before the account lookup: the audit INSERT may name the actor with a sub-select.
   if (/INSERT INTO audit_log/.test(s)) {
     audit.push({ userId: params[1] as string, action: params[5] as string })
     return { rows: [], rowCount: 1 }
   }
-  if (/FROM "user"/.test(s)) return { rows: [{ name: 'Someone' }], rowCount: 1 }
+  if (/FROM accounts WHERE id::text = \$1/.test(s)) return { rows: [{ name: 'Someone' }], rowCount: 1 }
   throw new Error(`unexpected query: ${s.slice(0, 120)}`)
 }
 

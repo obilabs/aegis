@@ -2,7 +2,7 @@
  * Path-prefix restriction by API key type (audit C4).
  *
  * A key type listed here may ONLY authenticate requests whose path starts with
- * the given prefix. An `aegis-mtp-pairing` key is issued for one specific MTP
+ * the given prefix. An `mtp_pairing` key is issued for one specific MTP
  * integration and must be confined to the MTP surface — otherwise a pairing
  * key carrying the default `tickets:read` would authenticate e.g.
  * `GET /api/v1/tickets` (full, unredacted ticket bodies + requester emails)
@@ -16,7 +16,7 @@
  */
 
 export const KEY_TYPE_PATH_PREFIX: Record<string, string> = {
-  'aegis-mtp-pairing': '/api/v1/mtp/',
+  mtp_pairing: '/api/v1/mtp/',
 }
 
 /**

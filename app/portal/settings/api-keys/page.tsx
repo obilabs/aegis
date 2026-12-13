@@ -14,8 +14,8 @@
  * Admin surface:
  *   - org-wide list (with owner email, type, scopes, migration flag)
  *   - filter by type / owner
- *   - create modal with a Personal / MTP polling / Delegated-write
- *     radio at top; fields adapt to the type
+ *   - create modal with a Service / Vendor / Aegis MTP pairing radio
+ *     at top; fields adapt to the type
  *   - org-wide "verify migrated scopes" banner with dismiss action
  *
  * Non-admin (self-service) surface:
@@ -53,20 +53,18 @@ import { Button } from '@/components/ui/Button'
 // Types
 // ---------------------------------------------------------------------------
 
-type KeyType =
-  | 'personal'
-  | 'mtp-polling'
-  | 'delegated-write'
-  | 'standard'
-  | 'aegis-mtp-pairing'
+type KeyType = 'personal' | 'service' | 'vendor' | 'mtp_pairing'
+type OrgKeyType = Exclude<KeyType, 'personal'>
+const KEY_TYPES: readonly KeyType[] = ['personal', 'service', 'vendor', 'mtp_pairing']
 
 interface ApiKey {
   id: string
   name: string
   key_prefix: string
-  permissions: AegisPermission[] | string[] // legacy column, kept for back-compat
+  permissions: AegisPermission[] | string[] // same list as scopes
   scopes: AegisPermission[] | null
-  rate_limit: number
+  /** Requests per minute; null = no limit. */
+  rate_limit: number | null
   expires_at: string | null
   last_used_at: string | null
   is_active: boolean
@@ -88,26 +86,30 @@ interface CascadePreview {
 
 const TYPE_LABEL: Record<KeyType, string> = {
   personal: 'Personal',
-  'mtp-polling': 'MTP polling',
-  'delegated-write': 'Delegated write',
-  standard: 'Standard (legacy)',
-  'aegis-mtp-pairing': 'Aegis MTP pairing',
+  service: 'Service',
+  vendor: 'Vendor (writes need action headers)',
+  mtp_pairing: 'Aegis MTP pairing',
 }
 
 const TYPE_COLOR: Record<KeyType, string> = {
   personal: 'bg-blue-500/10 text-blue-300 border-blue-500/30',
-  'mtp-polling': 'bg-purple-500/10 text-purple-300 border-purple-500/30',
-  'delegated-write': 'bg-amber-500/10 text-amber-300 border-amber-500/30',
-  standard: 'bg-slate-500/10 text-slate-300 border-slate-500/30',
-  'aegis-mtp-pairing': 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
+  service: 'bg-slate-500/10 text-slate-300 border-slate-500/30',
+  vendor: 'bg-amber-500/10 text-amber-300 border-amber-500/30',
+  mtp_pairing: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
 }
 
 const TYPE_ICON: Record<KeyType, typeof UserIcon> = {
   personal: UserIcon,
-  'mtp-polling': BuildingOfficeIcon,
-  'delegated-write': ArrowsRightLeftIcon,
-  standard: KeyIcon,
-  'aegis-mtp-pairing': ArrowsRightLeftIcon,
+  service: KeyIcon,
+  vendor: BuildingOfficeIcon,
+  mtp_pairing: ArrowsRightLeftIcon,
+}
+
+/** What each org-owned type is for, shown under its button in the create modal. */
+const TYPE_PURPOSE: Record<OrgKeyType, string> = {
+  service: "Org-owned; your own scripts and automation. No per-call headers.",
+  vendor: 'Org-owned; an outside firm\'s tool. Every write/delete must carry the action headers.',
+  mtp_pairing: 'Org-owned; 15-min pairing window + single-use binding for Aegis MTP.',
 }
 
 // ---------------------------------------------------------------------------
@@ -128,13 +130,7 @@ export default function ApiKeysPage() {
   const searchParams = useSearchParams()
   const typeFromQuery = searchParams.get('type')
   const initialTypeFilter: KeyType | 'all' =
-    typeFromQuery === 'personal' ||
-    typeFromQuery === 'mtp-polling' ||
-    typeFromQuery === 'delegated-write' ||
-    typeFromQuery === 'aegis-mtp-pairing' ||
-    typeFromQuery === 'standard'
-      ? typeFromQuery
-      : 'all'
+    KEY_TYPES.find((t) => t === typeFromQuery) ?? 'all'
   const [typeFilter, setTypeFilter] = useState<KeyType | 'all'>(initialTypeFilter)
   const [ownerFilter, setOwnerFilter] = useState<string>('all')
 
@@ -272,7 +268,7 @@ export default function ApiKeysPage() {
   const openRevokeFlow = async (key: ApiKey) => {
     // MSP pairing keys go through the cascade preview + modal.
     // Everything else uses the plain revoke confirm.
-    if (key.key_type === 'aegis-mtp-pairing') {
+    if (key.key_type === 'mtp_pairing') {
       setError(null)
       try {
         const res = await fetch(`/api/settings/api-keys/${key.id}/cascade-preview`)
@@ -409,8 +405,8 @@ export default function ApiKeysPage() {
         <ShieldCheckIcon className="h-12 w-12 text-brand-400 mx-auto" />
         <h1 className="text-xl font-semibold text-slate-100">Admin access required</h1>
         <p className="text-slate-400">
-          This page manages org-wide API keys (MTP polling, delegated-write
-          integrations) and audits every key in the organization. Looking for
+          This page manages org-wide API keys (service, vendor and Aegis MTP
+          pairing keys) and audits every key in the organization. Looking for
           your own personal keys?
         </p>
         <Link
@@ -437,7 +433,7 @@ export default function ApiKeysPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-100">API Keys (org-wide)</h1>
             <p className="text-slate-400 mt-1">
-              MTP polling + delegated-write integrations. Personal keys are
+              Service, vendor and Aegis MTP pairing keys. Personal keys are
               listed here for audit; users create them themselves at{' '}
               <Link href="/portal/account/api-keys" className="text-brand-400 hover:underline">
                 Account → API Keys
@@ -497,7 +493,7 @@ export default function ApiKeysPage() {
           <ExclamationTriangleIcon className="h-5 w-5 text-amber-400 flex-shrink-0 mt-0.5" />
           <div className="flex-1">
             <h3 className="font-medium text-amber-300">
-              {pendingMigrations} key{pendingMigrations !== 1 ? 's were' : ' was'} auto-migrated from legacy permissions
+              {pendingMigrations} key{pendingMigrations !== 1 ? 's were' : ' was'} auto-migrated from the old permission names
             </h3>
             <p className="text-sm text-amber-300/80 mt-1">
               Review each key&apos;s scopes — the migration translated the old
@@ -521,8 +517,8 @@ export default function ApiKeysPage() {
           <h3 className="font-medium text-blue-300">Secure & auditable by default</h3>
           <p className="text-sm text-blue-300/80 mt-1">
             Every API call is logged with scope, path, IP, and user-agent.
-            Delegated-write keys additionally require an action-ticket and
-            acting-user header on every write call.
+            Vendor and Aegis MTP pairing keys additionally require an
+            action-ticket and acting-user header on every write call.
           </p>
         </div>
       </div>
@@ -535,11 +531,9 @@ export default function ApiKeysPage() {
             className="px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200"
           >
             <option value="all">All types</option>
-            <option value="personal">Personal</option>
-            <option value="mtp-polling">MTP polling</option>
-            <option value="delegated-write">Delegated write</option>
-            <option value="aegis-mtp-pairing">Aegis MTP pairing</option>
-            <option value="standard">Standard (legacy)</option>
+            {KEY_TYPES.map((t) => (
+              <option key={t} value={t}>{TYPE_LABEL[t]}</option>
+            ))}
           </select>
           {owners.length > 0 && (
             <select
@@ -745,7 +739,7 @@ function ApiKeyRow({
               </code>
               <span
                 className={`px-2 py-0.5 text-xs rounded border ${
-                  TYPE_COLOR[apiKey.key_type] || TYPE_COLOR.standard
+                  TYPE_COLOR[apiKey.key_type] || TYPE_COLOR.service
                 }`}
               >
                 {TYPE_LABEL[apiKey.key_type] || apiKey.key_type}
@@ -793,7 +787,7 @@ function ApiKeyRow({
           <div className="flex items-center gap-4">
             <div className="text-right text-sm">
               <div className="text-slate-400">
-                {apiKey.rate_limit > 0 ? `${apiKey.rate_limit}/hr` : 'Unlimited'}
+                {apiKey.rate_limit ? `${apiKey.rate_limit}/min` : 'Unlimited'}
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -861,9 +855,7 @@ function CreateKeyModal({
   // /portal/account/api-keys (self-service). Personal isn't an option
   // here — even for admins issuing on-behalf — because the owner is
   // the only authoritative gatekeeper for their own automation creds.
-  const [keyType, setKeyType] = useState<
-    'mtp-polling' | 'delegated-write' | 'aegis-mtp-pairing'
-  >('mtp-polling')
+  const [keyType, setKeyType] = useState<OrgKeyType>('service')
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState<AegisPermission[]>([])
   const [partnerLabel, setPartnerLabel] = useState('')
@@ -880,7 +872,7 @@ function CreateKeyModal({
   // Default scope set per type — applied once when the tab changes
   // so the picker isn't empty when the user opens a fresh tab.
   useEffect(() => {
-    if (keyType === 'aegis-mtp-pairing' && scopes.length === 0) {
+    if (keyType === 'mtp_pairing' && scopes.length === 0) {
       setScopes(['tickets:read'])
     }
     // Intentionally only fires when keyType changes; preserves the
@@ -897,7 +889,7 @@ function CreateKeyModal({
       // Pairing keys carry name + customer-chosen scopes (window
       // set server-side); other types also carry rate limit + expiry.
       const body: Record<string, unknown> =
-        keyType === 'aegis-mtp-pairing'
+        keyType === 'mtp_pairing'
           ? { key_type: keyType, name, scopes }
           : {
               key_type: keyType,
@@ -906,7 +898,7 @@ function CreateKeyModal({
               rate_limit: rateLimit,
               expires_in_days: expiresInDays,
             }
-      if (keyType === 'delegated-write' && partnerLabel) body.partner_label = partnerLabel
+      if (keyType === 'vendor' && partnerLabel) body.partner_label = partnerLabel
 
       const res = await fetch('/api/settings/api-keys', {
         method: 'POST',
@@ -946,7 +938,7 @@ function CreateKeyModal({
           <div>
             <label className="block text-sm font-medium text-slate-300 mb-2">Key type</label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(['mtp-polling', 'delegated-write', 'aegis-mtp-pairing'] as const).map((t) => {
+              {(['service', 'vendor', 'mtp_pairing'] as const).map((t) => {
                 const Icon = TYPE_ICON[t]
                 const selected = keyType === t
                 return (
@@ -965,9 +957,7 @@ function CreateKeyModal({
                       <span className="text-sm font-medium text-slate-200">{TYPE_LABEL[t]}</span>
                     </div>
                     <p className="text-xs text-slate-400 mt-1">
-                      {t === 'mtp-polling' && 'Org-owned, read-oriented (e.g., MSP polling).'}
-                      {t === 'delegated-write' && 'Org-owned; per-call action headers required on writes.'}
-                      {t === 'aegis-mtp-pairing' && 'Org-owned; 15-min pairing window + single-use binding for Aegis MTP.'}
+                      {TYPE_PURPOSE[t]}
                     </p>
                   </button>
                 )
@@ -985,9 +975,9 @@ function CreateKeyModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={
-                keyType === 'mtp-polling'
-                  ? 'e.g. "Acme MSP polling"'
-                  : keyType === 'delegated-write'
+                keyType === 'service'
+                  ? 'e.g. "Nightly asset sync"'
+                  : keyType === 'vendor'
                   ? 'e.g. "ConnectWise integration"'
                   : 'e.g. "Local MTP"'
               }
@@ -996,8 +986,8 @@ function CreateKeyModal({
             />
           </div>
 
-          {/* Pairing contract note (aegis-mtp-pairing only) */}
-          {keyType === 'aegis-mtp-pairing' && (
+          {/* Pairing contract note (Aegis MTP pairing only) */}
+          {keyType === 'mtp_pairing' && (
             <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg text-xs text-amber-300/90 space-y-1">
               <p><strong>What you get on submit:</strong></p>
               <p>
@@ -1014,8 +1004,8 @@ function CreateKeyModal({
             </div>
           )}
 
-          {/* Partner label (delegated-write only) */}
-          {keyType === 'delegated-write' && (
+          {/* Partner label (vendor only) */}
+          {keyType === 'vendor' && (
             <div>
               <label className="block text-sm font-medium text-slate-300 mb-2">
                 Partner label
@@ -1033,8 +1023,8 @@ function CreateKeyModal({
             </div>
           )}
 
-          {/* Delegated-write contract note */}
-          {keyType === 'delegated-write' && (
+          {/* Vendor contract note */}
+          {keyType === 'vendor' && (
             <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg text-xs text-amber-300/90">
               <strong>Required headers on every write/delete:</strong>
               <code className="block mt-1 text-amber-300">X-Aegis-Action-Ticket: ACME-1234</code>
@@ -1062,11 +1052,11 @@ function CreateKeyModal({
 
           {/* Rate limit + expiry — not for pairing keys (pairing
               keys don't expire by clock, only by revocation). */}
-          {keyType !== 'aegis-mtp-pairing' && (
+          {keyType !== 'mtp_pairing' && (
             <>
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-2">
-                  Rate limit (req/hr) — 0 = unlimited
+                  Rate limit (requests per minute) — 0 = unlimited
                 </label>
                 <input
                   type="number"
@@ -1136,7 +1126,7 @@ function EditKeyModal({
 
   const [name, setName] = useState(apiKey.name)
   const [scopes, setScopes] = useState<AegisPermission[]>(initialScopes)
-  const [rateLimit, setRateLimit] = useState(apiKey.rate_limit)
+  const [rateLimit, setRateLimit] = useState(apiKey.rate_limit ?? 0)
   const [submitting, setSubmitting] = useState(false)
 
   const submit = async (e: React.FormEvent) => {
@@ -1198,7 +1188,7 @@ function EditKeyModal({
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-300 mb-2">
-              Rate limit (req/hr) — 0 = unlimited
+              Rate limit (requests per minute) — 0 = unlimited
             </label>
             <input
               type="number"

@@ -32,7 +32,7 @@ const createArticleSchema = z.object({
   // policy-audience (migration 081): targeted ack/quiz audiences,
   // separate from read-visibility. 3 modes:
   //   'none'     — informational; nobody owes an ack
-  //   'internal' — all employees (contact_type = 'employee'); default
+  //   'internal' — all staff (people.person_type = 'staff'); default
   //   'targeted' — match any required_for_* axis
   required_for_audience_kind: z.enum(['none', 'internal', 'targeted']).optional(),
   required_for_roles: z.array(z.string().uuid()).optional(),
@@ -190,7 +190,7 @@ export async function POST(request: NextRequest) {
       visibility,
       articleStatus,
       tags || [],
-      ctx.userId, // app users.id (UUID) — NOT session.user.id (Better Auth id)
+      ctx.userId, // the author's account id
       type,
       requiresAck,
       parsedAssessment ? JSON.stringify(parsedAssessment) : null,

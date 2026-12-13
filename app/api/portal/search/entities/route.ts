@@ -3,6 +3,7 @@ import { requireUser, allows, getTicketAccessFilter } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { z } from 'zod'
+import { contactTypeSql } from '@/lib/people-sql'
 
 const searchSchema = z.object({
   type: z.enum(['contact', 'asset', 'ticket', 'credential', 'document', 'service', 'kb_article', 'domain']),
@@ -14,10 +15,11 @@ const searchSchema = z.object({
 const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: string }> = {
   contact: {
     sql: `SELECT c.id, c.first_name || ' ' || COALESCE(c.last_name, '') AS name,
-            c.email AS subtitle, c.contact_type AS type,
-            CASE WHEN c.is_active THEN 'active' ELSE 'inactive' END AS status
-          FROM contacts c
-          WHERE c.organization_id = $1 AND c.is_deleted = false`,
+            c.email AS subtitle, ${contactTypeSql('c', 'co')} AS type,
+            'active' AS status
+          FROM people c
+          LEFT JOIN companies co ON co.id = c.company_id
+          WHERE c.organization_id = $1 AND c.deleted_at IS NULL`,
     searchFields: ["c.first_name || ' ' || COALESCE(c.last_name, '')", 'c.email'],
     idColumn: 'c.id',
   },

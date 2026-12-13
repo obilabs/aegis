@@ -1,11 +1,12 @@
 /**
  * Who may change a ticket, and how.
  *
- * - tickets:write (or admin) may make any edit, including (re)assignment.
+ * - Triage (lib/roles.ts canTriage: an administrator or a role that sees all
+ *   tickets) may make any edit, including (re)assignment.
  * - Staff whose role sees tickets beyond their own (ticket_access team/all) may
  *   work a ticket that is inside that scope: status, priority, category,
- *   subject, description and resolution fields. Reassigning stays a
- *   tickets:write action (same gate as POST .../assign).
+ *   subject, description and resolution fields. Reassigning stays a triage
+ *   action (same gate as POST .../assign).
  * - End users (ticket_access "own") do not edit tickets; they reply.
  * - A ticket outside the caller's scope reads as not found.
  *
@@ -28,16 +29,16 @@ export function decideTicketEdit(input: {
   ticketAccess: TicketAccess
   /** the ticket is visible under the caller's ticket_access scope */
   inScope: boolean
-  /** assigned_to or assigned_team is part of the update */
+  /** assigned_to is part of the update */
   changesAssignment: boolean
 }): TicketDecision {
   if (input.canTriage) return ALLOW
   if (input.ticketAccess === 'own') {
-    return { ok: false, status: 403, error: 'Requires the tickets:write permission' }
+    return { ok: false, status: 403, error: 'Only staff can edit tickets; reply instead' }
   }
   if (!input.inScope) return NOT_FOUND
   if (input.changesAssignment) {
-    return { ok: false, status: 403, error: 'Reassigning a ticket requires the tickets:write permission' }
+    return { ok: false, status: 403, error: 'Reassigning a ticket requires triage access' }
   }
   return ALLOW
 }

@@ -71,7 +71,7 @@ function database(opts: {
       if (params && params.length === 3) return { rows: params[2] === s ? [{ '?column?': 1 }] : [], rowCount: 1 }
       return { rows: [{ user_id: s, contact_id: 'c-dee', name: 'Dee Standin' }], rowCount: 1 }
     }
-    if (sql.includes('JOIN user_roles r')) {
+    if (sql.includes('aegis_account_can_triage(')) {
       const it = opts.it ?? [{ id: IT, contact_id: 'c-it' }, { id: REQUESTER, contact_id: 'c-1' }]
       return { rows: it, rowCount: it.length }
     }

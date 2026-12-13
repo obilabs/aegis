@@ -10,9 +10,9 @@
  * Session-cookie auth (UI requests) bypasses scope enforcement: the UI is the
  * gate for those calls. Only API-key / bearer auth flows through `hasPermission`.
  *
- * For `delegated-write` keys, this is ALSO the chokepoint that enforces the
- * per-call audit headers (`X-Aegis-Action-Ticket`, `X-Aegis-Acting-User-
- * Email`) on write/delete scope calls. Spec: openspec/changes/api-keys-typed-
+ * For `vendor` and `mtp_pairing` keys, this is ALSO the chokepoint that
+ * enforces the per-call audit headers (`X-Aegis-Action-Ticket`,
+ * `X-Aegis-Acting-User-Email`) on write/delete scope calls. Spec: openspec/changes/api-keys-typed-
  * scoped/specs/api-keys/spec.md.
  *
  * Usage:
@@ -25,7 +25,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { hasPermission, type AegisPermission } from '@obilabs/core'
-import { validateApiRequest, logApiKeyCall, type ApiAuthContext } from '@/lib/api-auth'
+import { validateApiRequest, logApiKeyCall, type ApiAuthContext, type KeyType } from '@/lib/api-auth'
 
 function requestIp(request: NextRequest): string | null {
   return (
@@ -36,11 +36,11 @@ function requestIp(request: NextRequest): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Delegated-write header validation
+// Action header validation
 // ---------------------------------------------------------------------------
 //
 // Two assertion headers are required on every write/delete call made with a
-// delegated-write key. Both are shape-validated (not authenticated): the
+// vendor or mtp_pairing key. Both are shape-validated (not authenticated): the
 // bearer key auths the MSP firm; the headers are the firm's assertion about
 // which of its own users took the action. Audit captures both verbatim.
 
@@ -49,7 +49,7 @@ const ACTION_TICKET_RE = /^[A-Z0-9]+-\d+$/
 
 /**
  * Decide whether the scope being enforced is a write or delete operation
- * (in which case delegated-write keys must supply both headers). Reads
+ * (in which case vendor and mtp_pairing keys must supply both headers). Reads
  * don't require an actor assertion — the bearer key alone is sufficient
  * for read auth and the asset isn't being mutated.
  */
@@ -85,6 +85,9 @@ function readActorAssertion(request: NextRequest): ActorAssertion {
     invalid,
   }
 }
+
+/** Key types whose write/delete calls must carry the action headers. */
+export const ACTOR_HEADER_KEY_TYPES: readonly KeyType[] = ['vendor', 'mtp_pairing']
 
 export interface RequireScopeOptions {
   /**
@@ -124,12 +127,14 @@ export async function requireScope(
   // -------------------------------------------------------------------------
   // Actor-assertion header enforcement (BEFORE scope check)
   //
-  // Two key types require per-call actor headers on write/delete calls:
-  //   - delegated-write: original audit-friendly contract
-  //   - aegis-mtp-pairing: extended to pairing keys per
-  //     pairing-keys-actor-assertion (2026-06-10). The MSP firm's
-  //     bearer key auths the firm; the headers carry the specific
-  //     MSP tech identity for audit forensics.
+  // Two key types require per-call actor headers on write/delete calls
+  // (and on reads that opt in with `requireActorAssertion`):
+  //   - vendor: a firm-held key; the bearer auths the firm, the headers
+  //     say which of the firm's people acted
+  //   - mtp_pairing: the same contract for an Aegis MTP pairing. The
+  //     headers carry the specific MSP tech identity for audit forensics.
+  // Personal keys already ARE a specific user; service keys are the
+  // organization's own automation. Neither needs the headers.
   //
   // We intentionally validate the assertion headers before checking scopes
   // so an integration that sends well-formed assertion headers but is
@@ -137,19 +142,8 @@ export async function requireScope(
   // while one that has the scope but forgot the headers gets a coherent
   // 412 (missing-action-context). Both audit rows are written.
   // -------------------------------------------------------------------------
-  // Key types that carry the actor-assertion contract. Normally the two
-  // firm-held write-capable types. When an endpoint opts into
-  // `requireActorAssertion` (the JIT ticket-detail read), org-owned
-  // `mtp-polling` keys are included too: a firm-held key must still assert
-  // WHICH human pulled a full ticket body/thread, or the JIT read's "sensitive
-  // read must be attributable" invariant is only aspirational (audit M11).
-  // Personal keys are excluded — they already ARE a specific user.
-  const actorHeaderKeyTypes: readonly string[] =
-    opts?.requireActorAssertion === true
-      ? ['delegated-write', 'aegis-mtp-pairing', 'mtp-polling']
-      : ['delegated-write', 'aegis-mtp-pairing']
   const keyTypeRequiresActorHeaders =
-    ctx.keyType !== undefined && actorHeaderKeyTypes.includes(ctx.keyType)
+    ctx.keyType !== undefined && ACTOR_HEADER_KEY_TYPES.includes(ctx.keyType)
   const actorAssertionRequired =
     scopeRequiresActorAssertion(required) || opts?.requireActorAssertion === true
   if (keyTypeRequiresActorHeaders && actorAssertionRequired) {
@@ -191,11 +185,9 @@ export async function requireScope(
 
   const granted = hasPermission(ctx.permissions, required)
 
-  // Capture assertion headers for audit when present. Read for both
-  // key types that support the contract — delegated-write (existing)
-  // and aegis-mtp-pairing (added by pairing-keys-actor-assertion).
-  // For non-actor-asserting types (personal, mtp-polling), the
-  // headers are ignored; the audit columns stay NULL.
+  // Capture assertion headers for audit when present, for the two key
+  // types that carry the contract (vendor, mtp_pairing). For personal and
+  // service keys the headers are ignored; the audit columns stay NULL.
   const assertion =
     keyTypeRequiresActorHeaders ? readActorAssertion(request) : null
 

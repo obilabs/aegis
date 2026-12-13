@@ -23,10 +23,10 @@ export async function GET(request: NextRequest) {
       SELECT
         dt.id,
         dt.delegator_id,
-        CONCAT(u1.first_name, ' ', u1.last_name) as delegator_name,
+        u1.name as delegator_name,
         u1.email as delegator_email,
         dt.delegate_id,
-        CONCAT(u2.first_name, ' ', u2.last_name) as delegate_name,
+        u2.name as delegate_name,
         u2.email as delegate_email,
         dt.delegation_type,
         dt.actions,
@@ -36,8 +36,8 @@ export async function GET(request: NextRequest) {
         dt.is_active,
         dt.created_at
       FROM delegation_transfers dt
-      JOIN users u1 ON dt.delegator_id = u1.id
-      JOIN users u2 ON dt.delegate_id = u2.id
+      JOIN accounts u1 ON dt.delegator_id = u1.id
+      JOIN accounts u2 ON dt.delegate_id = u2.id
       WHERE dt.organization_id = $1
     `
 

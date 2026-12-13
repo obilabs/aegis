@@ -97,20 +97,18 @@ export const ASSIGNMENT_BOOSTS = {
 } as const
 
 /**
- * Compute the viewer-relative assignment boost.
+ * Compute the viewer-relative assignment boost. A ticket belongs to the
+ * viewer's team when its assignee is one of the viewer's teammates.
  * Used at query time by the queue API — not stored in ticket_queue_scores.
  */
 export function computeAssignmentBoost(
   assignedTo: string | null,
-  assignedTeam: string | null,
   viewerUserId: string,
-  viewerTeamId: string | null
+  teammateIds: readonly string[]
 ): number {
   if (!assignedTo) return ASSIGNMENT_BOOSTS.unassigned
   if (assignedTo === viewerUserId) return ASSIGNMENT_BOOSTS.assigned_to_viewer
-  if (assignedTeam && viewerTeamId && assignedTeam === viewerTeamId) {
-    return ASSIGNMENT_BOOSTS.assigned_to_viewer_team
-  }
+  if (teammateIds.includes(assignedTo)) return ASSIGNMENT_BOOSTS.assigned_to_viewer_team
   return ASSIGNMENT_BOOSTS.assigned_to_other
 }
 
@@ -419,13 +417,11 @@ export async function getTicketForTriage(ticketId: string): Promise<{
   organizationId: string
   priority: string | null
   assignedTo: string | null
-  assignedTeam: string | null
   createdAt: Date
 } | null> {
   return queryOne(
     `SELECT id, organization_id as "organizationId",
             priority, assigned_to as "assignedTo",
-            assigned_team as "assignedTeam",
             created_at as "createdAt"
      FROM tickets WHERE id = $1`,
     [ticketId]

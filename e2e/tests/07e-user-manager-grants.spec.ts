@@ -1,7 +1,8 @@
 /**
  * A staff account with the accounts:write permission but no admin access can
- * manage people and still cannot reach admin: it cannot grant an administrator
- * role to anyone, and it cannot change its own role at all.
+ * manage accounts and still cannot reach admin: it cannot give anyone a role
+ * (only an owner or admin grants roles, enforced by @obilabs/core in the
+ * database), and it cannot change its own role at all.
  *
  * Principle 1 (lib/role-grants.ts): admin is bootstrapped once, then only
  * granted by an admin, and nobody changes their own role.
@@ -14,7 +15,7 @@ test.describe.configure({ mode: 'serial' })
 const MANAGER = { first: 'Mo', last: 'Manager', email: 'user-manager@e2e.example.com' }
 const TARGET = { first: 'Tara', last: 'Target', email: 'grant-target@e2e.example.com' }
 
-test('accounts:write without admin cannot grant admin, to others or to itself', async ({ browser }) => {
+test('accounts:write without admin cannot grant roles, to others or to itself', async ({ browser }) => {
   const admin = await browser.newContext({ storageState: authFile('admin') })
   const hdr = { origin: ORIGIN }
 
@@ -67,14 +68,21 @@ test('accounts:write without admin cannot grant admin, to others or to itself', 
   expect(perms.adminAccess, 'the manager must not be an admin').toBe(false)
   expect(perms.permissions).toContain('accounts:write')
 
-  // The permission does work: a non-admin role on someone else is accepted.
+  // The permission does work on accounts: suspending a non-admin is accepted.
   expect(
     (await r.patch(`/api/portal/users/${target.user.id}`, {
       headers: hdr,
-      data: { role_id: managerRoleId },
+      data: { status: 'suspended' },
     })).status(),
-    'accounts:write may assign a non-admin role',
+    'accounts:write may suspend a non-admin',
   ).toBe(200)
+
+  // Giving someone a role is for an owner or admin only, even a non-admin role.
+  const grantPlain = await r.patch(`/api/portal/users/${target.user.id}`, {
+    headers: hdr,
+    data: { role_id: managerRoleId },
+  })
+  expect(grantPlain.status(), await grantPlain.text()).toBe(403)
 
   // Granting an administrator role to someone else is refused.
   const grantOther = await r.patch(`/api/portal/users/${target.user.id}`, {

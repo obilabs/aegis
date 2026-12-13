@@ -106,74 +106,42 @@ export function logAuthEvent(opts: {
   const { email, userId, action, method, actorIp, success = true, errorMessage, userAgent, metadata } = opts
   const category: ActionCategory = AUTH_ACTION_CATEGORY[action]
 
-  // Look up user info and org from email or userId.
-  //
-  // Note on two user tables:
-  // - Better Auth "user" (singular): id is text like "user-<hex>"
-  // - Application users (plural): id is uuid
-  // audit_log.user_id is uuid, so we MUST resolve to the application users.id.
-  // Match by email (the stable identity), not by Better Auth's text id.
+  // Look up the account and organization from the account id or the email.
+  // The session's user id is the account id (Better Auth's user model is the
+  // core accounts table).
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
   const lookupAndInsert = async () => {
     let resolvedUserId: string | null = null
     let resolvedEmail: string | null = email || null
     let orgId: string | null = null
+    let actorName = resolvedEmail
 
-    // If caller passed a Better Auth text id, resolve its email so we can look
-    // up the application user. UUIDs are assumed to already be application ids.
-    if (userId) {
-      if (UUID_RE.test(userId)) {
-        resolvedUserId = userId
-      } else if (!resolvedEmail) {
-        const ba = await pool.query(
-          'SELECT email FROM "user" WHERE id = $1 LIMIT 1',
-          [userId]
-        )
-        if (ba.rows[0]?.email) resolvedEmail = ba.rows[0].email
-      }
-    }
-
-    // Resolve (or confirm) application user via email.
-    if (!resolvedUserId && resolvedEmail) {
-      const appUser = await pool.query(
-        'SELECT id, organization_id FROM users WHERE email = $1 LIMIT 1',
-        [resolvedEmail]
-      )
-      if (appUser.rows[0]) {
-        resolvedUserId = appUser.rows[0].id
-        orgId = appUser.rows[0].organization_id || null
-      }
-    }
-
-    // If we have a UUID user id but no org yet, fetch the org.
-    if (resolvedUserId && !orgId) {
-      const org = await pool.query(
-        'SELECT organization_id FROM users WHERE id = $1 LIMIT 1',
-        [resolvedUserId]
-      )
-      orgId = org.rows[0]?.organization_id || null
+    const byId = userId && UUID_RE.test(userId)
+      ? await pool.query('SELECT id, email, name, organization_id FROM accounts WHERE id = $1', [userId])
+      : null
+    const row = byId?.rows[0] ?? (resolvedEmail
+      ? (await pool.query(
+          `SELECT id, email, name, organization_id FROM accounts
+            WHERE lower(email) = lower($1) ORDER BY (status = 'deleted'), created_at LIMIT 1`,
+          [resolvedEmail],
+        )).rows[0]
+      : undefined)
+    if (row) {
+      resolvedUserId = row.id
+      resolvedEmail = resolvedEmail ?? row.email
+      orgId = row.organization_id
+      actorName = row.name || resolvedEmail
     }
 
     // Fall back to the single org (single-tenant install).
     if (!orgId) {
-      const org = await pool.query('SELECT id FROM organizations LIMIT 1')
+      const org = await pool.query('SELECT id FROM organizations ORDER BY created_at LIMIT 1')
       orgId = org.rows[0]?.id || null
     }
 
     // During initial setup, no organization exists yet — skip audit logging.
     if (!orgId) return
-
-    // Resolve display name from Better Auth (it carries "name"; our users
-    // table does not have a single "name" column).
-    let actorName = resolvedEmail
-    if (resolvedEmail) {
-      const u = await pool.query(
-        'SELECT name FROM "user" WHERE email = $1 LIMIT 1',
-        [resolvedEmail]
-      )
-      if (u.rows[0]?.name) actorName = u.rows[0].name
-    }
 
     await pool.query(
       `INSERT INTO audit_log (
@@ -223,31 +191,18 @@ export function logAudit(opts: AuditOptions): void {
     )
   }
 
-  // Resolve userId to an application users.id UUID. Callers generally pass
-  // the UUID already, but guard against Better Auth text IDs (user-<hex>)
-  // to keep audit writes from failing silently. Also resolve name/email in
-  // JS so we can join across users (has email) and "user" (has name).
+  // The actor is an account id; its email and name come from accounts.
   const insert = async () => {
-    let resolvedUserId: string | null = userId
-    if (userId && !AUDIT_UUID_RE.test(userId)) {
-      const ba = await pool.query('SELECT email FROM "user" WHERE id = $1 LIMIT 1', [userId])
-      const baEmail = ba.rows[0]?.email
-      if (baEmail) {
-        const appUser = await pool.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [baEmail])
-        resolvedUserId = appUser.rows[0]?.id ?? null
-      } else {
-        resolvedUserId = null
-      }
-    }
-
+    let resolvedUserId: string | null = userId && AUDIT_UUID_RE.test(userId) ? userId : null
     let actorName: string | null = null
     let actorEmail: string | null = null
     if (resolvedUserId) {
-      const u = await pool.query('SELECT email FROM users WHERE id = $1 LIMIT 1', [resolvedUserId])
-      actorEmail = u.rows[0]?.email ?? null
-      if (actorEmail) {
-        const ba = await pool.query('SELECT name FROM "user" WHERE email = $1 LIMIT 1', [actorEmail])
-        actorName = ba.rows[0]?.name ?? actorEmail
+      const u = await pool.query('SELECT email, name FROM accounts WHERE id = $1', [resolvedUserId])
+      if (u.rows[0]) {
+        actorEmail = u.rows[0].email
+        actorName = u.rows[0].name || actorEmail
+      } else {
+        resolvedUserId = null
       }
     }
 
@@ -349,7 +304,7 @@ export async function logAuditOnClient(
        $1, 'user', $2,
        -- Name the person as logAudit() does: given, else their account name,
        -- else the email (a NULL name shows as "System" in the Activity Log).
-       COALESCE($3::text, (SELECT au.name FROM "user" au WHERE lower(au.email) = lower($4::text) LIMIT 1), $4::text),
+       COALESCE($3::text, (SELECT ac.name FROM accounts ac WHERE lower(ac.email) = lower($4::text) ORDER BY (ac.status = 'deleted') LIMIT 1), $4::text),
        $4,
        $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
      )`,

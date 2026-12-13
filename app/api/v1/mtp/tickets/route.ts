@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
        EXTRACT(EPOCH FROM (NOW() - MIN(t.created_at) FILTER (WHERE ts.base_status = 'open')))::numeric / 3600
          AS oldest_open_ticket_age_hours,
        (SELECT COUNT(*) FROM assets WHERE organization_id = $1)::int AS asset_count,
-       (SELECT COUNT(*) FROM users  WHERE organization_id = $1)::int AS user_count
+       (SELECT COUNT(*) FROM accounts WHERE organization_id = $1 AND status <> 'deleted')::int AS user_count
      FROM tickets t
      LEFT JOIN ticket_statuses ts ON ts.id = t.status_id
      WHERE t.organization_id = $1`,
@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
   //
   // Joins:
   //   - ticket_statuses: status name
-  //   - users (assignee): first_name || ' ' || last_name
+  //   - accounts (assignee): the account's display name
   //   - ticket_types: target SLA minutes (source of truth for SLA
   //     targets per Aegis's SLA model — targetResponseMinutes and
   //     targetResolutionMinutes)
@@ -175,7 +175,7 @@ export async function GET(request: NextRequest) {
        t.subject AS title,
        ts.name AS status,
        t.priority,
-       COALESCE(u.first_name || ' ' || u.last_name, '') AS assignee_name,
+       COALESCE(u.name, '') AS assignee_name,
        t.updated_at,
        t.description,
        t.sla_first_response_due_at,
@@ -196,7 +196,7 @@ export async function GET(request: NextRequest) {
        ''::text AS _placeholder
      FROM tickets t
      LEFT JOIN ticket_statuses ts ON ts.id = t.status_id
-     LEFT JOIN users u ON u.id = t.assigned_to
+     LEFT JOIN accounts u ON u.id = t.assigned_to
      LEFT JOIN ticket_types tt ON tt.id = t.type_id
      ${queueJoin}
      WHERE t.organization_id = $1
