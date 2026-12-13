@@ -76,7 +76,10 @@ BEGIN
   PERFORM pg_temp.t_grant(a_carl,  'member', a_olive);
 
   -- What Aegis holds about Carl (and Dora), and history that names him.
-  INSERT INTO aegis_person_details (person_id, is_vip, tags) VALUES (p_carl, true, ARRAY['vip']);
+  -- The directory flags and tags are core's (people); legal_hold stays Aegis's.
+  UPDATE people SET is_vip = true, is_primary_contact = true, is_technical_contact = true,
+                    is_billing_contact = true, tags = ARRAY['vip'] WHERE id = p_carl;
+  INSERT INTO aegis_person_details (person_id) VALUES (p_carl);
   INSERT INTO aegis_person_details (person_id, legal_hold) VALUES (p_hank, true);
   INSERT INTO teams (organization_id, name) VALUES (o, 'Erasure team') RETURNING id INTO team;
   INSERT INTO team_members (team_id, contact_id) VALUES (team, p_carl), (team, p_dora), (team, p_hank);
@@ -216,6 +219,8 @@ BEGIN
   ASSERT v_person.erased_at IS NOT NULL AND v_person.erased_by = pg_temp.pe_v('a_adam'), 'T05: erased_at / erased_by not set';
   ASSERT v_person.first_name IS NULL AND v_person.email IS NULL AND v_person.company_id IS NULL, 'T05: the person still has their details';
   ASSERT person_display_name(v_person) = 'Deleted user', format('T05: shown as %s', person_display_name(v_person));
+  ASSERT NOT v_person.is_vip AND NOT v_person.is_primary_contact AND NOT v_person.is_technical_contact
+     AND NOT v_person.is_billing_contact AND v_person.tags = '{}', 'T05: the directory flags or tags survived';
   ASSERT (SELECT contact_id FROM tickets WHERE id = pg_temp.pe_v('ticket')) = p, 'T05: the ticket lost its contact';
   ASSERT (SELECT created_by FROM tickets WHERE id = pg_temp.pe_v('ticket')) = a, 'T05: the ticket lost its creator';
 

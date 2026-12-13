@@ -1,6 +1,6 @@
 /**
  * The role-grant policy itself (lib/role-grants.ts). The route-level test in
- * app/api/portal/users/role-grants.test.ts drives the handlers against a fake
+ * app/api/v1/accounts/role-grants.test.ts drives the handlers against a fake
  * database; these pin the pure decisions directly, so a refactor of either side
  * cannot quietly change what the policy allows.
  */

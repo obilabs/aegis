@@ -7,6 +7,7 @@
  * default); request handling says who does the work once approved.
  */
 import { useEffect, useState } from 'react'
+import { apiAll } from '@/lib/api-client'
 import {
   APPROVAL_CHAINS, APPROVAL_CHAIN_HELP, APPROVAL_CHAIN_LABELS, REQUEST_HANDLING, REQUEST_HANDLING_LABELS,
   type ApprovalChain, type RequestHandling,
@@ -63,9 +64,8 @@ export function ServiceForm({
   const [vendors, setVendors] = useState<Company[] | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/companies')
-      .then(r => (r.ok ? r.json() : { companies: [] }))
-      .then(d => setVendors((d.companies || []).filter((c: Company) => (c.type || '').toLowerCase() === 'vendor')))
+    apiAll<{ id: string; name: string; company_type: string }>('/api/v1/companies?company_type=vendor')
+      .then(rows => setVendors(rows.map(c => ({ id: c.id, name: c.name, type: c.company_type }))))
       .catch(() => setVendors([]))
   }, [])
 

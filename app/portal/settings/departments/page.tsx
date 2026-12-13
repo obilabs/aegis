@@ -11,15 +11,22 @@ import {
   CheckIcon,
   ChevronLeftIcon,
 } from '@heroicons/react/24/outline'
+import { api, apiAll, messageOf } from '@/lib/api-client'
 
-interface Department {
+/** core `department`, plus what this page works out: its place in the tree and its headcount. */
+interface CoreDepartment {
   id: string
   name: string
   code: string | null
   description: string | null
   parent_id: string | null
-  head_contact_id: string | null
+  head_id: string | null
   head_name: string | null
+}
+
+interface Department extends CoreDepartment {
+  depth: number
+  path: string
   employee_count: number
 }
 
@@ -27,9 +34,39 @@ interface Person {
   id: string
   first_name: string | null
   last_name: string | null
+  preferred_name: string | null
 }
 
-const personName = (p: Person) => [p.first_name, p.last_name].filter(Boolean).join(' ')
+const personName = (p: Person) =>
+  [p.preferred_name || p.first_name, p.last_name].filter(Boolean).join(' ')
+
+/**
+ * Depth and path ("Engineering / Platform") from parent_id. A parent that
+ * is inactive or missing puts the department at the top.
+ */
+function asTree(rows: CoreDepartment[], counts: Record<string, number>): Department[] {
+  const byId = new Map(rows.map(d => [d.id, d]))
+  const children = new Map<string | null, CoreDepartment[]>()
+  for (const d of rows) {
+    const parent = d.parent_id && byId.has(d.parent_id) ? d.parent_id : null
+    children.set(parent, [...(children.get(parent) ?? []), d])
+  }
+  const out: Department[] = []
+  const seen = new Set<string>()
+  const walk = (parent: string | null, depth: number, path: string[]) => {
+    const kids = (children.get(parent) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name))
+    for (const d of kids) {
+      if (seen.has(d.id)) continue
+      seen.add(d.id)
+      const p = [...path, d.name]
+      out.push({ ...d, depth, path: p.join(' / '), employee_count: counts[d.id] ?? 0 })
+      walk(d.id, depth + 1, p)
+    }
+  }
+  walk(null, 0, [])
+  // Listed by name, as before; the path shows where each one sits.
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
 
 export default function DepartmentsPage() {
   const [departments, setDepartments] = useState<Department[]>([])
@@ -44,7 +81,7 @@ export default function DepartmentsPage() {
 
   // Inline edit
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState({ name: '', code: '', description: '', head_contact_id: '' })
+  const [editForm, setEditForm] = useState({ name: '', code: '', description: '', head_id: '' })
   const [people, setPeople] = useState<Person[]>([])
   const [editSaving, setEditSaving] = useState(false)
 
@@ -54,18 +91,20 @@ export default function DepartmentsPage() {
   useEffect(() => {
     fetchDepartments()
     // People to choose a department head from.
-    fetch('/api/portal/contacts')
-      .then((res) => (res.ok ? res.json() : { contacts: [] }))
-      .then((data) => setPeople(data.contacts || []))
+    apiAll<Person>('/api/v1/people')
+      .then(setPeople)
       .catch(() => setPeople([]))
   }, [])
 
   async function fetchDepartments() {
     try {
-      const res = await fetch('/api/portal/departments')
-      if (!res.ok) throw new Error('Failed to fetch departments')
-      const data = await res.json()
-      setDepartments(data.items || [])
+      const [rows, headcounts] = await Promise.all([
+        apiAll<CoreDepartment>('/api/v1/departments'),
+        api<{ counts: Record<string, number> }>('/api/v1/people/counts?by=department')
+          .then(r => r.counts)
+          .catch(() => ({} as Record<string, number>)),
+      ])
+      setDepartments(asTree(rows, headcounts))
     } catch (err) {
       console.error('Error fetching departments:', err)
       setError(err instanceof Error ? err.message : 'Failed to load departments')
@@ -79,24 +118,19 @@ export default function DepartmentsPage() {
     setSaving(true)
     setSaveError(null)
     try {
-      const res = await fetch('/api/portal/departments/quick', {
+      await api('/api/v1/departments', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           name: addForm.name.trim(),
           code: addForm.code.trim() || null,
           description: addForm.description.trim() || null,
-        }),
+        },
       })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to create department')
-      }
       setShowAdd(false)
       setAddForm({ name: '', code: '', description: '' })
       fetchDepartments()
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to create department')
+      setSaveError(messageOf(err, 'Failed to create department'))
     } finally {
       setSaving(false)
     }
@@ -108,33 +142,28 @@ export default function DepartmentsPage() {
       name: dept.name,
       code: dept.code || '',
       description: dept.description || '',
-      head_contact_id: dept.head_contact_id || '',
+      head_id: dept.head_id || '',
     })
   }
 
   function cancelEdit() {
     setEditingId(null)
-    setEditForm({ name: '', code: '', description: '', head_contact_id: '' })
+    setEditForm({ name: '', code: '', description: '', head_id: '' })
   }
 
   async function handleSaveEdit() {
     if (!editingId || !editForm.name.trim()) return
     setEditSaving(true)
     try {
-      const res = await fetch(`/api/portal/departments/${editingId}`, {
+      await api(`/api/v1/departments/${editingId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           name: editForm.name.trim(),
           code: editForm.code.trim() || null,
           description: editForm.description.trim() || null,
-          head_contact_id: editForm.head_contact_id || null,
-        }),
+          head_id: editForm.head_id || null,
+        },
       })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to update department')
-      }
       setEditingId(null)
       fetchDepartments()
     } catch (err) {
@@ -148,13 +177,7 @@ export default function DepartmentsPage() {
   async function handleDelete(id: string) {
     setDeletingId(id)
     try {
-      const res = await fetch(`/api/portal/departments/${id}`, {
-        method: 'DELETE',
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Failed to delete department')
-      }
+      await api(`/api/v1/departments/${id}`, { method: 'DELETE' })
       fetchDepartments()
     } catch (err) {
       console.error('Error deleting department:', err)
@@ -402,9 +425,9 @@ export default function DepartmentsPage() {
                       <div className="col-span-2">
                         <select
                           aria-label="Head of department"
-                          value={editForm.head_contact_id}
+                          value={editForm.head_id}
                           onChange={(e) =>
-                            setEditForm({ ...editForm, head_contact_id: e.target.value })
+                            setEditForm({ ...editForm, head_id: e.target.value })
                           }
                           className="w-full px-2 py-1.5 bg-slate-900 border border-slate-600 rounded text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50"
                         >
@@ -441,7 +464,7 @@ export default function DepartmentsPage() {
                   <div className="px-4 py-3 grid grid-cols-12 gap-4 items-center group hover:bg-slate-700/20 transition-colors">
                     <div className="col-span-3 flex items-center gap-2 min-w-0">
                       <BuildingOffice2Icon className="h-4 w-4 text-brand-400 flex-shrink-0" />
-                      <span className="text-sm font-medium text-slate-200 truncate">
+                      <span className="text-sm font-medium text-slate-200 truncate" title={dept.path}>
                         {dept.name}
                       </span>
                     </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 
@@ -288,13 +289,9 @@ export default function DelegationPage() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/people')
-      if (res.ok) {
-        const data = await res.json()
-        setUsers(data.users || [])
-      }
+      setUsers(await apiAll<PeopleUser>('/api/v1/accounts?status=active'))
     } catch {
-      // People endpoint may not be available yet
+      // Not fatal: the people lists stay empty.
     }
   }, [])
 

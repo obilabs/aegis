@@ -62,8 +62,9 @@ suite('setup completion (database)', () => {
     // The built-in All staff group exists once, and its one member so far is
     // the staff person running setup.
     const groups = await db.query(
-      `SELECT g.id, g.name, g.is_system FROM aegis_builtin_groups b JOIN groups g ON g.id = b.group_id
-        WHERE b.organization_id = $1 AND b.builtin = 'all_staff'`,
+      `SELECT g.id, g.name, g.is_system FROM groups g
+        WHERE g.organization_id = $1 AND g.builtin_key = 'all_staff'
+          AND EXISTS (SELECT 1 FROM aegis_builtin_group_guards x WHERE x.group_id = g.id)`,
       [orgId],
     )
     expect(groups.rows).toHaveLength(1)

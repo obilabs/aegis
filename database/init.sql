@@ -32,7 +32,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict MsbYESQI4LuKZLbuTD7A5oxHfygxQs1av0TpMGLfscPOeMtBaRfOtxgigMcAMqK
+\restrict r8L9Oku4OCeVuOAK8gta8vzLf5qBXQanl50mzyz8ztKXW0TZECnkgN2t3uFVy7w
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
@@ -332,7 +332,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'aegis_add_group_member: no such group' USING ERRCODE = 'no_data_found';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.aegis_builtin_groups WHERE group_id = p_group) THEN
+  IF g.builtin_key IS NOT NULL THEN
     RAISE EXCEPTION 'aegis_add_group_member: the members of a built-in group are computed'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'aegis_builtin_group_membership';
   END IF;
@@ -459,9 +459,9 @@ BEGIN
   IF NOT FOUND THEN
     RETURN false;
   END IF;
-  IF EXISTS (SELECT 1 FROM public.aegis_builtin_groups WHERE group_id = p_group) THEN
+  IF g.builtin_key IS NOT NULL THEN
     RAISE EXCEPTION 'aegis_delete_group: a built-in group cannot be deleted'
-      USING ERRCODE = 'restrict_violation', CONSTRAINT = 'aegis_builtin_groups_group_id_fkey';
+      USING ERRCODE = 'restrict_violation', CONSTRAINT = 'aegis_builtin_group_guards_group_id_fkey';
   END IF;
   FOR v_person IN SELECT person_id FROM public.group_members WHERE group_id = p_group LOOP
     PERFORM public.aegis_remove_group_member(p_group, v_person, p_actor, 'group deleted');
@@ -485,18 +485,16 @@ CREATE FUNCTION public.aegis_ensure_builtin_groups(p_org uuid) RETURNS uuid
 DECLARE
   v_id uuid;
 BEGIN
-  SELECT group_id INTO v_id FROM public.aegis_builtin_groups
-   WHERE organization_id = p_org AND builtin = 'all_staff';
-  IF v_id IS NOT NULL THEN
-    RETURN v_id;
+  SELECT id INTO v_id FROM public.groups
+   WHERE organization_id = p_org AND builtin_key = 'all_staff';
+  IF v_id IS NULL THEN
+    INSERT INTO public.groups (organization_id, name, description, membership_type, is_system, builtin_key)
+    VALUES (p_org, 'All staff',
+            'Everyone who works here. Kept current automatically; external contacts are never members.',
+            'dynamic', true, 'all_staff')
+    RETURNING id INTO v_id;
   END IF;
-  INSERT INTO public.groups (organization_id, name, description, membership_type, is_system)
-  VALUES (p_org, 'All staff',
-          'Everyone who works here. Kept current automatically; external contacts are never members.',
-          'dynamic', true)
-  RETURNING id INTO v_id;
-  INSERT INTO public.aegis_builtin_groups (group_id, organization_id, builtin)
-  VALUES (v_id, p_org, 'all_staff');
+  INSERT INTO public.aegis_builtin_group_guards (group_id) VALUES (v_id) ON CONFLICT DO NOTHING;
   RETURN v_id;
 END;
 $$;
@@ -643,7 +641,7 @@ BEGIN
     RAISE EXCEPTION 'aegis_evaluate_group: no such group' USING ERRCODE = 'no_data_found';
   END IF;
   IF g.membership_type <> 'dynamic'
-     OR EXISTS (SELECT 1 FROM public.aegis_builtin_groups WHERE group_id = p_group) THEN
+     OR g.builtin_key IS NOT NULL THEN
     RETURN QUERY SELECT 0, 0, (SELECT count(*)::int FROM public.aegis_group_person_ids(p_group));
     RETURN;
   END IF;
@@ -701,15 +699,15 @@ CREATE FUNCTION public.aegis_group_person_ids(p_group uuid) RETURNS SETOF uuid
     LANGUAGE sql STABLE
     AS $$
   SELECT p.id
-    FROM public.aegis_builtin_groups b
-    JOIN public.people p ON p.organization_id = b.organization_id
-   WHERE b.group_id = p_group AND b.builtin = 'all_staff'
+    FROM public.groups g
+    JOIN public.people p ON p.organization_id = g.organization_id
+   WHERE g.id = p_group AND g.builtin_key = 'all_staff'
      AND p.person_type = 'staff' AND p.deleted_at IS NULL
   UNION ALL
   SELECT gm.person_id
     FROM public.group_members gm
    WHERE gm.group_id = p_group
-     AND NOT EXISTS (SELECT 1 FROM public.aegis_builtin_groups b WHERE b.group_id = p_group);
+     AND NOT EXISTS (SELECT 1 FROM public.groups g WHERE g.id = p_group AND g.builtin_key IS NOT NULL);
 $$;
 
 --
@@ -819,10 +817,10 @@ CREATE FUNCTION public.aegis_person_group_ids(p_person uuid) RETURNS uuid[]
     FROM (
       SELECT gm.group_id AS id FROM public.group_members gm WHERE gm.person_id = p_person
       UNION
-      SELECT b.group_id
-        FROM public.aegis_builtin_groups b
-        JOIN public.people p ON p.id = p_person AND p.organization_id = b.organization_id
-       WHERE b.builtin = 'all_staff' AND p.person_type = 'staff' AND p.deleted_at IS NULL
+      SELECT g.id
+        FROM public.groups g
+        JOIN public.people p ON p.id = p_person AND p.organization_id = g.organization_id
+       WHERE g.builtin_key = 'all_staff' AND p.person_type = 'staff' AND p.deleted_at IS NULL
     ) g;
 $$;
 
@@ -2421,50 +2419,18 @@ CREATE TABLE public.aegis_audit_cascades (
 );
 
 --
--- Name: aegis_builtin_groups; Type: TABLE; Schema: public; Owner: -
+-- Name: aegis_builtin_group_guards; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.aegis_builtin_groups (
-    group_id uuid NOT NULL,
-    organization_id uuid NOT NULL,
-    builtin text NOT NULL,
-    CONSTRAINT aegis_builtin_groups_builtin_check CHECK ((builtin = 'all_staff'::text))
+CREATE TABLE public.aegis_builtin_group_guards (
+    group_id uuid NOT NULL
 );
 
 --
--- Name: TABLE aegis_builtin_groups; Type: COMMENT; Schema: public; Owner: -
+-- Name: TABLE aegis_builtin_group_guards; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.aegis_builtin_groups IS 'Groups Aegis creates itself. all_staff: membership is computed (every staff person not deleted), never stored in group_members.';
-
---
--- Name: aegis_company_details; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.aegis_company_details (
-    company_id uuid NOT NULL,
-    abbreviation character varying(20),
-    tax_id character varying(100),
-    industry character varying(100),
-    employee_count integer,
-    currency_code character varying(3) DEFAULT 'USD'::character varying,
-    support_phone character varying(50),
-    support_email character varying(255),
-    support_url character varying(500),
-    account_number character varying(100),
-    account_manager character varying(100),
-    account_manager_email character varying(255),
-    account_manager_phone character varying(50),
-    tags character varying(100)[],
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
---
--- Name: TABLE aegis_company_details; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.aegis_company_details IS 'Aegis-only fields of a company (core companies row): vendor support and account details.';
+COMMENT ON TABLE public.aegis_builtin_group_guards IS 'One row per built-in group (groups.builtin_key set by Aegis): its RESTRICT foreign key refuses a direct DELETE of the group. Membership of all_staff is computed, never stored in group_members.';
 
 --
 -- Name: aegis_location_details; Type: TABLE; Schema: public; Owner: -
@@ -2513,11 +2479,6 @@ COMMENT ON TABLE public.aegis_organization_details IS 'Aegis-only fields of the 
 
 CREATE TABLE public.aegis_person_details (
     person_id uuid NOT NULL,
-    is_primary boolean DEFAULT false NOT NULL,
-    is_technical boolean DEFAULT false NOT NULL,
-    is_billing boolean DEFAULT false NOT NULL,
-    is_vip boolean DEFAULT false NOT NULL,
-    tags character varying(100)[],
     legal_hold boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -5638,25 +5599,11 @@ ALTER TABLE ONLY public.aegis_audit_cascades
     ADD CONSTRAINT aegis_audit_cascades_pkey PRIMARY KEY (audit_log_id);
 
 --
--- Name: aegis_builtin_groups aegis_builtin_groups_org_builtin_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: aegis_builtin_group_guards aegis_builtin_group_guards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.aegis_builtin_groups
-    ADD CONSTRAINT aegis_builtin_groups_org_builtin_key UNIQUE (organization_id, builtin);
-
---
--- Name: aegis_builtin_groups aegis_builtin_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.aegis_builtin_groups
-    ADD CONSTRAINT aegis_builtin_groups_pkey PRIMARY KEY (group_id);
-
---
--- Name: aegis_company_details aegis_company_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.aegis_company_details
-    ADD CONSTRAINT aegis_company_details_pkey PRIMARY KEY (company_id);
+ALTER TABLE ONLY public.aegis_builtin_group_guards
+    ADD CONSTRAINT aegis_builtin_group_guards_pkey PRIMARY KEY (group_id);
 
 --
 -- Name: aegis_location_details aegis_location_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -8905,25 +8852,11 @@ ALTER TABLE ONLY public.aegis_audit_cascades
     ADD CONSTRAINT aegis_audit_cascades_cascade_id_fkey FOREIGN KEY (cascade_id) REFERENCES public.cascade_revocation_queue(id) ON DELETE RESTRICT;
 
 --
--- Name: aegis_builtin_groups aegis_builtin_groups_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: aegis_builtin_group_guards aegis_builtin_group_guards_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.aegis_builtin_groups
-    ADD CONSTRAINT aegis_builtin_groups_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
-
---
--- Name: aegis_builtin_groups aegis_builtin_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.aegis_builtin_groups
-    ADD CONSTRAINT aegis_builtin_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: aegis_company_details aegis_company_details_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.aegis_company_details
-    ADD CONSTRAINT aegis_company_details_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY public.aegis_builtin_group_guards
+    ADD CONSTRAINT aegis_builtin_group_guards_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
 
 --
 -- Name: aegis_location_details aegis_location_details_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10896,7 +10829,7 @@ ALTER TABLE ONLY public.user_tasks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict MsbYESQI4LuKZLbuTD7A5oxHfygxQs1av0TpMGLfscPOeMtBaRfOtxgigMcAMqK
+\unrestrict r8L9Oku4OCeVuOAK8gta8vzLf5qBXQanl50mzyz8ztKXW0TZECnkgN2t3uFVy7w
 
 -- ======== END DUMP ========
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -300,13 +301,8 @@ export default function OperationsBoardPage() {
 
   const fetchUsers = async () => {
     try {
-      // NOTE: If /api/portal/people doesn't exist yet, this will gracefully fail
-      // and the manager/buddy dropdowns will show empty options
-      const res = await fetch('/api/portal/people')
-      if (res.ok) {
-        const data = await res.json()
-        setUsers(data.users || [])
-      }
+      // Active accounts, for the manager and buddy dropdowns.
+      setUsers(await apiAll<PeopleUser>('/api/v1/accounts?status=active'))
     } catch {
       // Non-critical: users list may not be available yet
       setUsers([])

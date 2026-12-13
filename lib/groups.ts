@@ -10,8 +10,9 @@
  * aegis_evaluate_group / aegis_delete_group, and their asset twins.
  * lib/groups-static.test.ts fails if anything else deletes members.
  *
- * "All staff" is built in (aegis_builtin_groups): created at setup and at
- * every start, its members are every staff person who is not deleted,
+ * "All staff" is built in (core groups.builtin_key 'all_staff'; a row in
+ * aegis_builtin_group_guards keeps a direct DELETE off it): created at setup
+ * and at every start, its members are every staff person who is not deleted,
  * computed and never stored. It cannot be deleted, renamed or edited.
  */
 import type { PoolClient } from 'pg'
@@ -80,32 +81,42 @@ export async function ensureBuiltInGroupsAtStartup(): Promise<void> {
 
 /** The built-in key of a person group (e.g. 'all_staff'), or null. */
 export async function builtInOf(db: Db, groupId: string): Promise<string | null> {
-  const r = await db.query('SELECT builtin FROM aegis_builtin_groups WHERE group_id = $1', [groupId])
-  return (r.rows[0]?.builtin as string | undefined) ?? null
+  const r = await db.query('SELECT builtin_key FROM groups WHERE id = $1', [groupId])
+  return (r.rows[0]?.builtin_key as string | undefined) ?? null
 }
 
-/** Columns of a group list or detail row: member and rule counts are computed. */
+/**
+ * Columns of a group list or detail row. A person group is core's `group`
+ * shape (builtin_key, is_system, member_count computed: All staff's members
+ * are not stored). An asset group is Aegis's own shape, with rule_count.
+ */
 export function groupSelectSql(cfg: GroupKindConfig, alias = 'g'): string {
-  const count = cfg.kind === 'people'
-    ? `(SELECT count(*)::int FROM aegis_group_person_ids(${alias}.id))`
-    : `(SELECT count(*)::int FROM aegis_asset_group_members m WHERE m.group_id = ${alias}.id)`
-  const builtin = cfg.kind === 'people'
-    ? `(SELECT b.builtin FROM aegis_builtin_groups b WHERE b.group_id = ${alias}.id)`
-    : 'NULL::text'
+  if (cfg.kind === 'people') {
+    return `${alias}.id, ${alias}.name, ${alias}.description, ${alias}.email, ${alias}.membership_type,
+    ${alias}.rule_logic, ${alias}.refresh_interval_minutes, ${alias}.last_evaluated_at, ${alias}.is_system,
+    ${alias}.builtin_key, ${alias}.external_source, ${alias}.external_id,
+    (SELECT count(*)::int FROM aegis_group_person_ids(${alias}.id)) AS member_count,
+    ${alias}.created_at, ${alias}.updated_at`
+  }
   return `${alias}.id, ${alias}.name, ${alias}.description, ${alias}.membership_type, ${alias}.rule_logic,
     ${alias}.refresh_interval_minutes, ${alias}.last_evaluated_at, ${alias}.created_at, ${alias}.updated_at,
-    ${count} AS member_count,
+    (SELECT count(*)::int FROM aegis_asset_group_members m WHERE m.group_id = ${alias}.id) AS member_count,
     (SELECT count(*)::int FROM ${cfg.rules} r WHERE r.group_id = ${alias}.id) AS rule_count,
-    ${builtin} AS builtin`
+    NULL::text AS builtin`
+}
+
+/** Is this group row (either shape) a built-in group? */
+export function isBuiltInGroup(row: { builtin_key?: string | null; builtin?: string | null }): boolean {
+  return !!(row.builtin_key ?? row.builtin)
 }
 
 /** Person groups an admin can choose as a KB audience (id and name). */
 export async function listAudienceGroups(orgId: string): Promise<{ id: string; name: string; builtin: string | null }[]> {
   const r = await pool.query(
-    `SELECT g.id, g.name, b.builtin
-       FROM groups g LEFT JOIN aegis_builtin_groups b ON b.group_id = g.id
+    `SELECT g.id, g.name, g.builtin_key AS builtin
+       FROM groups g
       WHERE g.organization_id = $1
-      ORDER BY (b.builtin IS NULL), lower(g.name)`,
+      ORDER BY (g.builtin_key IS NULL), lower(g.name)`,
     [orgId],
   )
   return r.rows

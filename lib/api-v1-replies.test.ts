@@ -52,7 +52,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 /** The MTP wire contract: never changes shape. */
 const KEEPS_ITS_SHAPE = ['v1/mtp']
 /** v1 routes from before the move that still answer in their old shape. Shrinks only. */
-const NOT_YET_ON_CORE_SHAPES = ['v1/contacts', 'v1/assets']
+const NOT_YET_ON_CORE_SHAPES = ['v1/assets']
 /** Replies that are not JSON in the core shape, with the reason. */
 const RAW_REPLY: Record<string, string> = {
   'v1/openapi': 'the OpenAPI document itself, read by API tools',

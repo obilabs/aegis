@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
 import { RULE_OPERATORS, VALUELESS_OPERATORS, ruleFields, type GroupKind } from '@/lib/group-fields'
-import { api, apiAll, errorMessage, messageOf } from '@/lib/api-client'
+import { apiAll, errorMessage, messageOf } from '@/lib/api-client'
 
 interface Group {
   id: string
@@ -19,10 +19,15 @@ interface Group {
   membership_type: 'assigned' | 'dynamic'
   rule_logic: 'and' | 'or'
   member_count: number
-  rule_count: number
   last_evaluated_at: string | null
-  builtin: string | null
+  /** People groups (core group): the built-in group's key, e.g. all_staff. */
+  builtin_key?: string | null
+  /** Asset groups (Aegis): the built-in marker and the number of rules. */
+  builtin?: string | null
+  rule_count?: number
 }
+
+const isBuiltIn = (g: Group) => !!(g.builtin_key ?? g.builtin)
 
 interface Rule {
   id: string
@@ -36,6 +41,7 @@ interface Member {
   person_id?: string
   person_name?: string
   person_type?: string
+  /** People groups: from the people list, not the member row (core groupMember has neither). */
   email?: string | null
   department?: string | null
   asset_id?: string
@@ -48,7 +54,20 @@ interface Member {
 
 interface Option { id: string; label: string }
 
-const API: Record<GroupKind, string> = { people: '/api/portal/groups', asset: '/api/v1/asset-groups' }
+const API: Record<GroupKind, string> = { people: '/api/v1/groups', asset: '/api/v1/asset-groups' }
+
+interface PersonRow {
+  id: string
+  first_name: string | null
+  last_name: string | null
+  preferred_name: string | null
+  email: string | null
+  company_name: string | null
+  department_name: string | null
+}
+
+const personLabel = (p: PersonRow) =>
+  [p.preferred_name || p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || ''
 
 const inputClass =
   'w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 ' +
@@ -201,18 +220,32 @@ function GroupDetail({ kind, group, onChanged, onEdit, onDelete }: {
   const [options, setOptions] = useState<Option[] | null>(null)
   const [pick, setPick] = useState('')
   const [busy, setBusy] = useState(false)
-  const builtIn = !!group.builtin
+  const builtIn = isBuiltIn(group)
   const dynamic = group.membership_type === 'dynamic'
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [g, m] = await Promise.all([
-        api<{ rules: Rule[] }>(`${API[kind]}/${group.id}`),
+      const [r, m] = await Promise.all([
+        apiAll<Rule>(`${API[kind]}/${group.id}/rules`),
         apiAll<Member>(`${API[kind]}/${group.id}/members`),
       ])
-      setRules(g.rules ?? [])
-      setMembers(m)
+      setRules(r)
+      if (kind === 'people') {
+        // A member row names the person; email and department come from the people list.
+        const people = new Map<string, PersonRow>()
+        try {
+          for (const p of await apiAll<PersonRow>('/api/v1/people')) people.set(p.id, p)
+        } catch {
+          // Not fatal: members show by name only.
+        }
+        setMembers(m.map(x => {
+          const p = x.person_id ? people.get(x.person_id) : undefined
+          return { ...x, email: p?.email ?? null, department: p?.department_name ?? null }
+        }))
+      } else {
+        setMembers(m)
+      }
     } catch (err) {
       setError(messageOf(err))
     }
@@ -254,16 +287,19 @@ function GroupDetail({ kind, group, onChanged, onEdit, onDelete }: {
 
   const openPicker = async () => {
     if (options) return
-    const res = await fetch(kind === 'people' ? '/api/portal/contacts' : '/api/portal/assets')
-    const data = res.ok ? await res.json() : {}
     const present = new Set(members.map(m => memberKey(kind, m)))
-    setOptions(kind === 'people'
-      ? (data.contacts ?? []).filter((c: { id: string }) => !present.has(c.id)).map((c: { id: string; first_name: string; last_name: string; email?: string; company_name?: string }) => ({
-        id: c.id, label: `${c.first_name} ${c.last_name}${c.company_name ? `, ${c.company_name}` : ''}${c.email ? ` (${c.email})` : ''}`,
-      }))
-      : (data.assets ?? []).filter((a: { id: string }) => !present.has(a.id)).map((a: { id: string; name: string; asset_tag?: string }) => ({
-        id: a.id, label: `${a.name}${a.asset_tag ? ` (${a.asset_tag})` : ''}`,
+    if (kind === 'people') {
+      const people = await apiAll<PersonRow>('/api/v1/people').catch(() => [] as PersonRow[])
+      setOptions(people.filter(p => !present.has(p.id)).map(p => ({
+        id: p.id, label: `${personLabel(p)}${p.company_name ? `, ${p.company_name}` : ''}${p.email ? ` (${p.email})` : ''}`,
       })))
+      return
+    }
+    const res = await fetch('/api/portal/assets')
+    const data = res.ok ? await res.json() : {}
+    setOptions((data.assets ?? []).filter((a: { id: string }) => !present.has(a.id)).map((a: { id: string; name: string; asset_tag?: string }) => ({
+      id: a.id, label: `${a.name}${a.asset_tag ? ` (${a.asset_tag})` : ''}`,
+    })))
   }
 
   const addMember = () => act(() => fetch(`${API[kind]}/${group.id}/members`, {
@@ -443,11 +479,11 @@ export default function GroupsPage() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-slate-100 truncate">{g.name}</span>
-                {g.builtin && <Badge tone="brand">Built in</Badge>}
+                {isBuiltIn(g) && <Badge tone="brand">Built in</Badge>}
               </div>
               <div className="text-xs text-slate-500 mt-1">
                 {g.member_count} {g.member_count === 1 ? 'member' : 'members'}
-                {g.membership_type === 'dynamic' && !g.builtin ? `, ${g.rule_count} ${g.rule_count === 1 ? 'rule' : 'rules'}` : ''}
+                {g.membership_type === 'dynamic' && !isBuiltIn(g) && g.rule_count !== undefined ? `, ${g.rule_count} ${g.rule_count === 1 ? 'rule' : 'rules'}` : ''}
               </div>
             </button>
           ))}

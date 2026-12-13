@@ -19,7 +19,7 @@ async function inviteUser(page: Page, who: { first: string; last: string; email:
   const roleSelect = form.locator('select').first()
   const option = roleSelect.locator('option').filter({ hasText: roleLabel })
   await roleSelect.selectOption(await option.first().getAttribute('value') as string)
-  const created = page.waitForResponse((r) => r.url().endsWith('/api/portal/users') && r.request().method() === 'POST')
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/v1/accounts/invitations') && r.request().method() === 'POST')
   await form.getByRole('button', { name: 'Create User' }).click()
   return created
 }
@@ -75,22 +75,22 @@ test('admin invites a technician and an end user; admin role cannot be granted a
 
   const techRes = await inviteUser(page, TECH, /^technician\b/)
   expect(techRes.status()).toBe(201)
-  const techBody = await techRes.json()
+  const techBody = (await techRes.json()).data
   // The invite link must point at the address the admin is using (port included).
-  expect(new URL(techBody.setPasswordUrl).origin).toBe(ORIGIN)
-  await expect(page.getByText(techBody.setPasswordUrl)).toBeVisible()
+  expect(new URL(techBody.set_password_url).origin).toBe(ORIGIN)
+  await expect(page.getByText(techBody.set_password_url)).toBeVisible()
   await shot(page, '07-invite-link')
   await page.getByRole('button', { name: 'Done' }).click()
 
   const endRes = await inviteUser(page, ENDUSER, /^member\b/)
   expect(endRes.status()).toBe(201)
-  const endBody = await endRes.json()
+  const endBody = (await endRes.json()).data
   await page.getByRole('button', { name: 'Done' }).click()
 
-  saveState({ techUserId: techBody.user.id, endUserId: endBody.user.id })
-  const tech = await setPasswordAndSignIn(browser, techBody.setPasswordUrl, TECH.email, TECH.password, 'tech')
+  saveState({ techUserId: techBody.account.id, endUserId: endBody.account.id })
+  const tech = await setPasswordAndSignIn(browser, techBody.set_password_url, TECH.email, TECH.password, 'tech')
   await tech.ctx.close()
-  const end = await setPasswordAndSignIn(browser, endBody.setPasswordUrl, ENDUSER.email, ENDUSER.password, 'enduser')
+  const end = await setPasswordAndSignIn(browser, endBody.set_password_url, ENDUSER.email, ENDUSER.password, 'enduser')
   await end.ctx.close()
 
   expect(w.serverErrors()).toEqual([])
@@ -114,12 +114,12 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
   const hrRole = roles.find((x) => x.name === 'HR')!
   expect(adminRole && hrRole).toBeTruthy()
 
-  const users = (await (await r.get('/api/portal/users')).json()).users as Array<{ id: string; email: string }>
+  const users = (await (await r.get('/api/v1/accounts?status=active')).json()).data as Array<{ id: string; email: string }>
   const me = users.find((u) => u.email === TECH.email)!
 
   // API: every path to admin is refused.
-  expect((await r.patch(`/api/portal/users/${me.id}`, { headers: hdr, data: { role_id: adminRole.id } })).status()).toBe(403)
-  expect((await r.post('/api/portal/users', {
+  expect((await r.post(`/api/v1/accounts/${me.id}/roles`, { headers: hdr, data: { role_id: adminRole.id } })).status()).toBe(403)
+  expect((await r.post('/api/v1/accounts/invitations', {
     headers: hdr, data: { email: 'x-admin@e2e.example.com', first_name: 'X', last_name: 'Admin', role_id: adminRole.id },
   })).status()).toBe(403)
   expect((await r.patch(`/api/settings/roles/${hrRole.id}`, {

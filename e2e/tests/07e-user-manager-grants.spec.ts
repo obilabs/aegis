@@ -40,12 +40,12 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
 
   // The manager account, and an unrelated account for it to act on.
   const made = async (who: typeof MANAGER, roleId: string) => {
-    const res = await admin.request.post('/api/portal/users', {
+    const res = await admin.request.post('/api/v1/accounts/invitations', {
       headers: hdr,
       data: { email: who.email, first_name: who.first, last_name: who.last, role_id: roleId },
     })
     expect(res.status(), await res.text()).toBe(201)
-    return res.json()
+    return (await res.json()).data as { account: { id: string }; set_password_url: string }
   }
   const manager = await made(MANAGER, managerRoleId)
   const target = await made(TARGET, endUserRoleId)
@@ -55,7 +55,7 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
   const password = generatedPassword('pw.user-manager')
-  await page.goto(manager.setPasswordUrl)
+  await page.goto(manager.set_password_url)
   const pw = page.locator('input[type=password]')
   await pw.nth(0).fill(password)
   await pw.nth(1).fill(password)
@@ -70,22 +70,25 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
 
   // The permission does work on accounts: suspending a non-admin is accepted.
   expect(
-    (await r.patch(`/api/portal/users/${target.user.id}`, {
+    (await r.post(`/api/v1/accounts/${target.account.id}/suspend`, {
       headers: hdr,
-      data: { status: 'suspended' },
+      data: { suspended_reason: 'Left the company' },
     })).status(),
     'accounts:write may suspend a non-admin',
   ).toBe(200)
 
   // Giving someone a role is for an owner or admin only, even a non-admin role.
-  const grantPlain = await r.patch(`/api/portal/users/${target.user.id}`, {
+  const grantPlain = await r.post(`/api/v1/accounts/${target.account.id}/roles`, {
     headers: hdr,
     data: { role_id: managerRoleId },
   })
   expect(grantPlain.status(), await grantPlain.text()).toBe(403)
+  // Taking a role away is the same rule.
+  const revokePlain = await r.delete(`/api/v1/accounts/${target.account.id}/roles/${endUserRoleId}`, { headers: hdr })
+  expect(revokePlain.status(), await revokePlain.text()).toBe(403)
 
   // Granting an administrator role to someone else is refused.
-  const grantOther = await r.patch(`/api/portal/users/${target.user.id}`, {
+  const grantOther = await r.post(`/api/v1/accounts/${target.account.id}/roles`, {
     headers: hdr,
     data: { role_id: adminRoleId },
   })
@@ -93,7 +96,7 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
 
   // Creating an account with an administrator role is refused as well.
   expect(
-    (await r.post('/api/portal/users', {
+    (await r.post('/api/v1/accounts/invitations', {
       headers: hdr,
       data: { email: 'mo-admin@e2e.example.com', first_name: 'Mo', last_name: 'Admin', role_id: adminRoleId },
     })).status(),
@@ -101,9 +104,11 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
 
   // Changing OWN role is refused, whether or not the new role is an admin one.
   for (const roleId of [adminRoleId, endUserRoleId]) {
-    const own = await r.patch(`/api/portal/users/${manager.user.id}`, { headers: hdr, data: { role_id: roleId } })
-    expect(own.status(), `own role_id -> ${roleId}: ${await own.text()}`).toBe(403)
+    const own = await r.post(`/api/v1/accounts/${manager.account.id}/roles`, { headers: hdr, data: { role_id: roleId } })
+    expect(own.status(), `own role grant ${roleId}: ${await own.text()}`).toBe(403)
   }
+  const dropOwn = await r.delete(`/api/v1/accounts/${manager.account.id}/roles/${managerRoleId}`, { headers: hdr })
+  expect(dropOwn.status(), `own role removal: ${await dropOwn.text()}`).toBe(403)
 
   // Nothing moved: the manager is still not an admin and still holds its role.
   const permsAfter = (await (await r.get('/api/v1/permissions')).json()).data

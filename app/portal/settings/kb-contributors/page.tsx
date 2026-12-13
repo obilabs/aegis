@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import {
@@ -83,11 +84,16 @@ export default function KBContributorsPage() {
 
   const fetchUsers = async () => {
     try {
-      const res = await fetch('/api/settings/users')
-      if (res.ok) {
-        const data = await res.json()
-        setUsers(data.users || [])
-      }
+      const [accounts, grants] = await Promise.all([
+        apiAll<{ id: string; name: string; email: string }>('/api/v1/accounts?status=active,invited'),
+        apiAll<{ account_id: string; role_name: string }>('/api/v1/accounts/roles'),
+      ])
+      setUsers(accounts.map(a => ({
+        id: a.id,
+        name: a.name,
+        email: a.email,
+        role: grants.filter(g => g.account_id === a.id).map(g => g.role_name).sort().join(', '),
+      })))
     } catch (error) {
       console.error('Failed to fetch users:', error)
     }

@@ -200,10 +200,12 @@ jobs:
         # setup is complete. lib/account-access.db.test.ts: deleting a person
         # suspends their account; owner-only changes; admin:full keys.
         # lib/setup-complete.db.test.ts: setup can be retried part-way and
-        # creates the All staff group.
+        # creates the All staff group. app/api/v1/people/directory.db.test.ts:
+        # the people, companies, departments and accounts routes in core shapes.
         run: >-
           pnpm exec vitest run lib/role-store.db.test.ts lib/signup-member.db.test.ts
           lib/account-access.db.test.ts lib/setup-complete.db.test.ts
+          app/api/v1/people/directory.db.test.ts
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 

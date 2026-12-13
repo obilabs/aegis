@@ -69,7 +69,7 @@ describe('seats are given back at offboarding', () => {
   it('finds the known deactivation paths (the scan itself works)', () => {
     const paths = found.map(f => f.rel)
     expect(paths).toContain('lib/person-delete.ts')
-    expect(paths).toContain('app/api/portal/users/[id]/route.ts')
+    expect(paths).toContain('lib/account-changes.ts')
     expect(paths).toContain('lib/cascade-revoke.ts')
   })
 

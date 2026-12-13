@@ -261,7 +261,7 @@ with `guardRefusal`, which keeps the old `{ error: '<message>' }` only for
 routes not yet moved. `lib/api-v1-replies.test.ts` fails on a bare
 `NextResponse.json` in a v1 route and calls every handler to check the
 shapes; the MTP endpoints keep their own shape (wire contract) and
-`v1/contacts`, `v1/assets` are listed until they move onto core shapes.
+`v1/assets` is listed until it moves onto core shapes.
 `requireScope` refusals keep the old shape for MTP; a v1 handler on core
 shapes converts them with `asCoreError`. Pages read replies with `lib/api-client.ts` (`api`, `apiPage`,
 `apiAll`, `ApiError`), which returns `data` and throws the error shape.
@@ -337,13 +337,28 @@ sign-in; its `name` is copied from the person. Preferred name and pronouns
 are on the person; display a person with `person_display_name(p)` /
 `personNameSql`.
 
-The API keeps its old `contact_type` vocabulary (`lib/people-sql.ts`):
-`employee` = staff; `customer`, `vendor`, `partner` = a contact whose
-company's `company_type` says which.
+**The API is core's** (`lib/directory-sql.ts` builds the reply rows):
+`/api/v1/people` (people.*; reading needs `people:read`, writing
+`people:write` / `people:delete`), `/api/v1/companies` and
+`/api/v1/departments` (staff; department changes `departments:write` /
+`departments:delete`), `/api/v1/accounts` (the account list is staff; one
+account is your own or `accounts:read`; roles, suspend and unsuspend need
+`accounts:write` and the rules in `lib/account-changes.ts`) and
+`/api/v1/accounts/invitations` (Aegis: person, role, MSP origin, one-time
+set-password link). A person's `account_id` is filled only for a caller
+with `accounts:read`. Derived figures are never in a core shape: they come
+from counts endpoints beside the lists (`/api/v1/people/counts`,
+`/api/v1/tickets/counts?by=person|company` for callers who see every
+ticket, `/api/v1/assets/counts?by=company`). Seats given back by a delete
+or suspension travel in the `X-Aegis-Released-Seats` header
+(`lib/released-seats.ts`). VIP, primary, technical and billing flags and
+tags are core columns on `people`; abbreviation, industry, support
+contacts, account number and the account manager (`account_manager_id`, a
+person) are core columns on `companies`.
 
-**Companies** hold every outside organization: `client`, `customer`,
-`vendor`, `partner`, `prospect` (API enum in `lib/people-sql.ts`). The
-organization itself is not a company (there is no `internal` company).
+**Companies** hold every outside organization: `customer`, `prospect`,
+`vendor`, `partner` (core's `company_type`). The organization itself is not
+a company (there is no `internal` company).
 
 **Deleting** a person is a soft delete (`deleted_at`), only through
 `lib/person-delete.ts` (`softDeletePerson`): in one transaction it also
@@ -380,12 +395,13 @@ removed row); `aegis_evaluate_group` applies the rules through them, and
 Rule fields are a whitelist (`aegis_group_rule_fields()`, mirrored by
 `lib/group-fields.ts`; `lib/group-fields.test.ts`).
 
-**All staff** is the one built-in group (`aegis_builtin_groups`, created by
+**All staff** is the one built-in group (`groups.builtin_key = 'all_staff'`,
+guarded by a row in `aegis_builtin_group_guards`; created by
 `ensureBuiltInGroups` at setup and every startup). Its members are computed,
 never stored: every `staff` person not deleted. Read any group's members with
 `aegis_group_person_ids(group)` and a person's groups with
 `aegis_person_group_ids(person)`; never read `group_members` directly for
-membership. It cannot be deleted (RESTRICT from `aegis_builtin_groups`, and
+membership. It cannot be deleted (RESTRICT from `aegis_builtin_group_guards`, and
 `aegis_delete_group` refuses); renaming and editing are refused in the routes
 (`lib/group-routes.ts`), because core tables take no Aegis trigger. A KB
 article's group audience is `kb_articles.visible_to_groups` (private
@@ -395,10 +411,9 @@ visibility), checked in both `search_kb_articles_for_user` and
 **Asset groups stay Aegis-only**: `aegis_asset_groups`,
 `aegis_asset_group_members`, `aegis_asset_group_rules`, same functions with
 `asset` in the name. Routes for both kinds are one set of handlers
-(`lib/group-routes.ts`) under `/api/portal/groups` and
-`/api/v1/asset-groups`, both answering in the `/api/v1` reply shapes; each
-route file checks the permission first. People groups move to
-`/api/v1/groups` with core's group shapes in a later change.
+(`lib/group-routes.ts`) under `/api/v1/groups` (core's group, member and
+rule shapes) and `/api/v1/asset-groups`; each route file checks the
+permission first.
 
 ## MTP pairing model (unified into api_keys 2026-06-09)
 
@@ -931,7 +946,7 @@ pattern cannot recur.
 - Assume `lib/ai/` directory exists (it does not)
 - Create dependencies to aegis-mtp or other apps
 - Use `dangerouslySetInnerHTML` or assign `innerHTML` directly — render rich text with `<SafeHtml>` (`components/SafeHtml.tsx`), which applies `toSafeHtml` from `lib/article-render.ts`; `lib/safe-html-usage.test.ts` enforces it
-- Let account creation carry an admin role, or let a non-admin grant/change admin access — the policy is `lib/role-grants.ts` plus core's grant triggers (Principle 1), covered by `app/api/portal/users/role-grants.test.ts`
+- Let account creation carry an admin role, or let a non-admin grant/change admin access — the policy is `lib/role-grants.ts` plus core's grant triggers (Principle 1), covered by `app/api/v1/accounts/role-grants.test.ts`
 - Name a retired table (`users`, `contacts`, `"user"`, `"session"`, `"account"`, `user_roles`, `audit_log`, `organization_feature_flags`, `feature_registry`) in SQL — `lib/core-table-names.test.ts` fails
 - Add a column or trigger to a core table — put it on an `aegis_*` side table (`check-core` fails)
 

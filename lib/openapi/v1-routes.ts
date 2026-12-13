@@ -206,51 +206,67 @@ registry.registerPath({
 })
 
 // ---------------------------------------------------------------------------
-// Contacts
+// People, companies, departments, accounts and groups (core shapes)
 // ---------------------------------------------------------------------------
 
-const ContactSchema = z.object({
-  id: uuid(),
-  first_name: z.string(),
-  last_name: z.string(),
-  email: email().nullable(),
-  phone: z.string().nullable(),
-  contact_type: z.string(),
-  job_title: z.string().nullable(),
-  department: z.string().nullable(),
-  company_name: z.string().nullable(),
-  is_active: z.boolean(),
-  created_at: datetime(),
-  updated_at: datetime(),
-}).openapi('Contact')
+/**
+ * The bodies and replies are @obilabs/core's (CORE_ENDPOINTS: people.*,
+ * companies.*, departments.*, accounts.*, groups.*), checked by the contract
+ * tests; they are described here, not repeated as schemas.
+ */
+const directory: Array<{ method: 'get' | 'post' | 'patch' | 'put' | 'delete'; path: string; summary: string; description: string; tag: string }> = [
+  { method: 'get', path: '/api/v1/people', tag: 'People', summary: 'List people (core people.list)',
+    description: 'Needs people:read (session or key). Filters: person_type, company_id, department_id, search; include_deleted=true for an administrator. account_id is filled only for a caller with accounts:read. Lists honour limit and cursor.' },
+  { method: 'post', path: '/api/v1/people', tag: 'People', summary: 'Create a person (core people.create)', description: 'Browser session with people:write.' },
+  { method: 'get', path: '/api/v1/people/{id}', tag: 'People', summary: 'Get a person (core people.get)', description: 'Needs people:read.' },
+  { method: 'patch', path: '/api/v1/people/{id}', tag: 'People', summary: 'Update a person (core people.update)', description: 'Browser session with people:write. A manager is checked for loops.' },
+  { method: 'delete', path: '/api/v1/people/{id}', tag: 'People', summary: 'Delete a person (core people.delete)',
+    description: 'Browser session with people:delete. A soft delete: the account is suspended and seats given back; those seats are in the X-Aegis-Released-Seats header.' },
+  { method: 'get', path: '/api/v1/people/counts', tag: 'People', summary: 'People per company or department', description: 'by=company|department. Needs people:read.' },
+  { method: 'get', path: '/api/v1/companies', tag: 'People', summary: 'List companies (core companies.list)', description: 'Staff. Filters: company_type, search, include_deleted.' },
+  { method: 'post', path: '/api/v1/companies', tag: 'People', summary: 'Create a company (core companies.create)', description: 'Staff. company_type is customer, prospect, vendor or partner.' },
+  { method: 'get', path: '/api/v1/companies/{id}', tag: 'People', summary: 'Get a company (core companies.get)', description: 'Staff.' },
+  { method: 'patch', path: '/api/v1/companies/{id}', tag: 'People', summary: 'Update a company (core companies.update)', description: 'Staff. The account manager is a current person.' },
+  { method: 'delete', path: '/api/v1/companies/{id}', tag: 'People', summary: 'Delete a company (core companies.delete)', description: 'Staff. A soft delete.' },
+  { method: 'get', path: '/api/v1/companies/{id}/address', tag: 'People', summary: "A company's address", description: 'Staff. Read from the company site (core locations).' },
+  { method: 'put', path: '/api/v1/companies/{id}/address', tag: 'People', summary: "Set a company's address", description: 'Staff. Writes the company site.' },
+  { method: 'get', path: '/api/v1/departments', tag: 'People', summary: 'List departments (core departments.list)', description: 'Staff. Active departments; build the tree from parent_id.' },
+  { method: 'post', path: '/api/v1/departments', tag: 'People', summary: 'Create a department (core departments.create)', description: 'Staff.' },
+  { method: 'patch', path: '/api/v1/departments/{id}', tag: 'People', summary: 'Update a department (core departments.update)', description: 'departments:write.' },
+  { method: 'delete', path: '/api/v1/departments/{id}', tag: 'People', summary: 'Delete a department (core departments.delete)', description: 'departments:delete. Refused while it has sub-departments.' },
+  { method: 'get', path: '/api/v1/accounts', tag: 'Accounts', summary: 'List accounts (core accounts.list)', description: 'Staff. status (repeatable) and assignable=true.' },
+  { method: 'get', path: '/api/v1/accounts/roles', tag: 'Accounts', summary: "Every account's roles", description: 'Staff. core accountRole rows.' },
+  { method: 'post', path: '/api/v1/accounts/invitations', tag: 'Accounts', summary: 'Invite someone',
+    description: 'accounts:write. Creates an invited account (with a role that is never an administrator role) and replies with a one-time set-password link.' },
+  { method: 'get', path: '/api/v1/accounts/{id}', tag: 'Accounts', summary: 'Get an account (core accounts.get)', description: 'Your own, or accounts:read.' },
+  { method: 'get', path: '/api/v1/accounts/{id}/roles', tag: 'Accounts', summary: "An account's roles (core accounts.roles.list)", description: 'Your own, or accounts:read.' },
+  { method: 'post', path: '/api/v1/accounts/{id}/roles', tag: 'Accounts', summary: 'Grant a role (core accounts.roles.grant)', description: 'accounts:write; only an owner or admin grants, only an administrator grants an administrator role, nobody their own.' },
+  { method: 'delete', path: '/api/v1/accounts/{id}/roles/{role_id}', tag: 'Accounts', summary: 'Remove a role (core accounts.roles.revoke)', description: 'As granting. The last administrator keeps admin access.' },
+  { method: 'post', path: '/api/v1/accounts/{id}/suspend', tag: 'Accounts', summary: 'Suspend an account (core accounts.suspend)', description: 'accounts:write. Ends its sessions and gives back its seats (X-Aegis-Released-Seats).' },
+  { method: 'post', path: '/api/v1/accounts/{id}/unsuspend', tag: 'Accounts', summary: 'Reactivate an account (core accounts.unsuspend)', description: 'accounts:write.' },
+  { method: 'post', path: '/api/v1/accounts/{id}/password-reset', tag: 'Accounts', summary: 'Password reset link', description: 'accounts:write. Replies with a one-time set-password link.' },
+  { method: 'get', path: '/api/v1/groups', tag: 'People', summary: 'List people groups (core groups.list)', description: 'groups:read. The built-in All staff group has builtin_key all_staff.' },
+  { method: 'get', path: '/api/v1/groups/{id}/members', tag: 'People', summary: 'Group members (core groups.members.list)', description: 'groups:read.' },
+  { method: 'get', path: '/api/v1/groups/{id}/rules', tag: 'People', summary: 'Group rules (core groups.rules.list)', description: 'groups:read.' },
+]
 
-registry.registerPath({
-  method: 'get',
-  path: '/api/v1/contacts',
-  summary: 'List contacts',
-  description: 'Returns a paginated list of contacts for the organization.',
-  tags: ['Contacts'],
-  security: [{ ApiKeyAuth: [] }, { BearerAuth: [] }],
-  request: {
-    query: z.object({
-      page: z.string().optional(),
-      per_page: z.string().optional(),
-      type: z.string().optional().openapi({ description: 'Filter by contact_type (user, employee, customer, vendor)' }),
-      search: z.string().optional().openapi({ description: 'Search by name or email' }),
-    }),
-  },
-  responses: {
-    200: {
-      description: 'Paginated contact list',
-      content: {
-        'application/json': {
-          schema: z.object({ data: z.array(ContactSchema), meta: PaginationMeta }),
-        },
-      },
+for (const r of directory) {
+  registry.registerPath({
+    method: r.method,
+    path: r.path,
+    summary: r.summary,
+    description: r.description,
+    tags: [r.tag],
+    security: r.tag === 'People' && r.method === 'get' && r.path.startsWith('/api/v1/people')
+      ? [{ ApiKeyAuth: [] }, { BearerAuth: [] }]
+      : [{ BearerAuth: [] }],
+    responses: {
+      200: { description: 'Core reply shape' },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+      403: { description: 'Forbidden', content: { 'application/json': { schema: CoreErrorSchema } } },
     },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-  },
-})
+  })
+}
 
 // ---------------------------------------------------------------------------
 // Assets

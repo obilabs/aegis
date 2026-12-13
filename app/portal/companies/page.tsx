@@ -2,63 +2,51 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { apiAll } from '@/lib/api-client'
+import { countsOrNull, type Company, type CompanyType, type TicketCounts } from '@/lib/directory-client'
 
-interface Company {
-  id: string
-  name: string
-  abbreviation?: string
-  type: 'client' | 'lead' | 'prospect' | 'partner' | 'vendor'
-  website?: string
-  phone?: string
-  email?: string
-  city?: string
-  state?: string
-  country?: string
-  industry?: string
-  employee_count?: number
-  contact_count: number
-  asset_count: number
-  open_tickets: number
-  is_active: boolean
-  created_at: string
-}
-
-type FilterType = 'all' | 'client' | 'lead' | 'prospect' | 'partner' | 'vendor'
+type FilterType = 'all' | CompanyType
 
 export default function CompaniesPage() {
   const [companies, setCompanies] = useState<Company[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<FilterType>('all')
+  // Counts come from the counts endpoints; null = the caller may not see them.
+  const [people, setPeople] = useState<Record<string, number> | null>(null)
+  const [assets, setAssets] = useState<Record<string, number> | null>(null)
+  const [tickets, setTickets] = useState<Record<string, TicketCounts> | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/companies')
-      .then(res => res.json())
-      .then(data => setCompanies(data.companies || []))
+    Promise.all([
+      apiAll<Company>('/api/v1/companies').then(setCompanies),
+      countsOrNull<number>('/api/v1/people/counts?by=company').then(setPeople),
+      countsOrNull<number>('/api/v1/assets/counts?by=company').then(setAssets),
+      countsOrNull<TicketCounts>('/api/v1/tickets/counts?by=company').then(setTickets),
+    ])
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [])
 
   const getTypeColor = (type: string) => {
     switch (type) {
-      case 'client': return 'bg-brand-500/20 text-brand-400'
+      case 'customer': return 'bg-brand-500/20 text-brand-400'
       case 'vendor': return 'bg-blue-500/20 text-blue-400'
       case 'partner': return 'bg-purple-500/20 text-purple-400'
       case 'prospect': return 'bg-amber-500/20 text-amber-400'
-      case 'lead': return 'bg-cyan-500/20 text-cyan-400'
       default: return 'bg-slate-500/20 text-slate-400'
     }
   }
 
   const filteredCompanies = companies.filter(company => {
-    if (typeFilter !== 'all' && company.type !== typeFilter) return false
+    if (typeFilter !== 'all' && company.company_type !== typeFilter) return false
     if (searchQuery) {
       const query = searchQuery.toLowerCase()
       return (
         company.name.toLowerCase().includes(query) ||
         company.abbreviation?.toLowerCase().includes(query) ||
         company.industry?.toLowerCase().includes(query) ||
-        company.city?.toLowerCase().includes(query)
+        company.location_name?.toLowerCase().includes(query)
       )
     }
     return true
@@ -66,11 +54,10 @@ export default function CompaniesPage() {
 
   const typeCounts = {
     all: companies.length,
-    client: companies.filter(c => c.type === 'client').length,
-    vendor: companies.filter(c => c.type === 'vendor').length,
-    partner: companies.filter(c => c.type === 'partner').length,
-    prospect: companies.filter(c => c.type === 'prospect').length,
-    lead: companies.filter(c => c.type === 'lead').length,
+    customer: companies.filter(c => c.company_type === 'customer').length,
+    vendor: companies.filter(c => c.company_type === 'vendor').length,
+    partner: companies.filter(c => c.company_type === 'partner').length,
+    prospect: companies.filter(c => c.company_type === 'prospect').length,
   }
 
   if (loading) {
@@ -87,7 +74,7 @@ export default function CompaniesPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Companies</h1>
-          <p className="text-slate-400 mt-1">Manage clients, vendors, and partners</p>
+          <p className="text-slate-400 mt-1">Manage customers, vendors, and partners</p>
         </div>
         <Link
           href="/portal/companies/new"
@@ -101,20 +88,19 @@ export default function CompaniesPage() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
-        {[
-          { label: 'Total', count: typeCounts.all, color: 'slate' },
-          { label: 'Clients', count: typeCounts.client, color: 'emerald' },
-          { label: 'Vendors', count: typeCounts.vendor, color: 'blue' },
-          { label: 'Partners', count: typeCounts.partner, color: 'purple' },
-          { label: 'Prospects', count: typeCounts.prospect, color: 'amber' },
-          { label: 'Leads', count: typeCounts.lead, color: 'cyan' },
-        ].map((stat) => (
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        {([
+          { label: 'Total', filter: 'all', count: typeCounts.all, color: 'slate' },
+          { label: 'Customers', filter: 'customer', count: typeCounts.customer, color: 'emerald' },
+          { label: 'Vendors', filter: 'vendor', count: typeCounts.vendor, color: 'blue' },
+          { label: 'Partners', filter: 'partner', count: typeCounts.partner, color: 'purple' },
+          { label: 'Prospects', filter: 'prospect', count: typeCounts.prospect, color: 'amber' },
+        ] as const).map((stat) => (
           <button
             key={stat.label}
-            onClick={() => setTypeFilter(stat.label.toLowerCase() as FilterType)}
+            onClick={() => setTypeFilter(stat.filter)}
             className={`bg-slate-900 rounded-lg border p-4 text-left transition-colors ${
-              typeFilter === stat.label.toLowerCase()
+              typeFilter === stat.filter
                 ? 'border-brand-500/50'
                 : 'border-slate-800 hover:border-slate-700'
             }`}
@@ -125,7 +111,6 @@ export default function CompaniesPage() {
               stat.color === 'blue' ? 'text-blue-400' :
               stat.color === 'purple' ? 'text-purple-400' :
               stat.color === 'amber' ? 'text-amber-400' :
-              stat.color === 'cyan' ? 'text-cyan-400' :
               'text-slate-300'
             }`}>{stat.count}</p>
           </button>
@@ -160,11 +145,10 @@ export default function CompaniesPage() {
               className="px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50"
             >
               <option value="all">All Types</option>
-              <option value="client">Clients</option>
+              <option value="customer">Customers</option>
               <option value="vendor">Vendors</option>
               <option value="partner">Partners</option>
               <option value="prospect">Prospects</option>
-              <option value="lead">Leads</option>
             </select>
           </div>
         </div>
@@ -179,9 +163,9 @@ export default function CompaniesPage() {
                 <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Company</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Type</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Location</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Contacts</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Assets</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Open Tickets</th>
+                {people && <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Contacts</th>}
+                {assets && <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Assets</th>}
+                {tickets && <th className="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Open Tickets</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -205,42 +189,46 @@ export default function CompaniesPage() {
                     </Link>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={`px-2 py-1 text-xs font-medium rounded capitalize ${getTypeColor(company.type)}`}>
-                      {company.type}
+                    <span className={`px-2 py-1 text-xs font-medium rounded capitalize ${getTypeColor(company.company_type)}`}>
+                      {company.company_type}
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    {company.city ? (
-                      <span className="text-sm text-slate-400">
-                        {company.city}{company.state && `, ${company.state}`}
-                      </span>
+                    {company.location_name ? (
+                      <span className="text-sm text-slate-400">{company.location_name}</span>
                     ) : (
                       <span className="text-sm text-slate-600">—</span>
                     )}
                   </td>
-                  <td className="px-6 py-4">
-                    <Link href={`/portal/contacts?company=${company.id}`} className="text-sm text-slate-300 hover:text-brand-400">
-                      {company.contact_count}
-                    </Link>
-                  </td>
-                  <td className="px-6 py-4">
-                    {company.asset_count > 0 ? (
-                      <Link href={`/portal/assets?company=${company.id}`} className="text-sm text-slate-300 hover:text-brand-400">
-                        {company.asset_count}
+                  {people && (
+                    <td className="px-6 py-4">
+                      <Link href={`/portal/contacts?company=${company.id}`} className="text-sm text-slate-300 hover:text-brand-400">
+                        {people[company.id] ?? 0}
                       </Link>
-                    ) : (
-                      <span className="text-sm text-slate-600">—</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4">
-                    {company.open_tickets > 0 ? (
-                      <Link href={`/portal/tickets?company=${company.id}`} className="text-sm text-amber-400 hover:text-amber-300">
-                        {company.open_tickets}
-                      </Link>
-                    ) : (
-                      <span className="text-sm text-slate-600">0</span>
-                    )}
-                  </td>
+                    </td>
+                  )}
+                  {assets && (
+                    <td className="px-6 py-4">
+                      {(assets[company.id] ?? 0) > 0 ? (
+                        <Link href={`/portal/assets?company=${company.id}`} className="text-sm text-slate-300 hover:text-brand-400">
+                          {assets[company.id]}
+                        </Link>
+                      ) : (
+                        <span className="text-sm text-slate-600">—</span>
+                      )}
+                    </td>
+                  )}
+                  {tickets && (
+                    <td className="px-6 py-4">
+                      {(tickets[company.id]?.open ?? 0) > 0 ? (
+                        <Link href={`/portal/tickets?company=${company.id}`} className="text-sm text-amber-400 hover:text-amber-300">
+                          {tickets[company.id].open}
+                        </Link>
+                      ) : (
+                        <span className="text-sm text-slate-600">0</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

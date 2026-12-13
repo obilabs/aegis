@@ -267,12 +267,37 @@ describe('/api/v1/tickets for a member and for each key type', () => {
   })
 })
 
-describe('GET /api/v1/contacts', () => {
+describe('GET /api/v1/people', () => {
   it('refuses deleted people to a non-administrator session', async () => {
-    const { GET } = await import('@/app/api/v1/contacts/route')
+    const { GET } = await import('@/app/api/v1/people/route')
     as({ permissions: ['people:read'] })
-    const res = await GET(new NextRequest('https://aegis.example/api/v1/contacts?include_deleted=true'))
+    const res = await GET(new NextRequest('https://aegis.example/api/v1/people?include_deleted=true'))
     expect(res.status).toBe(403)
     expect(dbCalls).toEqual([])
+  })
+
+  it('shows whether a person has an account only with accounts:read', async () => {
+    const { GET } = await import('@/app/api/v1/people/route')
+    as({ permissions: ['people:read'] })
+    await GET(new NextRequest('https://aegis.example/api/v1/people'))
+    const read = dbCalls.find(s => /FROM people p/.test(s))!
+    expect(read).toContain('NULL::uuid AS account_id')
+    dbCalls.length = 0
+    as({ permissions: ['people:read', 'accounts:read'] })
+    await GET(new NextRequest('https://aegis.example/api/v1/people'))
+    expect(dbCalls.find(s => /FROM people p/.test(s))).toMatch(/FROM accounts a WHERE a.person_id = p.id/)
+  })
+})
+
+describe('counts beside the lists', () => {
+  it('ticket counts per person or company need access to every ticket', async () => {
+    const { GET } = await import('@/app/api/v1/tickets/counts/route')
+    for (const by of ['person', 'company']) {
+      dbCalls.length = 0
+      as({ permissions: ['tickets:read'] })
+      const res = await GET(new NextRequest(`https://aegis.example/api/v1/tickets/counts?by=${by}`))
+      expect(res.status).toBe(403)
+      expect(dbCalls.filter(s => /FROM tickets/.test(s))).toEqual([])
+    }
   })
 })

@@ -17,27 +17,41 @@ import {
   ExclamationTriangleIcon,
   ChevronDownIcon,
 } from '@heroicons/react/24/outline'
+import { api, apiAll, messageOf } from '@/lib/api-client'
+import { releasedSeatsFrom } from '@/lib/released-seats'
+import { releasedSeatsMessage } from '@/lib/services-display'
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
+/** An account (core `account`) with its roles and a few fields of its person. */
 interface User {
   id: string
   email: string
-  first_name: string
-  last_name: string
-  role_id: string | null
+  name: string
+  role_ids: string[]
   role_name: string | null
   status: 'active' | 'invited' | 'suspended' | 'locked'
-  contact_id: string | null
-  auth_method: string
-  last_login_at: string | null
+  person_id: string
+  last_sign_in_at: string | null
   created_at: string
-  contact_type: string | null
   department_name: string | null
   job_title_name: string | null
 }
+
+interface CoreAccount {
+  id: string
+  person_id: string
+  email: string
+  name: string
+  status: User['status'] | 'deleted'
+  last_sign_in_at: string | null
+  created_at: string
+}
+
+interface AccountRole { account_id: string; role_id: string; role_name: string }
+interface PersonRow { id: string; department_name: string | null; job_title_name: string | null }
 
 interface Role {
   id: string
@@ -63,8 +77,9 @@ function formatDate(dateStr: string | null): string {
   return date.toLocaleDateString()
 }
 
-function getInitials(firstName: string, lastName: string): string {
-  return `${(firstName || '')[0] || ''}${(lastName || '')[0] || ''}`.toUpperCase()
+function getInitials(name: string): string {
+  const parts = (name || '').trim().split(/\s+/)
+  return `${(parts[0] || '')[0] || ''}${(parts.length > 1 ? parts[parts.length - 1][0] : '') || ''}`.toUpperCase()
 }
 
 // ---------------------------------------------------------------------------
@@ -90,7 +105,7 @@ export default function UsersPage() {
     email: '',
     password: '',
     role_id: '',
-    contact_type: 'employee' as 'employee' | 'customer' | 'vendor' | 'partner',
+    person_type: 'staff' as 'staff' | 'contact',
     msp_pairing_key_id: '' as string,
   })
 
@@ -118,21 +133,13 @@ export default function UsersPage() {
     setResettingId(user.id)
     setError(null)
     try {
-      const res = await fetch(`/api/portal/users/${user.id}/reset-password`, {
+      const data = await api<{ set_password_url: string }>(`/api/v1/accounts/${user.id}/password-reset`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        json: {},
       })
-      const data = await res.json()
-      if (!res.ok) {
-        setError(data.error === 'admin_reset_disabled'
-          ? 'Password resets are disabled for this organization.'
-          : data.error || 'Failed to generate link')
-        return
-      }
-      setLinkResult({ email: user.email, url: data.setPasswordUrl, kind: 'reset' })
-    } catch {
-      setError('Failed to generate link')
+      setLinkResult({ email: user.email, url: data.set_password_url, kind: 'reset' })
+    } catch (err) {
+      setError(messageOf(err, 'Failed to generate link'))
     } finally {
       setResettingId(null)
     }
@@ -144,10 +151,34 @@ export default function UsersPage() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/users?all=true')
-      if (!res.ok) throw new Error('Failed to fetch users')
-      const data = await res.json()
-      setUsers(data.users)
+      const [accounts, grants] = await Promise.all([
+        apiAll<CoreAccount>('/api/v1/accounts'),
+        apiAll<AccountRole>('/api/v1/accounts/roles'),
+      ])
+      // Department and job title are the person's; shown when the viewer may read people.
+      const people = new Map<string, PersonRow>()
+      try {
+        for (const p of await apiAll<PersonRow>('/api/v1/people')) people.set(p.id, p)
+      } catch {
+        // Not fatal: the columns stay empty.
+      }
+      setUsers(accounts.filter(a => a.status !== 'deleted').map(a => {
+        const mine = grants.filter(g => g.account_id === a.id)
+        const person = people.get(a.person_id)
+        return {
+          id: a.id,
+          email: a.email,
+          name: a.name,
+          role_ids: mine.map(g => g.role_id),
+          role_name: mine.length ? mine.map(g => g.role_name).sort().join(', ') : null,
+          status: a.status as User['status'],
+          person_id: a.person_id,
+          last_sign_in_at: a.last_sign_in_at,
+          created_at: a.created_at,
+          department_name: person?.department_name ?? null,
+          job_title_name: person?.job_title_name ?? null,
+        }
+      }))
     } catch {
       setError('Failed to load users')
     } finally {
@@ -197,7 +228,7 @@ export default function UsersPage() {
   const filteredUsers = users.filter((user) => {
     const matchesSearch =
       searchQuery === '' ||
-      `${user.first_name} ${user.last_name}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      user.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       user.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (user.role_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (user.department_name || '').toLowerCase().includes(searchQuery.toLowerCase())
@@ -217,24 +248,17 @@ export default function UsersPage() {
     setCreating(true)
 
     try {
-      const res = await fetch('/api/portal/users', {
+      const data = await api<{ set_password_url: string }>('/api/v1/accounts/invitations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           first_name: createForm.first_name.trim(),
           last_name: createForm.last_name.trim(),
           email: createForm.email.trim(),
           role_id: createForm.role_id || null,
-          contact_type: createForm.contact_type,
+          person_type: createForm.person_type,
           msp_pairing_key_id: createForm.msp_pairing_key_id || null,
-        }),
+        },
       })
-
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setError(data.error || 'Failed to create user')
-        return
-      }
 
       const invitedEmail = createForm.email.trim()
       setShowCreateModal(false)
@@ -244,16 +268,16 @@ export default function UsersPage() {
         email: '',
         password: '',
         role_id: '',
-        contact_type: 'employee',
+        person_type: 'staff',
         msp_pairing_key_id: '',
       })
       fetchUsers()
       // Surface the one-time set-password link for the admin to send.
-      if (data.setPasswordUrl) {
-        setLinkResult({ email: invitedEmail, url: data.setPasswordUrl, kind: 'invite' })
+      if (data.set_password_url) {
+        setLinkResult({ email: invitedEmail, url: data.set_password_url, kind: 'invite' })
       }
-    } catch {
-      setError('Failed to create user')
+    } catch (err) {
+      setError(messageOf(err, 'Failed to create user'))
     } finally {
       setCreating(false)
     }
@@ -263,46 +287,49 @@ export default function UsersPage() {
   // Update user (role change, status toggle)
   // -------------------------------------------------------------------------
 
-  const handleUpdateRole = async (userId: string, roleId: string | null) => {
+  /** Give the account `roleId` (grant first), then take its other roles away. */
+  const handleUpdateRole = async (user: User, roleId: string | null) => {
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/portal/users/${userId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role_id: roleId }),
-      })
-      if (!res.ok) {
-        const data = await res.json()
-        setError(data.error || 'Failed to update role')
-        return
+      if (roleId && !user.role_ids.includes(roleId)) {
+        await api(`/api/v1/accounts/${user.id}/roles`, { method: 'POST', json: { role_id: roleId } })
+      }
+      for (const old of user.role_ids.filter(r => r !== roleId)) {
+        await api(`/api/v1/accounts/${user.id}/roles/${old}`, { method: 'DELETE' })
       }
       setEditingUserId(null)
       fetchUsers()
-    } catch {
-      setError('Failed to update role')
+    } catch (err) {
+      setError(messageOf(err, 'Failed to update role'))
+      fetchUsers()
     } finally {
       setSaving(false)
     }
   }
 
   const handleToggleStatus = async (user: User) => {
-    const newStatus = user.status === 'active' ? 'suspended' : 'active'
+    const suspending = user.status === 'active'
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/portal/users/${user.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-      })
-      if (!res.ok) {
-        const data = await res.json()
-        setError(data.error || 'Failed to update status')
-        return
+      if (suspending) {
+        // fetch, not api(): the seats given back are in a reply header.
+        const res = await fetch(`/api/v1/accounts/${user.id}/suspend`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ suspended_reason: 'Suspended by an administrator' }),
+        })
+        if (!res.ok) {
+          const data = await res.json().catch(() => null)
+          setError(data?.error?.message || 'Failed to update status')
+          return
+        }
+        setNotice(releasedSeatsMessage(releasedSeatsFrom(res.headers)))
+      } else {
+        await api(`/api/v1/accounts/${user.id}/unsuspend`, { method: 'POST' })
+        setNotice(null)
       }
-      const data = await res.json().catch(() => ({}))
-      setNotice(data.released_message || null)
       fetchUsers()
     } catch {
       setError('Failed to update status')
@@ -317,7 +344,7 @@ export default function UsersPage() {
 
   const startEditing = (user: User) => {
     setEditingUserId(user.id)
-    setEditRoleId(user.role_id || '')
+    setEditRoleId(user.role_ids[0] || '')
   }
 
   const cancelEditing = () => {
@@ -497,12 +524,12 @@ export default function UsersPage() {
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-full bg-brand-500/10 flex items-center justify-center flex-shrink-0">
                             <span className="text-xs font-medium text-brand-400">
-                              {getInitials(user.first_name, user.last_name)}
+                              {getInitials(user.name)}
                             </span>
                           </div>
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-slate-200 truncate">
-                              {user.first_name} {user.last_name}
+                              {user.name}
                             </p>
                             {user.job_title_name && (
                               <p className="text-xs text-slate-500 truncate">{user.job_title_name}</p>
@@ -533,7 +560,7 @@ export default function UsersPage() {
                               ))}
                             </select>
                             <button
-                              onClick={() => handleUpdateRole(user.id, editRoleId || null)}
+                              onClick={() => handleUpdateRole(user, editRoleId || null)}
                               disabled={saving}
                               className="p-1 text-brand-400 hover:text-brand-300 disabled:opacity-50"
                               title="Save role"
@@ -572,7 +599,7 @@ export default function UsersPage() {
                       {/* Last Login */}
                       <td className="px-4 py-3">
                         <span className="text-sm text-slate-400">
-                          {formatDate(user.last_login_at)}
+                          {formatDate(user.last_sign_in_at)}
                         </span>
                       </td>
 
@@ -737,28 +764,26 @@ export default function UsersPage() {
                 </select>
               </div>
 
-              {/* Contact Type */}
+              {/* Person type */}
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-2">
-                  Contact Type
+                  Person type
                 </label>
                 <select
-                  value={createForm.contact_type}
+                  value={createForm.person_type}
                   onChange={(e) =>
                     setCreateForm({
                       ...createForm,
-                      contact_type: e.target.value as 'employee' | 'customer' | 'vendor' | 'partner',
+                      person_type: e.target.value as 'staff' | 'contact',
                     })
                   }
                   className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 outline-none"
                 >
-                  <option value="employee">Employee</option>
-                  <option value="customer">Customer</option>
-                  <option value="vendor">Vendor</option>
-                  <option value="partner">Partner</option>
+                  <option value="staff">Staff</option>
+                  <option value="contact">Contact (customer, vendor or partner)</option>
                 </select>
                 <p className="text-xs text-slate-500 mt-1">
-                  Determines the type of contact record created for this user.
+                  Staff are your own employees; a contact can be linked to a company later.
                 </p>
               </div>
 
@@ -806,7 +831,7 @@ export default function UsersPage() {
                       email: '',
                       password: '',
                       role_id: '',
-                      contact_type: 'employee',
+                      person_type: 'staff',
                       msp_pairing_key_id: '',
                     })
                   }}
