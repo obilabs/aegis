@@ -331,7 +331,7 @@ file-level backups.
 ## Security Notes
 
 - No default credentials: the administrator is created at `/portal/setup` (or seeded from `ADMIN_PASSWORD`)
-- Self-registration is closed once the first user exists, unless an admin allows specific email domains
+- Self-registration is closed once the first user exists, unless an admin allows specific email domains. A self-registered account gets the member role; an address at one of the organization's domains is staff, any other a guest contact
 - Credentials are encrypted at rest (AES-256-GCM)
 - Only nginx is exposed to the network; all other services are internal
 - Enable 2FA for admin accounts

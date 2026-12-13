@@ -10,6 +10,7 @@ import { logAuthEvent } from '@/lib/audit'
 import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
 import { prepareNewAccount } from '@/lib/new-account'
+import { grantSignupMember } from '@/lib/role-store'
 import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
 import { resolveSecret } from '@/lib/secret-bootstrap'
 import { setupTokenFromHeaders, verifySetupToken } from '@/lib/first-run-token'
@@ -82,7 +83,8 @@ export const auth = betterAuth({
   // Better Auth's user model is the core `accounts` table and every account
   // belongs to a person: user.create.before makes the person (and, on first
   // run, the organization) and refuses a sign-up the signup rules do not
-  // allow, whatever the method (lib/new-account.ts).
+  // allow, whatever the method (lib/new-account.ts); user.create.after gives
+  // the new account the member role.
   databaseHooks: {
     session: {
       create: {
@@ -106,6 +108,11 @@ export const auth = betterAuth({
             throw new APIError('FORBIDDEN', { message: prepared.message })
           }
           return { data: { ...user, ...prepared.fields } }
+        },
+        // The account now exists: a self-signup gets the member role, and
+        // nothing more (lib/role-store.ts grantSignupMember).
+        after: async (user) => {
+          await grantSignupMember(pool, (user as { id: string }).id)
         },
       },
     },

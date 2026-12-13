@@ -119,6 +119,25 @@ export async function grantBootstrapOwner(db: Db, orgId: string, accountId: stri
 }
 
 /**
+ * Self-signup: an account the signup rules let in gets the built-in member
+ * role, with no granter (core allows that for member only). The role name is
+ * fixed here, so no signup can get any other role. The account that sets
+ * Aegis up is skipped: setup makes it the owner.
+ */
+export async function grantSignupMember(db: Db, accountId: string): Promise<void> {
+  await db.query(
+    `INSERT INTO account_roles (account_id, role_id, granted_by)
+     SELECT a.id, r.id, NULL
+       FROM accounts a
+       JOIN organizations o ON o.id = a.organization_id
+       JOIN roles r ON r.organization_id = a.organization_id AND r.is_built_in AND r.name = 'member'
+      WHERE a.id = $1 AND o.setup_completed_at IS NOT NULL
+     ON CONFLICT DO NOTHING`,
+    [accountId],
+  )
+}
+
+/**
  * Make the account hold exactly `roleIds`. A grant is never edited: roles
  * no longer wanted are removed and new ones granted by `grantedBy`.
  */

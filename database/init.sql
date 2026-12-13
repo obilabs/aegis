@@ -4457,9 +4457,6 @@ CREATE TABLE public.organization_domains (
     organization_id uuid NOT NULL,
     domain character varying(255) NOT NULL,
     domain_type character varying(20) DEFAULT 'internal'::character varying NOT NULL,
-    auto_person_type character varying(20) DEFAULT 'staff'::character varying,
-    auto_role_id uuid,
-    auto_department character varying(100),
     is_verified boolean DEFAULT false,
     verified_at timestamp with time zone,
     verification_token character varying(100),
@@ -4472,8 +4469,7 @@ CREATE TABLE public.organization_domains (
     description text,
     is_primary boolean DEFAULT false,
     created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT organization_domains_auto_person_type_check CHECK (((auto_person_type)::text = ANY ((ARRAY['staff'::character varying, 'contact'::character varying])::text[])))
+    updated_at timestamp with time zone DEFAULT now()
 );
 
 --
@@ -10394,13 +10390,6 @@ ALTER TABLE ONLY public.onboarding_requests
 
 ALTER TABLE ONLY public.operating_systems
     ADD CONSTRAINT operating_systems_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: organization_domains organization_domains_auto_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_domains
-    ADD CONSTRAINT organization_domains_auto_role_id_fkey FOREIGN KEY (auto_role_id) REFERENCES public.roles(id);
 
 --
 -- Name: organization_domains organization_domains_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
