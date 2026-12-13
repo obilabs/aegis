@@ -1,5 +1,6 @@
 'use client'
 
+import { api, apiAll } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import {
@@ -84,10 +85,7 @@ export default function CredentialsPage() {
 
   async function fetchCredentials() {
     try {
-      const res = await fetch('/api/portal/credentials')
-      if (!res.ok) throw new Error('Failed to fetch')
-      const data = await res.json()
-      setCredentials(data.credentials || [])
+      setCredentials(await apiAll<Credential>('/api/v1/credentials'))
     } catch (err) {
       console.error('Failed to load credentials:', err)
     } finally {
@@ -107,12 +105,10 @@ export default function CredentialsPage() {
 
     setRevealingId(id)
     try {
-      const res = await fetch(`/api/portal/credentials/${id}/reveal`, { method: 'POST' })
-      if (!res.ok) throw new Error('Failed to reveal')
-      const data = await res.json()
+      const revealed = await api<{ password: string | null }>(`/api/v1/credentials/${id}/reveal`, { method: 'POST' })
       setRevealedPasswords(prev => {
         const next = new Map(prev)
-        next.set(id, data.revealed.password || '')
+        next.set(id, revealed.password || '')
         return next
       })
     } catch (err) {
@@ -126,10 +122,8 @@ export default function CredentialsPage() {
     let password = revealedPasswords.get(id)
     if (!password) {
       try {
-        const res = await fetch(`/api/portal/credentials/${id}/reveal`, { method: 'POST' })
-        if (!res.ok) throw new Error('Failed to reveal')
-        const data = await res.json()
-        password = data.revealed.password || ''
+        const revealed = await api<{ password: string | null }>(`/api/v1/credentials/${id}/reveal`, { method: 'POST' })
+        password = revealed.password || ''
       } catch {
         return
       }

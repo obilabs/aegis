@@ -1,5 +1,6 @@
 'use client'
 
+import { api } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 
@@ -77,15 +78,13 @@ export default function ServiceRequestsPage() {
 
   useEffect(() => {
     // Requests this user decides (as an owner, or IT); owners need not be staff.
-    fetch('/api/portal/requests/approvals?count_only=true')
-      .then(res => res.ok ? res.json() : null)
+    api<{ count: number }>('/api/v1/requests/approvals?count_only=true')
       .then(data => { if (data?.count) setToDecide(data.count) })
       .catch(() => {})
   }, [])
 
   useEffect(() => {
-    fetch('/api/portal/requests')
-      .then(res => res.json())
+    api<{ requests: TicketRequest[]; catalogRequests: CatalogRequest[] }>('/api/v1/requests')
       .then(data => {
         setTicketRequests(data.requests || [])
         setCatalogRequests(data.catalogRequests || [])

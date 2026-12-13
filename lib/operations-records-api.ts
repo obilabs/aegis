@@ -6,6 +6,7 @@
  * records that point at a domain keep their history, and the list APIs hide it.
  */
 import { NextRequest, NextResponse } from 'next/server'
+import { badRequest, created, forbidden, noContent, notFound, ok, readJson, serverError } from '@/lib/api-reply'
 import { requireStaff } from '@/lib/access'
 import { query } from '@/lib/db'
 import { hasPermission } from '@/lib/permissions'
@@ -19,7 +20,7 @@ async function guard(request: NextRequest, kind: RecordKind) {
   if (ctx instanceof NextResponse) return ctx
   const type = OPERATIONS_RECORDS[kind] as { permission?: 'settings:write' }
   if (type.permission && !(await hasPermission(ctx.userId, type.permission))) {
-    return NextResponse.json({ error: `Requires the ${type.permission} permission` }, { status: 403 })
+    return forbidden(`Requires the ${type.permission} permission`)
   }
   return ctx
 }
@@ -28,20 +29,20 @@ async function guard(request: NextRequest, kind: RecordKind) {
 function dbError(error: unknown, noun: string) {
   const code = (error as { code?: string })?.code
   if (code === '22P02' || code === '22007' || code === '22008') {
-    return NextResponse.json({ error: `One of the values is not valid for a ${noun}` }, { status: 400 })
+    return badRequest(`One of the values is not valid for a ${noun}`)
   }
   console.error(`Failed to save ${noun}:`, error)
-  return NextResponse.json({ error: `Failed to save ${noun}` }, { status: 500 })
+  return serverError(`Failed to save ${noun}`)
 }
 
 export async function createRecord(request: NextRequest, kind: RecordKind) {
   const ctx = await guard(request, kind)
   if (ctx instanceof NextResponse) return ctx
   const { table, noun } = OPERATIONS_RECORDS[kind]
-  const parsed = recordSchema(kind, 'create').safeParse(await request.json().catch(() => null))
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 })
-  }
+  const raw = await readJson<unknown>(request)
+  if (raw instanceof NextResponse) return raw
+  const parsed = recordSchema(kind, 'create').safeParse(raw)
+  if (!parsed.success) return badRequest('Validation failed', parsed.error.flatten())
   const cols = toColumns(kind, parsed.data)
   try {
     const rows = await query<{ id: string; name: string; created_at: string }>(
@@ -55,7 +56,7 @@ export async function createRecord(request: NextRequest, kind: RecordKind) {
       entityType: table, entityId: rows[0].id, entityName: rows[0].name,
       newValues: parsed.data, actorIp: getClientIp(request.headers),
     })
-    return NextResponse.json({ [noun]: rows[0] }, { status: 201 })
+    return created(rows[0])
   } catch (error) {
     return dbError(error, noun)
   }
@@ -65,16 +66,16 @@ export async function updateRecord(request: NextRequest, kind: RecordKind, id: s
   const ctx = await guard(request, kind)
   if (ctx instanceof NextResponse) return ctx
   const { table, noun } = OPERATIONS_RECORDS[kind]
-  if (!UUID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const parsed = recordSchema(kind, 'update').safeParse(await request.json().catch(() => null))
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 })
-  }
+  if (!UUID.test(id)) return notFound()
+  const raw = await readJson<unknown>(request)
+  if (raw instanceof NextResponse) return raw
+  const parsed = recordSchema(kind, 'update').safeParse(raw)
+  if (!parsed.success) return badRequest('Validation failed', parsed.error.flatten())
   const cols = toColumns(kind, parsed.data)
-  if (cols.length === 0) return NextResponse.json({ error: 'Nothing to change' }, { status: 400 })
+  if (cols.length === 0) return badRequest('Nothing to change')
   const before = await query<Record<string, unknown>>(
     `SELECT * FROM ${table} WHERE id = $1 AND organization_id = $2 AND is_active = true`, [id, ctx.orgId])
-  if (!before[0]) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!before[0]) return notFound()
   try {
     const rows = await query<{ id: string; name: string }>(
       `UPDATE ${table} SET ${cols.map((c, i) => `${c[0]} = $${i + 3}`).join(', ')}, updated_at = NOW()
@@ -88,7 +89,7 @@ export async function updateRecord(request: NextRequest, kind: RecordKind, id: s
       newValues: Object.fromEntries(cols),
       actorIp: getClientIp(request.headers),
     })
-    return NextResponse.json({ [noun]: rows[0] })
+    return ok(rows[0])
   } catch (error) {
     return dbError(error, noun)
   }
@@ -98,16 +99,16 @@ export async function removeRecord(request: NextRequest, kind: RecordKind, id: s
   const ctx = await guard(request, kind)
   if (ctx instanceof NextResponse) return ctx
   const { table, noun } = OPERATIONS_RECORDS[kind]
-  if (!UUID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!UUID.test(id)) return notFound()
   const rows = await query<{ name: string }>(
     `UPDATE ${table} SET is_active = false, updated_at = NOW()
      WHERE id = $1 AND organization_id = $2 AND is_active = true RETURNING name`,
     [id, ctx.orgId],
   )
-  if (!rows[0]) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!rows[0]) return notFound()
   logAudit({
     orgId: ctx.orgId, userId: ctx.userId, action: `${noun}.delete`, actionCategory: 'delete',
     entityType: table, entityId: id, entityName: rows[0].name, actorIp: getClientIp(request.headers),
   })
-  return NextResponse.json({ ok: true })
+  return noContent()
 }

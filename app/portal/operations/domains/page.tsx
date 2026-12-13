@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import {
@@ -48,10 +49,7 @@ export default function DomainsPage() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch('/api/portal/domains')
-        if (!res.ok) throw new Error('Failed')
-        const data = await res.json()
-        setDomains(data.domains || [])
+        setDomains(await apiAll<Domain>('/api/v1/domains'))
       } catch (err) {
         console.error('Failed to load domains:', err)
       } finally {

@@ -4,13 +4,13 @@
  * The people responsible for one item: its owner, subject matter experts,
  * service owner, site or vendor contact, or a license's holders (people roles,
  * migrations 109-111).
- * Reads and writes /api/portal/items/[type]/[id]/people. Someone who has left
+ * Reads and writes /api/v1/items/[type]/[id]/people. Someone who has left
  * keeps the roles they held and is shown as "(former)".
  */
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
-import { apiAll } from '@/lib/api-client'
+import { apiAll, errorMessage } from '@/lib/api-client'
 import { personName, type Person as DirectoryPerson } from '@/lib/directory-client'
 import { Badge } from '@/components/ui/Badge'
 import { SINGLE_HOLDER_ROLES, type PeopleRole } from '@/lib/item-types'
@@ -46,7 +46,7 @@ export function PeoplePanel({
   /** Called after a person is added or removed (to refresh counts shown elsewhere). */
   onChange?: () => void
 }) {
-  const base = `/api/portal/items/${itemType}/${itemId}/people`
+  const base = `/api/v1/items/${itemType}/${itemId}/people`
   // A string, so a new array with the same roles on each render does not reload.
   const onlyKey = only?.join(',') ?? ''
   const [people, setPeople] = useState<Person[]>([])
@@ -62,9 +62,10 @@ export function PeoplePanel({
 
   const load = useCallback(async () => {
     const res = await fetch(base)
-    const data = await res.json().catch(() => ({}))
+    const json = await res.json().catch(() => ({}))
+    const data = json.data ?? {}
     if (!res.ok) {
-      setError(data.error || 'Could not load people')
+      setError(errorMessage(json, 'Could not load people'))
       setLoaded(true)
       return
     }
@@ -102,7 +103,7 @@ export function PeoplePanel({
     const data = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) {
-      setError(data.error || 'That did not save')
+      setError(errorMessage(data, 'That did not save'))
       return false
     }
     await load()

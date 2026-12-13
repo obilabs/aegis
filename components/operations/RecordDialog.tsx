@@ -5,6 +5,7 @@
  * fields come from lib/operations-records.ts, the same definition the API
  * validates against.
  */
+import { errorMessage } from '@/lib/api-client'
 import { useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -43,7 +44,7 @@ export function RecordDialog({ kind, open, record, onClose, onSaved }: Props) {
     setSaving(true)
     setError(null)
     try {
-      const url = record ? `/api/portal/${kind}/${record.id}` : `/api/portal/${kind}`
+      const url = record ? `/api/v1/${kind}/${record.id}` : `/api/v1/${kind}`
       const res = await fetch(url, {
         method,
         headers: method === 'DELETE' ? undefined : { 'Content-Type': 'application/json' },
@@ -51,10 +52,10 @@ export function RecordDialog({ kind, open, record, onClose, onSaved }: Props) {
       })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        const fieldErrors = body?.details?.fieldErrors as Record<string, string[]> | undefined
+        const fieldErrors = body?.error?.details?.fieldErrors as Record<string, string[]> | undefined
         const first = fieldErrors && Object.entries(fieldErrors)[0]
         const label = first && fields.find(f => f.key === first[0])?.label
-        setError(first ? `${label ?? first[0]}: ${first[1][0]}` : body?.error || `Could not save (${res.status})`)
+        setError(first ? `${label ?? first[0]}: ${first[1][0]}` : errorMessage(body, `Could not save (${res.status})`))
         return
       }
       onSaved()

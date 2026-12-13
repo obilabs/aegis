@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
@@ -33,9 +34,8 @@ export default function ProvidersPage() {
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null)
 
   useEffect(() => {
-    fetch('/api/portal/providers')
-      .then(res => res.json())
-      .then(data => setProviders(data.providers || []))
+    apiAll<Provider>('/api/v1/providers')
+      .then(setProviders)
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [])

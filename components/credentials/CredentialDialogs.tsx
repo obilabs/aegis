@@ -7,6 +7,7 @@
  * asks for confirmation when it is used in more than one place, so nobody
  * changes a shared password for one item without seeing what else it affects.
  */
+import { errorMessage } from '@/lib/api-client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Modal } from '@/components/ui/Modal'
@@ -46,8 +47,7 @@ export function generatePassword(length = 24): string {
 
 async function errorText(res: Response): Promise<string> {
   try {
-    const j = await res.json()
-    return j.error || `Request failed (${res.status})`
+    return errorMessage(await res.json(), `Request failed (${res.status})`)
   } catch {
     return `Request failed (${res.status})`
   }
@@ -131,7 +131,7 @@ export function CredentialFormDialog({
       if (password) body.password = password
       if (notes) body.notes = notes
     }
-    const res = await fetch(editing ? `/api/portal/credentials/${credential!.id}` : '/api/portal/credentials', {
+    const res = await fetch(editing ? `/api/v1/credentials/${credential!.id}` : '/api/v1/credentials', {
       method: editing ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -146,7 +146,7 @@ export function CredentialFormDialog({
     if (!credential) return
     setSaving(true)
     setError('')
-    const res = await fetch(`/api/portal/credentials/${credential.id}`, { method: 'DELETE' })
+    const res = await fetch(`/api/v1/credentials/${credential.id}`, { method: 'DELETE' })
     setSaving(false)
     if (!res.ok) { setError(await errorText(res)); return }
     onSaved()
@@ -277,7 +277,7 @@ export function ChangePasswordDialog({
     if (needsConfirm && !understood) { setError('Confirm that you are changing it everywhere it is used.'); return }
     setSaving(true)
     setError('')
-    const res = await fetch(`/api/portal/credentials/${credential.id}`, {
+    const res = await fetch(`/api/v1/credentials/${credential.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),

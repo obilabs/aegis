@@ -150,7 +150,7 @@ Migration 109 adds **people roles**: `owner`, `sme`, `site_contact`,
 `lib/item-types.ts`, mirrored by `item_link_people_role_types()`), each allowed
 only between a contact and the item types listed there; every other role stays
 free text. Use `listPeople` / `addPerson` / `removePerson` (API:
-`/api/portal/items/[type]/[id]/people`). A soft-deleted contact keeps their
+`/api/v1/items/[type]/[id]/people`). A soft-deleted contact keeps their
 roles and shows as "(former)". `applications.owner_id` is gone.
 `lib/item-types.ts` holds the types and roles without the database, for client
 components.
@@ -221,7 +221,7 @@ remove; its links are never deleted. Routing ignores an untracked
 `service_owner` / `catalog_item_owner`, so the request falls to IT.
 
 The **Related panel** (`components/items/RelatedPanel.tsx`, API
-`/api/portal/items/[type]/[id]/related`) shows an item's links grouped by type.
+`/api/v1/items/[type]/[id]/related`) shows an item's links grouped by type.
 Who may see and change each type is decided once, in `lib/related-items.ts`,
 with that type's own rule (KB visibility predicate, credentials permissions, folder
 access, ticket access, staff); a link to anything the viewer cannot open is only
@@ -260,8 +260,7 @@ shape, checked by a contract test with `parseCoreReply`
 with `guardRefusal`, which keeps the old `{ error: '<message>' }` only for
 routes not yet moved. `lib/api-v1-replies.test.ts` fails on a bare
 `NextResponse.json` in a v1 route and calls every handler to check the
-shapes; the MTP endpoints keep their own shape (wire contract) and
-`v1/assets` is listed until it moves onto core shapes.
+shapes; the MTP endpoints keep their own shape (wire contract).
 `requireScope` refusals keep the old shape for MTP; a v1 handler on core
 shapes converts them with `asCoreError`. Pages read replies with `lib/api-client.ts` (`api`, `apiPage`,
 `apiAll`, `ApiError`), which returns `data` and throws the error shape.
@@ -299,6 +298,21 @@ decided only by `lib/kb-visibility.ts` or its database twin
 folder goes through `lib/folder-access.ts`. `app/api/v1/kb/kb-access.db.test.ts`
 (CI database job) calls the handlers against a real database as a guest, a
 member and a technician.
+
+**Assets, records, credentials, requests** are under `/api/v1/assets`,
+`/api/v1/applications`, `/api/v1/catalog`, `/api/v1/requests/*`,
+`/api/v1/license-costs`, `/api/v1/credentials/*`, `/api/v1/domains`,
+`/api/v1/certificates`, `/api/v1/networks`, `/api/v1/providers`,
+`/api/v1/locations` and `/api/v1/items/[type]/[id]/{people,related}`.
+`GET /api/v1/assets` is one list for the portal and integrations: a session
+gets the portal's staff check, a key needs `assets:read` (a personal key's
+owner must also be staff); writes and the asset detail take a session only.
+`GET /api/v1/locations` is core's `locations.list` (`?type=site` for the
+pickers); `POST /api/v1/locations/sites` makes a site from a name, city and
+country. Each handler keeps its checks: the vault needs the credentials
+permissions and audits every reveal, request decisions go only through
+`lib/request-decisions.ts`, links only through `lib/item-links.ts` with
+visibility from `lib/related-items.ts`.
 
 ## Feature Flags (Already Built)
 

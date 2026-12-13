@@ -8,6 +8,7 @@
  * may decide one in their place, after a warning naming who, which step it
  * skips, what follows and the cost, with a reason that goes to the audit log.
  */
+import { api, errorMessage } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
@@ -70,12 +71,9 @@ export default function ApprovalsPage() {
 
   async function fetchApprovals() {
     try {
-      const res = await fetch('/api/portal/requests/approvals')
-      if (res.ok) {
-        const data = await res.json()
-        setApprovals(data.approvals || [])
-        setWaiting(data.waiting || [])
-      }
+      const data = await api<{ approvals: PendingApproval[]; waiting: PendingApproval[] }>('/api/v1/requests/approvals')
+      setApprovals(data.approvals || [])
+      setWaiting(data.waiting || [])
     } catch {
       // silent
     } finally {
@@ -92,7 +90,7 @@ export default function ApprovalsPage() {
     setActionLoading(id)
     setError('')
     try {
-      const res = await fetch(`/api/portal/requests/${id}/${action}`, {
+      const res = await fetch(`/api/v1/requests/${id}/${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(why ? { reason: why } : {}),
@@ -102,7 +100,7 @@ export default function ApprovalsPage() {
         return true
       }
       const data = await res.json().catch(() => ({}))
-      setError(data.error || `Failed to ${action} the request`)
+      setError(errorMessage(data, `Failed to ${action} the request`))
       return false
     } catch {
       setError(`Failed to ${action} the request`)

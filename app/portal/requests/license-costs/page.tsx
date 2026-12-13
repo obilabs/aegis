@@ -7,6 +7,7 @@
  * decided on the server (lib/license-cost-visibility.ts). This page only shows
  * what the route returns: filters are sent to the server, never applied here.
  */
+import { api, messageOf } from '@/lib/api-client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Badge } from '@/components/ui/Badge'
@@ -142,15 +143,13 @@ export default function LicenseCostsPage() {
     if (department) qs.set('department', department)
     setLoading(true)
     setError('')
-    fetch(`/api/portal/license-costs${qs.size ? `?${qs}` : ''}`)
-      .then(async res => {
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(data.error || 'Could not load license costs')
+    api<View>(`/api/v1/license-costs${qs.size ? `?${qs}` : ''}`)
+      .then(data => {
         setView(data)
         // The choices come from the unfiltered view, so a filter never hides the others.
         if (!person && !department) setOptions(data.filters)
       })
-      .catch(e => setError(e.message))
+      .catch(e => setError(messageOf(e, 'Could not load license costs')))
       .finally(() => setLoading(false))
   }, [person, department])
 

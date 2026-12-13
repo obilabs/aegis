@@ -1,5 +1,6 @@
 'use client'
 
+import { apiAll } from '@/lib/api-client'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { takeAssetNotice } from '@/lib/asset-notice'
@@ -37,9 +38,8 @@ export default function AssetsPage() {
   useEffect(() => { setNotice(takeAssetNotice('list')) }, [])
 
   useEffect(() => {
-    fetch('/api/portal/assets')
-      .then(res => res.json())
-      .then(data => setAssets(data.assets || []))
+    apiAll<Asset>('/api/v1/assets')
+      .then(setAssets)
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [])

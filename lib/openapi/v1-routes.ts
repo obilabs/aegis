@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { registry, ErrorSchema, CoreErrorSchema, PaginationMeta } from './registry'
+import { registry, CoreErrorSchema } from './registry'
 
 const uuid = () => z.string().uuid()
 const datetime = () => z.string().datetime()
@@ -287,6 +287,7 @@ const AssetSchema = z.object({
   assigned_to: z.string().nullable(),
   assigned_email: z.string().nullable(),
   location: z.string().nullable(),
+  contact_is_deleted: z.boolean().optional().openapi({ description: 'Browser session only: the assigned person has left' }),
   created_at: datetime(),
   updated_at: datetime(),
 }).openapi('Asset')
@@ -295,27 +296,120 @@ registry.registerPath({
   method: 'get',
   path: '/api/v1/assets',
   summary: 'List assets',
-  description: 'Returns a paginated list of assets for the organization.',
+  description: 'The assets of the organization, newest change first. A browser session must be staff (admin, or team or all ticket access). An API key needs assets:read; a personal key also needs its owner to be staff.',
   tags: ['Assets'],
   security: [{ ApiKeyAuth: [] }, { BearerAuth: [] }],
   request: {
     query: z.object({
-      page: z.string().optional(),
-      per_page: z.string().optional(),
-      status: z.string().optional().openapi({ description: 'Filter by asset status (active, inactive, retired, etc.)' }),
+      limit: z.string().optional().openapi({ description: '1 to 500, default 100' }),
+      cursor: z.string().optional().openapi({ description: 'next_cursor of the previous page' }),
+      status: z.string().optional().openapi({ description: 'Filter by asset status (active, deployed, storage, retired, disposed)' }),
       type: z.string().optional().openapi({ description: 'Filter by asset type name' }),
     }),
   },
   responses: {
     200: {
-      description: 'Paginated asset list',
+      description: 'One page of assets',
       content: {
         'application/json': {
-          schema: z.object({ data: z.array(AssetSchema), meta: PaginationMeta }),
+          schema: z.object({ data: z.array(AssetSchema), next_cursor: z.string().nullable() }),
         },
       },
     },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+// ---------------------------------------------------------------------------
+// Locations (core locations.list)
+// ---------------------------------------------------------------------------
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/locations',
+  summary: 'List locations',
+  description: "Core locations.list: the organization's active locations (country > region > city > site). Staff only.",
+  tags: ['Locations'],
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      type: z.enum(['country', 'region', 'city', 'site']).optional(),
+      limit: z.string().optional().openapi({ description: '1 to 500, default 100' }),
+      cursor: z.string().optional().openapi({ description: 'next_cursor of the previous page' }),
+    }),
+  },
+  responses: {
+    200: { description: 'One page of core location rows' },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+// ---------------------------------------------------------------------------
+// Service catalog and requests
+// ---------------------------------------------------------------------------
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/catalog',
+  summary: 'List catalog items',
+  description: 'The requestable service catalog items and the catalog categories: `{ data: { items, categories } }`. Any signed-in person.',
+  tags: ['Service Catalog'],
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: { description: 'Catalog items with categories' },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/catalog/{slug}',
+  summary: 'Get catalog item detail',
+  description: 'One catalog item with its request form definition.',
+  tags: ['Service Catalog'],
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({ slug: z.string() }).openapi('CatalogSlugParam'),
+  },
+  responses: {
+    200: { description: 'Catalog item with form definition' },
+    404: { description: 'Not found', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/requests',
+  summary: 'Submit a service request',
+  description: 'Submits a service request for a catalog item, as the signed-in person. Who approves is fixed at submit.',
+  tags: ['Service Catalog'],
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            catalog_item_id: uuid(),
+            form_responses: z.record(z.string(), z.any()).optional().openapi({ description: 'Answers to the catalog item form' }),
+            justification: z.string().optional(),
+          }).openapi('SubmitServiceRequest'),
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Service request created',
+      content: {
+        'application/json': {
+          schema: z.object({
+            data: z.object({ id: uuid(), request_number: z.number().int(), status: z.enum(['pending_approval', 'approved']) }),
+          }),
+        },
+      },
+    },
+    400: { description: 'Validation error', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
 })
 

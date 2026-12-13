@@ -204,3 +204,11 @@ export async function asCoreError(res: Response): Promise<NextResponse> {
   const retry = res.headers.get('retry-after')
   return fail(res.status, code, message, Object.keys(rest).length ? rest : undefined, retry ? { headers: { 'Retry-After': retry } } : {})
 }
+
+/**
+ * A refusal a library returned as `{ status, error }` (lib/request-decisions.ts,
+ * lib/services.ts) in the error shape, its code taken from the status.
+ */
+export function refusalOf(r: { status: number; error: string }): NextResponse {
+  return fail(r.status, CODE_BY_STATUS[r.status] ?? (r.status >= 500 ? 'internal_error' : 'error'), r.error)
+}

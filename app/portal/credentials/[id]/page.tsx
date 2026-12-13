@@ -4,6 +4,7 @@
  * One vault credential: its details (never the secret) and everything it is
  * used on. Change password and Edit open the same dialogs as the vault list.
  */
+import { api, ApiError, messageOf } from '@/lib/api-client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -35,12 +36,13 @@ export default function CredentialPage() {
   const loadedOnce = useRef(false)
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/portal/credentials/${id}`)
-    const data = await res.json().catch(() => ({}))
-    // Deleted from the Edit dialog: back to the vault.
-    if (res.status === 404 && loadedOnce.current) { router.push('/portal/credentials'); return }
-    if (!res.ok) { setError(data.error || 'Credential not found'); return }
-    setCredential(data.credential)
+    try {
+      setCredential(await api(`/api/v1/credentials/${id}`))
+    } catch (err) {
+      // Deleted from the Edit dialog: back to the vault.
+      if (err instanceof ApiError && err.status === 404 && loadedOnce.current) { router.push('/portal/credentials'); return }
+      setError(messageOf(err, 'Credential not found'))
+    }
   }, [id, router])
 
   useEffect(() => { load() }, [load])
