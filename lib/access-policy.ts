@@ -31,7 +31,7 @@ export function allows(
 /**
  * Pure: may this viewer use the staff controls on a ticket page (claim,
  * status, edit, internal notes, tasks, links)? The answer from
- * /api/portal/permissions; an end user ("own" ticket access) may not, and the
+ * /api/v1/permissions; an end user ("own" ticket access) may not, and the
  * APIs refuse them anyway. Unknown (still loading) counts as no.
  */
 export function isStaffViewer(

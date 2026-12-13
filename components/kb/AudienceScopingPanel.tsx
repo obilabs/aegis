@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { apiAll } from '@/lib/api-client'
 
 interface SelectOption {
   id: string
@@ -182,8 +183,8 @@ export default function AudienceScopingPanel({
         fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
         fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
-        fetch('/api/portal/job-titles').then(r => r.json()).catch(() => ({ items: [] })),
-        fetch('/api/portal/employment-types').then(r => r.json()).catch(() => ({ items: [] })),
+        apiAll<SelectOption>('/api/v1/job-titles').catch(() => [] as SelectOption[]),
+        apiAll<SelectOption>('/api/v1/employment-types').catch(() => [] as SelectOption[]),
         fetch('/api/portal/kb/audience-groups').then(r => r.json()).catch(() => ({ groups: [] })),
       ])
 
@@ -191,8 +192,8 @@ export default function AudienceScopingPanel({
       setCompanies((companiesRes.companies || []).map((c: any) => ({ id: c.id, name: c.name })))
       setLocations((locationsRes.items || []).map((l: any) => ({ id: l.id, name: l.name })))
       setDepartments((deptsRes.items || []).map((d: any) => ({ id: d.id, name: d.name })))
-      setJobTitles((jtRes.items || []).map((j: any) => ({ id: j.id, name: j.name })))
-      setEmploymentTypes((etRes.items || []).map((e: any) => ({ id: e.id, name: e.name })))
+      setJobTitles(jtRes.map(j => ({ id: j.id, name: j.name })))
+      setEmploymentTypes(etRes.map(e => ({ id: e.id, name: e.name })))
       setGroups((groupsRes.groups || []).map((g: any) => ({
         id: g.id,
         name: g.builtin === 'all_staff' ? `${g.name} (every employee)` : g.name,

@@ -16,7 +16,8 @@ const ORG_LISTS = [
   '/api/portal/users',
   '/api/portal/departments',
   '/api/portal/locations',
-  '/api/portal/job-titles',
+  '/api/v1/job-titles',
+  '/api/v1/employment-types',
   '/api/portal/reports/ticket-summary',
   '/api/v1/queue/stats',
   '/api/portal/policies',
@@ -185,7 +186,7 @@ test('technician: works tickets and records; no settings', async ({ browser }) =
   // Settings stay admin.
   expect((await r.get('/api/settings/users')).status()).toBe(403)
   expect((await r.get('/api/portal/providers')).status()).toBe(403)
-  expect((await r.get('/api/portal/delegations')).status()).toBe(403)
+  expect((await r.get('/api/v1/delegations')).status()).toBe(403)
   await ctx.close()
 })
 

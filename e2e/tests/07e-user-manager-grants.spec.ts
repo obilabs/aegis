@@ -64,7 +64,7 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
   await signIn(page, MANAGER.email, password)
   const r = page.request
 
-  const perms = await (await r.get('/api/portal/permissions')).json()
+  const perms = (await (await r.get('/api/v1/permissions')).json()).data
   expect(perms.adminAccess, 'the manager must not be an admin').toBe(false)
   expect(perms.permissions).toContain('accounts:write')
 
@@ -106,7 +106,7 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
   }
 
   // Nothing moved: the manager is still not an admin and still holds its role.
-  const permsAfter = await (await r.get('/api/portal/permissions')).json()
+  const permsAfter = (await (await r.get('/api/v1/permissions')).json()).data
   expect(permsAfter.adminAccess).toBe(false)
   const session = await (await r.get('/api/auth/get-session?disableCookieCache=true')).json()
   expect(session.user.role).not.toBe('admin')

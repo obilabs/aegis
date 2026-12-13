@@ -1,7 +1,10 @@
 /**
- * The portal group routes, written once for both kinds of group:
- * /api/portal/groups/* (people, core tables) and /api/portal/asset-groups/*
+ * The group routes, written once for both kinds of group:
+ * /api/portal/groups/* (people, core tables) and /api/v1/asset-groups/*
  * (assets, Aegis tables). Each route file exports the handlers of one kind.
+ * Both answer in the /api/v1 reply shapes (lib/api-reply.ts: `{ data }`,
+ * lists `{ data, next_cursor }`, errors `{ error: { code, message } }`); the
+ * people group routes move under /api/v1 with core's group shapes later.
  *
  * Bodies use core's shapes (groupCreate, groupUpdate, groupMemberAdd,
  * groupRuleCreate, groupRuleUpdate). Membership changes go through the
@@ -12,6 +15,7 @@
  * checked context in, so lib/route-guards.test.ts sees every guard.
  */
 import { NextResponse, type NextRequest } from 'next/server'
+import { created, fail as failReply, noContent, ok, pageOf, readListQuery } from '@/lib/api-reply'
 import { z } from 'zod'
 import { groupCreate, groupMemberAdd, groupRuleCreate, groupRuleUpdate, groupUpdate } from '@obilabs/core'
 import type { AccessContext } from '@/lib/access'
@@ -24,7 +28,8 @@ type Params<K extends string> = { params: Promise<Record<K, string>> }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
+const CODES: Record<number, string> = { 400: 'invalid_request', 404: 'not_found', 409: 'conflict', 500: 'internal_error' }
+const bad = (error: string, status = 400) => failReply(status, CODES[status] ?? 'error', error)
 const notFound = () => bad('Group not found', 404)
 const BUILT_IN = 'All staff is built in: its name, rules and members cannot be changed, and it cannot be deleted'
 
@@ -118,13 +123,15 @@ export function listRoutes(kind: GroupKind) {
   const createSchema = kind === 'people' ? groupCreate : groupCreate.omit({ email: true })
 
   async function GET(request: NextRequest, ctx: AccessContext) {
+    const q = readListQuery(request)
+    if (q instanceof NextResponse) return q
     try {
       const r = await pool.query(
         `SELECT ${groupSelectSql(cfg)} FROM ${cfg.groups} g WHERE g.organization_id = $1
           ORDER BY (${kind === 'people' ? '(SELECT b.builtin FROM aegis_builtin_groups b WHERE b.group_id = g.id) IS NULL' : 'true'}), lower(g.name)`,
         [ctx.orgId],
       )
-      return NextResponse.json({ groups: r.rows })
+      return pageOf(r.rows, q)
     } catch (err) {
       return fail('fetch groups', err)
     }
@@ -145,7 +152,7 @@ export function listRoutes(kind: GroupKind) {
       )
       const group = await loadGroup(cfg, ins.rows[0].id, ctx.orgId)
       audit(request, ctx, cfg, 'create', 'group', group, undefined, group)
-      return NextResponse.json(group, { status: 201 })
+      return created(group)
     } catch (err) {
       return fail('create group', err)
     }
@@ -171,7 +178,7 @@ export function itemRoutes(kind: GroupKind) {
            FROM ${cfg.rules} WHERE group_id = $1 ORDER BY sort_order, created_at`,
         [id],
       )
-      return NextResponse.json({ ...group, rules: rules.rows })
+      return ok({ ...group, rules: rules.rows })
     } catch (err) {
       return fail('fetch group', err)
     }
@@ -199,7 +206,7 @@ export function itemRoutes(kind: GroupKind) {
       await pool.query(`UPDATE ${cfg.groups} SET ${sets.join(', ')} WHERE id = $${vals.length}`, vals)
       const after = await loadGroup(cfg, id, ctx.orgId)
       audit(request, ctx, cfg, 'update', 'group', after, before, after)
-      return NextResponse.json(after)
+      return ok(after)
     } catch (err) {
       return fail('update group', err)
     }
@@ -227,7 +234,7 @@ export function itemRoutes(kind: GroupKind) {
           )
         }
       })
-      return new NextResponse(null, { status: 204 })
+      return noContent()
     } catch (err) {
       return fail('delete group', err)
     }
@@ -244,6 +251,8 @@ export function memberRoutes(kind: GroupKind) {
 
   async function GET(request: NextRequest, ctx: AccessContext, { params }: Params<'id'>) {
     const { id } = await params
+    const q = readListQuery(request)
+    if (q instanceof NextResponse) return q
     try {
       const group = await loadGroup(cfg, id, ctx.orgId)
       if (!group) return notFound()
@@ -268,7 +277,7 @@ export function memberRoutes(kind: GroupKind) {
             WHERE m.group_id = $1
             ORDER BY lower(a.name)`,
           [id])
-      return NextResponse.json({ members: r.rows })
+      return pageOf(r.rows, q)
     } catch (err) {
       return fail('fetch group members', err)
     }
@@ -290,7 +299,7 @@ export function memberRoutes(kind: GroupKind) {
         const r = await c.query(`SELECT ${cfg.addFn}($1, $2, $3) AS added`, [id, memberId, ctx.userId])
         return r.rows[0].added as boolean
       })
-      return NextResponse.json({ added }, { status: added ? 201 : 200 })
+      return added ? created({ added }) : ok({ added })
     } catch (err) {
       return fail('add group member', err)
     }
@@ -317,7 +326,7 @@ export function memberItemRoutes(kind: GroupKind) {
         return r.rows[0].removed as boolean
       })
       if (!removed) return bad('Member not found', 404)
-      return new NextResponse(null, { status: 204 })
+      return noContent()
     } catch (err) {
       return fail('remove group member', err)
     }
@@ -334,12 +343,14 @@ export function ruleRoutes(kind: GroupKind) {
 
   async function GET(request: NextRequest, ctx: AccessContext, { params }: Params<'id'>) {
     const { id } = await params
+    const q = readListQuery(request)
+    if (q instanceof NextResponse) return q
     try {
       if (!(await loadGroup(cfg, id, ctx.orgId))) return notFound()
       const r = await pool.query(
         `SELECT id, group_id, field, operator, value, sort_order, created_at, updated_at
            FROM ${cfg.rules} WHERE group_id = $1 ORDER BY sort_order, created_at`, [id])
-      return NextResponse.json({ rules: r.rows })
+      return pageOf(r.rows, q)
     } catch (err) {
       return fail('fetch group rules', err)
     }
@@ -363,7 +374,7 @@ export function ruleRoutes(kind: GroupKind) {
         [id, d.field, d.operator, d.value ?? null, d.sort_order ?? null, ctx.userId],
       )
       audit(request, ctx, cfg, 'create', 'rule', group, undefined, r.rows[0])
-      return NextResponse.json(r.rows[0], { status: 201 })
+      return created(r.rows[0])
     } catch (err) {
       return fail('create group rule', err)
     }
@@ -400,7 +411,7 @@ export function ruleItemRoutes(kind: GroupKind) {
         [ruleId, next.field, next.operator, next.value ?? null, next.sort_order],
       )
       audit(request, ctx, cfg, 'update', 'rule', group, rule, r.rows[0])
-      return NextResponse.json(r.rows[0])
+      return ok(r.rows[0])
     } catch (err) {
       return fail('update group rule', err)
     }
@@ -415,7 +426,7 @@ export function ruleItemRoutes(kind: GroupKind) {
       if (!rule) return bad('Rule not found', 404)
       await pool.query(`DELETE FROM ${cfg.rules} WHERE id = $1`, [ruleId])
       audit(request, ctx, cfg, 'delete', 'rule', group, rule)
-      return new NextResponse(null, { status: 204 })
+      return noContent()
     } catch (err) {
       return fail('delete group rule', err)
     }
@@ -437,7 +448,7 @@ export function evaluateRoutes(kind: GroupKind) {
       if (!group) return notFound()
       const r = await inTransaction(request, (c) => c.query(`SELECT * FROM ${cfg.evaluateFn}($1, $2)`, [id, ctx.userId]))
       const e = r.rows[0] ?? { added: 0, removed: 0, unchanged: 0 }
-      return NextResponse.json({ added: e.added, removed: e.removed, unchanged: e.unchanged })
+      return ok({ added: e.added, removed: e.removed, unchanged: e.unchanged })
     } catch (err) {
       return fail('evaluate group', err)
     }

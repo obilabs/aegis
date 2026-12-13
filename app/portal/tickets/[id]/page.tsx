@@ -1,7 +1,7 @@
 'use client'
 
 import { SafeHtml } from '@/components/SafeHtml'
-import { errorMessage } from '@/lib/api-client'
+import { api, errorMessage } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -484,8 +484,7 @@ export default function TicketDetailPage() {
   }, [params.id])
 
   useEffect(() => {
-    fetch('/api/portal/permissions')
-      .then(res => (res.ok ? res.json() : null))
+    api<{ adminAccess: boolean; ticketAccess: string }>('/api/v1/permissions')
       .then(perms => setViewerIsStaff(isStaffViewer(perms)))
       .catch(() => setViewerIsStaff(false))
   }, [])

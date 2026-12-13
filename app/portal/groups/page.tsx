@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
 import { RULE_OPERATORS, VALUELESS_OPERATORS, ruleFields, type GroupKind } from '@/lib/group-fields'
+import { api, apiAll, errorMessage, messageOf } from '@/lib/api-client'
 
 interface Group {
   id: string
@@ -47,15 +48,14 @@ interface Member {
 
 interface Option { id: string; label: string }
 
-const API: Record<GroupKind, string> = { people: '/api/portal/groups', asset: '/api/portal/asset-groups' }
+const API: Record<GroupKind, string> = { people: '/api/portal/groups', asset: '/api/v1/asset-groups' }
 
 const inputClass =
   'w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 ' +
   'focus:outline-none focus:ring-2 focus:ring-brand-500/50'
 
 async function errorOf(res: Response): Promise<string> {
-  const data = await res.json().catch(() => ({}))
-  return data.error || `Request failed (${res.status})`
+  return errorMessage(await res.json().catch(() => null), `Request failed (${res.status})`)
 }
 
 function memberKey(kind: GroupKind, m: Member): string {
@@ -100,7 +100,7 @@ function GroupForm({ kind, group, onClose, onSaved }: {
     })
     setSaving(false)
     if (!res.ok) return setError(await errorOf(res))
-    onSaved(await res.json())
+    onSaved((await res.json()).data)
   }
 
   return (
@@ -206,13 +206,16 @@ function GroupDetail({ kind, group, onChanged, onEdit, onDelete }: {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [g, m] = await Promise.all([
-      fetch(`${API[kind]}/${group.id}`),
-      fetch(`${API[kind]}/${group.id}/members`),
-    ])
-    if (g.ok) setRules((await g.json()).rules ?? [])
-    if (m.ok) setMembers((await m.json()).members ?? [])
-    if (!g.ok || !m.ok) setError(await errorOf(g.ok ? m : g))
+    try {
+      const [g, m] = await Promise.all([
+        api<{ rules: Rule[] }>(`${API[kind]}/${group.id}`),
+        apiAll<Member>(`${API[kind]}/${group.id}/members`),
+      ])
+      setRules(g.rules ?? [])
+      setMembers(m)
+    } catch (err) {
+      setError(messageOf(err))
+    }
     setLoading(false)
   }, [kind, group.id])
 
@@ -237,7 +240,7 @@ function GroupDetail({ kind, group, onChanged, onEdit, onDelete }: {
     const res = await fetch(`${API[kind]}/${group.id}/evaluate`, { method: 'POST' })
     setBusy(false)
     if (!res.ok) return setError(await errorOf(res))
-    const r = await res.json()
+    const r = (await res.json()).data
     setNotice(`Rules applied: ${r.added} added, ${r.removed} removed, ${r.unchanged} unchanged`)
     await load()
     onChanged()
@@ -381,13 +384,12 @@ export default function GroupsPage() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const res = await fetch(API[kind])
-    if (res.ok) {
-      setGroups((await res.json()).groups ?? [])
+    try {
+      setGroups(await apiAll<Group>(API[kind]))
       setError('')
-    } else {
+    } catch (err) {
       setGroups([])
-      setError(await errorOf(res))
+      setError(messageOf(err))
     }
     setLoading(false)
   }, [kind])

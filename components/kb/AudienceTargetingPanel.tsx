@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { apiAll } from '@/lib/api-client'
 
 interface SelectOption {
   id: string
@@ -139,15 +140,15 @@ export default function AudienceTargetingPanel({
         fetch('/api/portal/companies').then(r => r.json()).catch(() => ({ companies: [] })),
         fetch('/api/portal/locations').then(r => r.json()).catch(() => ({ items: [] })),
         fetch('/api/portal/departments').then(r => r.json()).catch(() => ({ items: [] })),
-        fetch('/api/portal/job-titles').then(r => r.json()).catch(() => ({ items: [] })),
-        fetch('/api/portal/employment-types').then(r => r.json()).catch(() => ({ items: [] })),
+        apiAll<SelectOption>('/api/v1/job-titles').catch(() => [] as SelectOption[]),
+        apiAll<SelectOption>('/api/v1/employment-types').catch(() => [] as SelectOption[]),
       ])
       setRoles((rolesRes.roles || []).map((r: any) => ({ id: r.id, name: r.name })))
       setCompanies((companiesRes.companies || []).map((c: any) => ({ id: c.id, name: c.name })))
       setLocations((locationsRes.items || []).map((l: any) => ({ id: l.id, name: l.name })))
       setDepartments((deptsRes.items || []).map((d: any) => ({ id: d.id, name: d.name })))
-      setJobTitles((jtRes.items || []).map((j: any) => ({ id: j.id, name: j.name })))
-      setEmploymentTypes((etRes.items || []).map((e: any) => ({ id: e.id, name: e.name })))
+      setJobTitles(jtRes.map(j => ({ id: j.id, name: j.name })))
+      setEmploymentTypes(etRes.map(e => ({ id: e.id, name: e.name })))
     } catch (error) {
       console.error('Failed to fetch audience options:', error)
     } finally {

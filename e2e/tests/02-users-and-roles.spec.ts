@@ -105,7 +105,7 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
   const r = page.request
   const hdr = { origin: ORIGIN }
 
-  const perms = await (await r.get('/api/portal/permissions')).json()
+  const perms = (await (await r.get('/api/v1/permissions')).json()).data
   expect(perms.adminAccess).toBe(false)
 
   const admin = await (await ctx.request.get('/api/settings/roles')).json()
@@ -137,7 +137,7 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
   await shot(page, '08-tech-refused-user-settings')
 
   // Nothing changed.
-  const permsAfter = await (await r.get('/api/portal/permissions')).json()
+  const permsAfter = (await (await r.get('/api/v1/permissions')).json()).data
   expect(permsAfter.adminAccess).toBe(false)
   const after = await (await r.get('/api/auth/get-session?disableCookieCache=true')).json()
   expect(after.user.role).not.toBe('admin')
