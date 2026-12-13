@@ -15,6 +15,7 @@ const TARGET = 'target-user'
 const base = {
   actorUserId: ADMIN,
   actorIsAdmin: true,
+  actorCanGrant: true,
   targetUserId: TARGET,
   changesRole: true,
   newRoleIsAdmin: false,
@@ -31,13 +32,19 @@ const refused = (d: ReturnType<typeof decidePrivilegedUpdate>) => {
 
 describe('decideRoleOnCreate', () => {
   it('refuses an admin role at account creation, admin or not', () => {
-    const d = decideRoleOnCreate({ roleIsAdmin: true })
+    const d = decideRoleOnCreate({ roleIsAdmin: true, actorCanGrant: true })
     expect(d.ok).toBe(false)
     if (!d.ok) expect(d.status).toBe(403)
   })
 
-  it('allows a non-admin role', () => {
-    expect(decideRoleOnCreate({ roleIsAdmin: false })).toEqual({ ok: true })
+  it('allows a non-admin role from an owner or admin', () => {
+    expect(decideRoleOnCreate({ roleIsAdmin: false, actorCanGrant: true })).toEqual({ ok: true })
+  })
+
+  it('refuses any role at creation from someone who is not an owner or admin', () => {
+    const d = decideRoleOnCreate({ roleIsAdmin: false, actorCanGrant: false })
+    expect(d.ok).toBe(false)
+    if (!d.ok) expect(d.status).toBe(403)
   })
 })
 
@@ -52,6 +59,7 @@ describe('decidePrivilegedUpdate', () => {
         ...base,
         actorUserId: MANAGER,
         actorIsAdmin: false,
+        actorCanGrant: false,
         targetUserId: MANAGER,
         newRoleIsAdmin: true,
       }),
@@ -65,6 +73,7 @@ describe('decidePrivilegedUpdate', () => {
           ...base,
           actorUserId: MANAGER,
           actorIsAdmin: false,
+          actorCanGrant: false,
           newRoleIsAdmin: true,
         }),
       ),
@@ -79,6 +88,7 @@ describe('decidePrivilegedUpdate', () => {
           ...base,
           actorUserId: MANAGER,
           actorIsAdmin: false,
+          actorCanGrant: false,
           targetIsAdmin: true,
         }),
       ),
@@ -89,6 +99,7 @@ describe('decidePrivilegedUpdate', () => {
         ...base,
         actorUserId: MANAGER,
         actorIsAdmin: false,
+        actorCanGrant: false,
         changesRole: false,
         targetIsAdmin: true,
       }),
@@ -102,9 +113,9 @@ describe('decidePrivilegedUpdate', () => {
     expect(
       decidePrivilegedUpdate({ ...base, changesRole: false, targetIsAdmin: true }),
     ).toEqual({ ok: true })
-    // user_management assigns a non-admin role to a non-admin
+    // accounts:write suspends a non-admin (no role change)
     expect(
-      decidePrivilegedUpdate({ ...base, actorUserId: MANAGER, actorIsAdmin: false }),
+      decidePrivilegedUpdate({ ...base, actorUserId: MANAGER, actorIsAdmin: false, actorCanGrant: false, changesRole: false }),
     ).toEqual({ ok: true })
     // nothing privileged in the update at all
     expect(
@@ -112,11 +123,26 @@ describe('decidePrivilegedUpdate', () => {
         ...base,
         actorUserId: MANAGER,
         actorIsAdmin: false,
+        actorCanGrant: false,
         changesRole: false,
         touchesPrivileged: false,
         targetIsAdmin: true,
       }),
     ).toEqual({ ok: true })
+  })
+})
+
+describe('only an owner or admin gives roles', () => {
+  it('refuses accounts:write giving even a non-admin role', () => {
+    expect(
+      refused(decidePrivilegedUpdate({ ...base, actorUserId: MANAGER, actorIsAdmin: false, actorCanGrant: false })),
+    ).toMatch(/only an owner or admin gives roles/i)
+  })
+
+  it('refuses a custom admin:full role that is not owner or admin', () => {
+    expect(
+      refused(decidePrivilegedUpdate({ ...base, actorIsAdmin: true, actorCanGrant: false })),
+    ).toMatch(/only an owner or admin gives roles/i)
   })
 })
 

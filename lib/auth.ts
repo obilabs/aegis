@@ -11,6 +11,7 @@ import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
 import { prepareNewAccount } from '@/lib/new-account'
 import { grantSignupMember } from '@/lib/role-store'
+import { PASSKEY_SCHEMA, TWO_FACTOR_SCHEMA } from '@/lib/auth-plugin-schema'
 import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
 import { resolveSecret } from '@/lib/secret-bootstrap'
 import { setupTokenFromHeaders, verifySetupToken } from '@/lib/first-run-token'
@@ -206,18 +207,7 @@ export const auth = betterAuth({
         period: 30,
         digits: 6,
       },
-      schema: {
-        twoFactor: {
-          modelName: 'two_factor',
-          fields: {
-            userId: 'account_id',
-            backupCodes: 'backup_codes',
-          },
-        },
-        user: {
-          fields: { twoFactorEnabled: 'two_factor_enabled' },
-        },
-      },
+      schema: TWO_FACTOR_SCHEMA,
     }),
     // Passkeys (fingerprint, face, device PIN or security key), in the core
     // `passkeys` table; the site name and origin from lib/passkey-config.ts.
@@ -225,19 +215,7 @@ export const auth = betterAuth({
       rpName: 'Aegis',
       rpID: passkeyRpId(),
       origin: passkeyOrigin(),
-      schema: {
-        passkey: {
-          modelName: 'passkeys',
-          fields: {
-            userId: 'account_id',
-            publicKey: 'public_key',
-            credentialID: 'credential_id',
-            deviceType: 'device_type',
-            backedUp: 'backed_up',
-            createdAt: 'created_at',
-          },
-        },
-      },
+      schema: PASSKEY_SCHEMA,
     }),
     bearer(),
     emailOTP({

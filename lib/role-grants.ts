@@ -9,6 +9,9 @@
  *     the role/status of an account that currently has one — requires the
  *     actor to be an admin. The `accounts:write` permission alone is not enough.
  *   - Nobody changes their own role.
+ *   - Only an active owner or admin (the built-in roles) gives or removes a
+ *     role at all; `accounts:write` or a custom role with `admin:full` does
+ *     not. Checked here so the answer is a clean 403, and again by core.
  *   - The last active admin cannot be removed.
  *
  * The database (core account_roles) also refuses a grant by anyone but an
@@ -27,7 +30,7 @@ export type GrantDecision = { ok: true } | { ok: false; status: 403 | 409; error
 
 const ALLOW: GrantDecision = { ok: true }
 
-export function decideRoleOnCreate(input: { roleIsAdmin: boolean }): GrantDecision {
+export function decideRoleOnCreate(input: { roleIsAdmin: boolean; actorCanGrant: boolean }): GrantDecision {
   if (input.roleIsAdmin) {
     return {
       ok: false,
@@ -36,12 +39,17 @@ export function decideRoleOnCreate(input: { roleIsAdmin: boolean }): GrantDecisi
         'New accounts cannot be created with an administrator role. Create the account, then have an administrator grant the role.',
     }
   }
+  if (!input.actorCanGrant) return { ok: false, status: 403, error: ONLY_OWNER_OR_ADMIN }
   return ALLOW
 }
+
+const ONLY_OWNER_OR_ADMIN = 'Only an owner or admin gives roles.'
 
 export function decidePrivilegedUpdate(input: {
   actorUserId: string
   actorIsAdmin: boolean
+  /** the actor holds the built-in owner or admin role (core's granters) */
+  actorCanGrant: boolean
   targetUserId: string
   /** role_id is part of this update */
   changesRole: boolean
@@ -68,6 +76,9 @@ export function decidePrivilegedUpdate(input: {
       status: 403,
       error: "Only an administrator can change an administrator's role or status.",
     }
+  }
+  if (input.changesRole && !input.actorCanGrant) {
+    return { ok: false, status: 403, error: ONLY_OWNER_OR_ADMIN }
   }
   return ALLOW
 }
@@ -121,6 +132,15 @@ export async function decideLastAdmin(
     status: 409,
     error: 'Cannot remove the last administrator — administration would be locked out.',
   }
+}
+
+/** May this account give roles? Core's rule: an active built-in owner or admin. */
+export async function accountCanGrantRoles(accountId: string): Promise<boolean> {
+  const res = await pool.query(
+    `SELECT core_account_is_admin(ac.id, ac.organization_id) AS ok FROM accounts ac WHERE ac.id = $1`,
+    [accountId],
+  )
+  return res.rows[0]?.ok === true
 }
 
 /** Does this account hold an administrator role (admin:full)? */

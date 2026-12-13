@@ -1,7 +1,7 @@
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasPermission, isAdmin } from '@/lib/permissions'
-import { decideLastAdmin, decidePrivilegedUpdate, lookupRole, userHasAdminRole } from '@/lib/role-grants'
+import { accountCanGrantRoles, decideLastAdmin, decidePrivilegedUpdate, lookupRole, userHasAdminRole } from '@/lib/role-grants'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
 import { setAccountRoles } from '@/lib/role-store'
@@ -113,6 +113,9 @@ export async function GET(
 function grantRefusal(err: unknown): string | null {
   const e = err as { code?: string; message?: string }
   if (e?.code === 'P0001' && typeof e.message === 'string') return e.message
+  // Core's account_roles rules (only an owner or admin grants; only an owner
+  // grants owner) refuse with insufficient_privilege.
+  if (e?.code === '42501' && typeof e.message === 'string') return e.message
   if (e?.code === '23514' && /account_roles_not_self_granted/.test(String((err as { constraint?: string }).constraint))) {
     return 'You cannot change your own role.'
   }
@@ -175,6 +178,7 @@ export async function PATCH(
       const decision = decidePrivilegedUpdate({
         actorUserId: userId,
         actorIsAdmin,
+        actorCanGrant: data.role_id !== undefined ? await accountCanGrantRoles(userId) : false,
         targetUserId: id,
         changesRole: data.role_id !== undefined,
         newRoleIsAdmin,
