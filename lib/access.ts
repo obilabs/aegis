@@ -1,9 +1,8 @@
 /**
- * Route guards for internal (session-authenticated) API routes.
+ * Route guards for session-authenticated API routes.
  *
- * Every route under app/api/portal, app/api/settings, app/api/admin and
- * app/api/ai must either call one of these (or another guard listed in
- * lib/route-guards.test.ts) or be listed there with a reason. The test fails
+ * Every route under app/api must either call one of these (or another guard
+ * listed in lib/route-guards.test.ts) or be listed there with a reason. The test fails
  * when a route is added without either.
  *
  * Roles resolve to three levels (lib/permissions.ts):
@@ -29,6 +28,7 @@ import {
 import { accountIsAdminSql } from '@/lib/roles'
 import { findAccessibleTicket } from '@/lib/ticket-attachments'
 import { pool } from '@/lib/db'
+import { guardRefusal } from '@/lib/api-reply'
 
 export interface AccessContext {
   userId: string
@@ -42,8 +42,8 @@ export interface AccessContext {
 export { accessLevel, allows, type AccessLevel } from '@/lib/access-policy'
 import { allows } from '@/lib/access-policy'
 
-const unauthorized = () => NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-const forbidden = (error: string) => NextResponse.json({ error }, { status: 403 })
+const unauthorized = (request: Request) => guardRefusal(request, 401, 'unauthorized', 'Unauthorized')
+const forbidden = (request: Request, message: string) => guardRefusal(request, 403, 'forbidden', message)
 
 /** Any signed-in user with an application account in this organization. */
 export async function requireUser(request: Request): Promise<AccessContext | NextResponse> {
@@ -51,9 +51,9 @@ export async function requireUser(request: Request): Promise<AccessContext | Nex
   try {
     ctx = await getAuthContext(request)
   } catch {
-    return forbidden('No application account for this session')
+    return forbidden(request, 'No application account for this session')
   }
-  if (!ctx) return unauthorized()
+  if (!ctx) return unauthorized(request)
   const [perms, roleNames] = await Promise.all([getUserPermissions(ctx.userId), getAccountRoleNames(ctx.userId)])
   return { userId: ctx.userId, orgId: ctx.orgId, email: ctx.session.user.email, perms, roleNames }
 }
@@ -62,7 +62,7 @@ export async function requireUser(request: Request): Promise<AccessContext | Nex
 export async function requireStaff(request: Request): Promise<AccessContext | NextResponse> {
   const ctx = await requireUser(request)
   if (ctx instanceof NextResponse) return ctx
-  return allows(ctx.perms, { level: 'staff' }) ? ctx : forbidden('Staff access required')
+  return allows(ctx.perms, { level: 'staff' }) ? ctx : forbidden(request, 'Staff access required')
 }
 
 /** Admin, or any role holding the permission. */
@@ -72,7 +72,7 @@ export async function requirePermission(
 ): Promise<AccessContext | NextResponse> {
   const ctx = await requireUser(request)
   if (ctx instanceof NextResponse) return ctx
-  return allows(ctx.perms, { permission }) ? ctx : forbidden(`Requires the ${permission} permission`)
+  return allows(ctx.perms, { permission }) ? ctx : forbidden(request, `Requires the ${permission} permission`)
 }
 
 /**
@@ -88,9 +88,9 @@ export async function requireTicketAccess(
   const ctx = await requireUser(request)
   if (ctx instanceof NextResponse) return ctx
   const ticket = await findAccessibleTicket(ticketId, ctx.userId, ctx.orgId)
-  if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
+  if (!ticket) return guardRefusal(request, 404, 'not_found', 'Ticket not found')
   if (opts.staffOnly && !allows(ctx.perms, { level: 'staff' })) {
-    return forbidden('Staff access required')
+    return forbidden(request, 'Staff access required')
   }
   return ctx
 }

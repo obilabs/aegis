@@ -35,7 +35,8 @@ const nextConfig = {
     NEXT_PUBLIC_APP_VERSION: require('./package.json').version,
   },
 
-  // CORS headers for external API routes (/api/ai/* and /api/v1/*)
+  // CORS headers for the API (/api/v1/*). No Allow-Credentials: a browser on
+  // another origin cannot send the session cookie.
   async headers() {
     // If no origins configured, skip CORS headers entirely
     if (allowedOrigins.length === 0) return []
@@ -48,10 +49,6 @@ const nextConfig = {
     ]
 
     return [
-      {
-        source: '/api/ai/:path*',
-        headers: corsHeaders,
-      },
       {
         source: '/api/v1/:path*',
         headers: corsHeaders,

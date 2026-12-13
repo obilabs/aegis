@@ -1,6 +1,6 @@
 -- Integration tests for kb_article_feedback (migration 098).
 --
--- Route: app/api/kb/public/article/[slug]/feedback/route.ts
+-- Route: app/api/v1/kb/public/article/[slug]/feedback/route.ts
 --
 -- Run via: scripts/test-db.sh kb-feedback
 --

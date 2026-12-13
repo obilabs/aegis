@@ -1,6 +1,7 @@
 'use client'
 
 import { SafeHtml } from '@/components/SafeHtml'
+import { api } from '@/lib/api-client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, use } from 'react'
@@ -97,9 +98,7 @@ export default function KBArticlePage({ params }: { params: Promise<{ slug: stri
   useEffect(() => {
     async function fetchArticle() {
       try {
-        const res = await fetch(`/api/kb/public/article/${encodeURIComponent(articleSlug)}`)
-        if (!res.ok) throw new Error('Failed to fetch article')
-        const data = await res.json()
+        const data = await api<any>(`/api/v1/kb/public/article/${encodeURIComponent(articleSlug)}`)
         setArticle(data.article || null)
         setRelatedArticles(data.relatedArticles || [])
       } catch (error) {

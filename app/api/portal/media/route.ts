@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 
     const assetsWithUrls = assets.map((a: any) => ({
       ...a,
-      url: `/api/files/public/${a.storage_key}`,
+      url: `/api/v1/files/public/${a.storage_key}`,
     }))
 
     return NextResponse.json({ assets: assetsWithUrls })
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
 
     const asset = result[0]
     return NextResponse.json({
-      asset: { ...asset, url: `/api/files/public/${asset.storage_key}` },
+      asset: { ...asset, url: `/api/v1/files/public/${asset.storage_key}` },
     }, { status: 201 })
   } catch (error) {
     console.error('Failed to upload public asset:', error)

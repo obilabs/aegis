@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { registry, ErrorSchema, PaginationMeta } from './registry'
+import { registry, ErrorSchema, CoreErrorSchema, PaginationMeta } from './registry'
 
 const uuid = () => z.string().uuid()
 const datetime = () => z.string().datetime()
@@ -192,5 +192,63 @@ registry.registerPath({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+})
+
+// ---------------------------------------------------------------------------
+// Features (core features.list / features.update)
+// ---------------------------------------------------------------------------
+
+const FeatureSchema = z.object({
+  feature_key: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  maturity: z.enum(['stable', 'preview', 'experimental']),
+  is_enabled: z.boolean(),
+}).openapi('Feature')
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/features',
+  summary: 'List features',
+  description: 'Every feature of this build with whether it is on. Before sign-in every feature shows its default.',
+  tags: ['Features'],
+  request: {
+    query: z.object({
+      limit: z.string().optional().openapi({ description: '1 to 500, default 100' }),
+      cursor: z.string().optional().openapi({ description: 'next_cursor of the previous page' }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'One page of features',
+      content: {
+        'application/json': {
+          schema: z.object({ data: z.array(FeatureSchema), next_cursor: z.string().nullable() }),
+        },
+      },
+    },
+    400: { description: 'Bad limit or cursor', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/features/{feature_key}',
+  summary: 'Turn a feature on or off',
+  description: 'Administrators only.',
+  tags: ['Features'],
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({ feature_key: z.string() }),
+    body: { content: { 'application/json': { schema: z.object({ is_enabled: z.boolean() }).strict() } } },
+  },
+  responses: {
+    200: { description: 'The feature', content: { 'application/json': { schema: z.object({ data: FeatureSchema }) } } },
+    400: { description: 'Body does not match', content: { 'application/json': { schema: CoreErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+    403: { description: 'Not an administrator', content: { 'application/json': { schema: CoreErrorSchema } } },
+    404: { description: 'No such feature', content: { 'application/json': { schema: CoreErrorSchema } } },
+    409: { description: 'This feature cannot be turned off', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
 })

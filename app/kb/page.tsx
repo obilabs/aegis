@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api } from '@/lib/api-client'
 import Link from 'next/link'
 import {
   MagnifyingGlassIcon,
@@ -58,12 +59,9 @@ export default function PublicKnowledgeBasePage() {
 
   const fetchPublicKB = async () => {
     try {
-      const res = await fetch('/api/kb/public')
-      if (res.ok) {
-        const data = await res.json()
-        setCategories(data.categories || [])
-        setFeaturedArticles(data.featuredArticles || [])
-      }
+      const data = await api<any>('/api/v1/kb/public')
+      setCategories(data.categories || [])
+      setFeaturedArticles(data.featuredArticles || [])
     } catch (error) {
       console.error('Failed to fetch KB:', error)
     } finally {
@@ -74,11 +72,8 @@ export default function PublicKnowledgeBasePage() {
   const searchArticles = async (query: string) => {
     setIsSearching(true)
     try {
-      const res = await fetch(`/api/kb/public/search?q=${encodeURIComponent(query)}`)
-      if (res.ok) {
-        const data = await res.json()
-        setSearchResults(data.articles || [])
-      }
+      const data = await api<any>(`/api/v1/kb/public/search?q=${encodeURIComponent(query)}`)
+      setSearchResults(data.articles || [])
     } catch (error) {
       console.error('Search failed:', error)
     } finally {

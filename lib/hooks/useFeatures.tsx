@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { FEATURES, Feature, isFeatureAvailable } from '@/lib/features';
+import { api, apiAll, messageOf } from '@/lib/api-client';
 
 interface EnabledFeatures {
   [key: string]: boolean;
@@ -18,7 +19,7 @@ interface FeatureContextType {
   enabledFeatures: EnabledFeatures;
   
   // Enable/disable features (requires API call)
-  enableFeature: (featureKey: string, acknowledgeBeta?: boolean) => Promise<{ success: boolean; error?: string; requiresAcknowledgment?: boolean; message?: string }>;
+  enableFeature: (featureKey: string) => Promise<{ success: boolean; error?: string }>;
   disableFeature: (featureKey: string) => Promise<{ success: boolean; error?: string }>;
   
   // Loading state
@@ -53,17 +54,12 @@ export function FeatureProvider({ children, initialFeatures }: FeatureProviderPr
   // Fetch features from server
   const fetchFeatures = useCallback(async () => {
     try {
-      const response = await fetch('/api/features');
-      if (response.ok) {
-        const data = await response.json();
-        if (data.features) {
-          const features: EnabledFeatures = {};
-          data.features.forEach((f: { feature_key: string; is_enabled: boolean }) => {
-            features[f.feature_key] = f.is_enabled;
-          });
-          setEnabledFeatures(features);
-        }
-      }
+      const rows = await apiAll<{ feature_key: string; is_enabled: boolean }>('/api/v1/features');
+      const features: EnabledFeatures = {};
+      rows.forEach(f => {
+        features[f.feature_key] = f.is_enabled;
+      });
+      setEnabledFeatures(features);
     } catch (error) {
       console.error('Failed to fetch features:', error);
       // Fall back to defaults
@@ -96,52 +92,20 @@ export function FeatureProvider({ children, initialFeatures }: FeatureProviderPr
     return FEATURES[featureKey];
   }, []);
 
-  // Enable a feature
-  const enableFeature = useCallback(async (
-    featureKey: string, 
-    acknowledgeBeta = false
-  ): Promise<{ success: boolean; error?: string; requiresAcknowledgment?: boolean; message?: string }> => {
+  // Turn a feature on or off (PATCH /api/v1/features/{key}). A preview or
+  // experimental feature is acknowledged in the settings page first.
+  const setFeature = useCallback(async (featureKey: string, enabled: boolean): Promise<{ success: boolean; error?: string }> => {
     try {
-      const response = await fetch('/api/features/enable', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featureKey, acknowledgeBeta }),
-      });
-      
-      const data = await response.json();
-      
-      if (data.success) {
-        setEnabledFeatures(prev => ({ ...prev, [featureKey]: true }));
-      }
-      
-      return data;
+      await api(`/api/v1/features/${encodeURIComponent(featureKey)}`, { method: 'PATCH', json: { is_enabled: enabled } });
+      setEnabledFeatures(prev => ({ ...prev, [featureKey]: enabled }));
+      return { success: true };
     } catch (error) {
-      return { success: false, error: 'Failed to enable feature' };
+      return { success: false, error: messageOf(error, enabled ? 'Failed to enable feature' : 'Failed to disable feature') };
     }
   }, []);
 
-  // Disable a feature
-  const disableFeature = useCallback(async (
-    featureKey: string
-  ): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const response = await fetch('/api/features/disable', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featureKey }),
-      });
-      
-      const data = await response.json();
-      
-      if (data.success) {
-        setEnabledFeatures(prev => ({ ...prev, [featureKey]: false }));
-      }
-      
-      return data;
-    } catch (error) {
-      return { success: false, error: 'Failed to disable feature' };
-    }
-  }, []);
+  const enableFeature = useCallback((featureKey: string) => setFeature(featureKey, true), [setFeature]);
+  const disableFeature = useCallback((featureKey: string) => setFeature(featureKey, false), [setFeature]);
 
   const value: FeatureContextType = {
     isEnabled,

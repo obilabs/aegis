@@ -131,7 +131,7 @@ export async function waitForHealthy(request: APIRequestContext, timeoutMs = 300
   let last = ''
   while (Date.now() < deadline) {
     try {
-      const res = await request.get('/api/health', { timeout: 5_000 })
+      const res = await request.get('/api/v1/health', { timeout: 5_000 })
       if (res.ok()) return
       last = `status ${res.status()}`
     } catch (err) {

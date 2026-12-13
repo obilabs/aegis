@@ -91,7 +91,7 @@ describe('collectImageUrls', () => {
 describe('rewriteContent', () => {
   const ctx = {
     baseUrl: BASE,
-    images: new Map([[`${BASE}/uploads/images/gallery/a.png`, '/api/kb/images/1']]),
+    images: new Map([[`${BASE}/uploads/images/gallery/a.png`, '/api/v1/kb/images/1']]),
     pagesBySlug: new Map([['client-a/vpn', '/portal/kb/client-a/vpn']]),
     pagesById: new Map([[42, '/portal/kb/servers/backup']]),
   }
@@ -99,7 +99,7 @@ describe('rewriteContent', () => {
     const html = `<img src="${BASE}/uploads/images/gallery/a.png"><img src="/uploads/images/gallery/a.png">
       <a href="${BASE}/books/client-a/page/vpn#bkmrk-x">VPN</a><a href="${BASE}/link/42">Backup</a>`
     const out = rewriteContent(html, ctx)
-    expect(out.content).toContain('<img src="/api/kb/images/1"><img src="/api/kb/images/1">')
+    expect(out.content).toContain('<img src="/api/v1/kb/images/1"><img src="/api/v1/kb/images/1">')
     expect(out.content).toContain('href="/portal/kb/client-a/vpn#bkmrk-x"')
     expect(out.content).toContain('href="/portal/kb/servers/backup"')
     expect(out.unresolvedLinks).toEqual([])

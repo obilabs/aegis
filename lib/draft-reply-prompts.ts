@@ -2,7 +2,7 @@
  * AI Draft Reply Prompts
  *
  * Per-intent prompt templates for generating ticket reply drafts.
- * Used by /api/ai/draft-reply to produce context-aware HTML drafts.
+ * Used by /api/v1/ai/draft-reply to produce context-aware HTML drafts.
  */
 
 import { getStrictnessPrompt } from './support-prompt'

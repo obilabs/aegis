@@ -19,6 +19,7 @@ import {
   ShieldCheckIcon,
 } from '@heroicons/react/24/outline'
 import { getPresetsForProfile } from '@/lib/features'
+import { api, apiAll, errorMessage } from '@/lib/api-client'
 import { SETUP_TOKEN_HEADER, SETUP_TOKEN_HINT, SETUP_TOKEN_STORAGE_KEY } from '@/lib/first-run-client'
 
 interface SetupTemplate {
@@ -114,8 +115,7 @@ export default function SetupWizardPage() {
 
   useEffect(() => {
     // Check setup status — if already complete, redirect to dashboard
-    fetch('/api/setup/status')
-      .then(res => res.json())
+    api<{ wizardRequired: boolean; setupRequired: boolean }>('/api/v1/setup/status')
       .then(data => {
         if (!data.wizardRequired && !data.setupRequired) {
           window.location.href = '/portal/dashboard'
@@ -132,11 +132,7 @@ export default function SetupWizardPage() {
 
   const fetchTemplates = async () => {
     try {
-      const res = await fetch('/api/setup/templates')
-      if (res.ok) {
-        const data = await res.json()
-        setTemplates(data.templates || [])
-      }
+      setTemplates(await apiAll<SetupTemplate>('/api/v1/setup/templates'))
     } catch (error) {
       console.error('Failed to fetch templates:', error)
     }
@@ -194,7 +190,7 @@ export default function SetupWizardPage() {
     setLoading(true)
     setError('')
     try {
-      const res = await fetch('/api/setup/complete', {
+      const res = await fetch('/api/v1/setup/complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', [SETUP_TOKEN_HEADER]: setupToken.trim() },
         body: JSON.stringify(formData),
@@ -214,7 +210,7 @@ export default function SetupWizardPage() {
         return
       }
 
-      setError(data.error || `Setup failed (${res.status}). Please try again.`)
+      setError(errorMessage(data, `Setup failed (${res.status}). Please try again.`))
     } catch (err) {
       console.error('Setup failed:', err)
       setError('Network error — please check your connection and try again.')

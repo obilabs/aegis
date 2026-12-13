@@ -59,8 +59,9 @@ describe('lib/auth.ts', () => {
   it('has no sign-in route of its own that checks a password', () => {
     // Every password sign-in goes through Better Auth's /sign-in/email, where
     // the two-factor plugin asks for the code. app/api/auth holds only the
-    // catch-all handler, the set-password link and signup status.
-    expect(readdirSync(join(ROOT, 'app', 'api', 'auth')).sort()).toEqual(['[...all]', 'set-password', 'signup-status'])
+    // catch-all handler; app/api/v1/auth only the set-password link and signup status.
+    expect(readdirSync(join(ROOT, 'app', 'api', 'auth')).sort()).toEqual(['[...all]'])
+    expect(readdirSync(join(ROOT, 'app', 'api', 'v1', 'auth')).sort()).toEqual(['set-password', 'signup-status'])
   })
 })
 

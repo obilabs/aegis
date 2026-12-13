@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api, ApiError } from '@/lib/api-client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { signUp } from '@/lib/auth-client'
@@ -20,8 +21,7 @@ export default function SetupPage() {
 
   useEffect(() => {
     // Check if setup is needed
-    fetch('/api/setup/status')
-      .then(res => res.json())
+    api<{ setupRequired: boolean }>('/api/v1/setup/status')
       .then(data => {
         if (!data.setupRequired) {
           // Already set up, redirect to login
@@ -30,8 +30,10 @@ export default function SetupPage() {
           setChecking(false)
         }
       })
-      .catch(() => {
-        setChecking(false)
+      .catch((err) => {
+        // The server answered but cannot say setup is needed: go to sign-in.
+        if (err instanceof ApiError) router.replace('/portal/login')
+        else setChecking(false)
       })
   }, [router])
 

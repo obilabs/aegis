@@ -6,7 +6,7 @@
  *
  *   - First run (no account yet): only the email sign-up, which hooks.before
  *     has already checked for the one-time setup token. The organization is
- *     created here with a placeholder name; /api/setup/complete names it and
+ *     created here with a placeholder name; /api/v1/setup/complete names it and
  *     makes this account the owner.
  *   - Afterwards: only a sign-up the signup rules allow, by any method,
  *     Google included. Closed: nobody. Domain-gated: an email at a domain an

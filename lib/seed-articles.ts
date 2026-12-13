@@ -62,7 +62,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // with an older content_version get updated on next seedSystemArticles
 // call. Rows with matching content_version are left alone.
 // Bumped to 10 (2026-08-16) for `msp-write-access-to-your-tickets`, added with
-// the MSP write path. Existing installs pick it up via POST /api/admin/kb/reseed.
+// the MSP write path. Existing installs pick it up via POST /api/v1/admin/kb/reseed.
 // Bumped to 12 (2026-10-19) for `contact-permanent-deletion`, added with
 // migration 100 — the article an admin answering an erasure request needs, and
 // the one their auditor will ask for.

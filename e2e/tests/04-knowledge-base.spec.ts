@@ -78,7 +78,7 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
   await expect(pub.getByRole('heading', { name: title })).toBeVisible()
   await expect(pub.getByText('Hold the power button for 15 seconds.')).toBeVisible()
 
-  const feedback = pub.waitForResponse((r) => r.url().includes(`/api/kb/public/article/${slug}/feedback`))
+  const feedback = pub.waitForResponse((r) => r.url().includes(`/api/v1/kb/public/article/${slug}/feedback`))
   await pub.getByRole('button', { name: /Yes, helpful/ }).click()
   const fb = await feedback
   expect(fb.status(), await fb.text()).toBe(200)
@@ -92,13 +92,13 @@ test('admin publishes a public article; an anonymous visitor reads it and leaves
   expect(sql(`SELECT helpful_count FROM kb_articles WHERE slug = '${slug}'`)).toBe('1')
 
   // A second vote from the same visitor is refused rather than double-counted.
-  const again = await pub.request.post(`/api/kb/public/article/${slug}/feedback`, { data: { is_helpful: false } })
+  const again = await pub.request.post(`/api/v1/kb/public/article/${slug}/feedback`, { data: { is_helpful: false } })
   expect(again.status()).toBe(409)
 
   // Internal articles are not on the public KB.
   const internalSlug = sql(`SELECT slug FROM kb_articles WHERE status = 'published' AND visibility = 'internal' LIMIT 1`)
   expect(internalSlug, 'expected seeded internal articles').toBeTruthy()
-  const internal = await pub.request.get(`/api/kb/public/article/${internalSlug}`)
+  const internal = await pub.request.get(`/api/v1/kb/public/article/${internalSlug}`)
   expect([401, 403, 404]).toContain(internal.status())
 
   expect(pw.serverErrors()).toEqual([])

@@ -26,5 +26,5 @@ FROM organizations o,
 ) AS v(name, description, icon, display_order)
 ON CONFLICT (organization_id, name) DO NOTHING;
 
--- Roles are created by setup (app/api/setup/complete, from lib/roles.ts),
+-- Roles are created by setup (app/api/v1/setup/complete, from lib/roles.ts),
 -- the one place roles are seeded.

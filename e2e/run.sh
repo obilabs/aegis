@@ -59,9 +59,9 @@ echo "==> fresh stack (project aegis-e2e, port ${PORT})"
 $COMPOSE down -v --remove-orphans > /dev/null 2>&1 || true
 $COMPOSE up -d --build
 
-echo "==> waiting for http://localhost:${PORT}/api/health"
+echo "==> waiting for http://localhost:${PORT}/api/v1/health"
 for i in $(seq 1 150); do
-  if curl -fsS "http://localhost:${PORT}/api/health" > /dev/null 2>&1; then
+  if curl -fsS "http://localhost:${PORT}/api/v1/health" > /dev/null 2>&1; then
     echo "    healthy after $((i * 2))s"
     break
   fi

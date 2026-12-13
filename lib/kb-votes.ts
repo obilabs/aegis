@@ -1,7 +1,7 @@
 /**
  * "Was this article helpful?" inside the portal: one vote per signed-in person
  * per article, which they can change. The author does not vote on their own
- * article. Anonymous public-KB votes are separate (app/api/kb/public/...).
+ * article. Anonymous public-KB votes are separate (app/api/v1/kb/public/...).
  */
 
 export type Vote = boolean | null // true = helpful, false = not helpful, null = none

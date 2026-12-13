@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowDownTrayIcon, CheckCircleIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
+import { api, messageOf } from '@/lib/api-client'
 
 /**
  * Settings > Knowledge Base: bring a BookStack knowledge base into Aegis
@@ -54,8 +55,11 @@ export function BookStackImport() {
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/admin/kb/import/bookstack')
-    if (res.ok) setRuns((await res.json()).runs)
+    try {
+      setRuns((await api<{ runs: Run[] }>('/api/v1/admin/kb/import/bookstack')).runs)
+    } catch {
+      // Shown as no runs; the next poll tries again.
+    }
   }, [])
 
   useEffect(() => {
@@ -73,21 +77,17 @@ export function BookStackImport() {
     setBusy(checkOnly ? 'check' : 'import')
     setError(null)
     try {
-      const res = await fetch('/api/admin/kb/import/bookstack', {
+      setCheck(await api<Check>('/api/v1/admin/kb/import/bookstack', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, token_id: tokenId, token_secret: tokenSecret, visibility, check_only: checkOnly }),
-      })
-      const body = await res.json()
-      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`)
-      setCheck(body)
+        json: { url, token_id: tokenId, token_secret: tokenSecret, visibility, check_only: checkOnly },
+      }))
       if (!checkOnly) {
         setTokenSecret('')
         await load()
       }
     } catch (err) {
       setCheck(null)
-      setError(err instanceof Error ? err.message : 'failed')
+      setError(messageOf(err, 'failed'))
     } finally {
       setBusy(null)
     }

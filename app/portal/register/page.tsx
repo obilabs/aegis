@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api } from '@/lib/api-client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { signUp } from '@/lib/auth-client'
@@ -11,7 +12,7 @@ import { signUp } from '@/lib/auth-client'
  * Only reachable/usable when an admin has opened signup to specific email
  * domains (Settings → Domains → "Allow self-registration"). The server-side
  * gate (hooks.before in lib/auth.ts) is the enforcement point; this page reads
- * GET /api/auth/signup-status only to tailor the UI:
+ * GET /api/v1/auth/signup-status only to tailor the UI:
  *   - domain-gated: show the form + the permitted domains
  *   - closed:       explain that registration is invite/admin-only
  *   - open:         first-run — point at the owner-setup wizard instead
@@ -28,9 +29,8 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch('/api/auth/signup-status')
-      .then(r => (r.ok ? r.json() : null))
-      .then((d: SignupStatus | null) => setStatus(d ?? { state: 'closed' }))
+    api<SignupStatus | null>('/api/v1/auth/signup-status')
+      .then(d => setStatus(d ?? { state: 'closed' }))
       .catch(() => setStatus({ state: 'closed' }))
   }, [])
 

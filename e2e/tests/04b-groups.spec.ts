@@ -117,7 +117,7 @@ test('an article for All staff: a staff member reads it, nobody signed out does'
   // Not on the public knowledge base.
   const anon = await browser.newContext()
   const pub = await anon.newPage()
-  const got = await pub.request.get(`/api/kb/public/article/${slug}`)
+  const got = await pub.request.get(`/api/v1/kb/public/article/${slug}`)
   expect([401, 403, 404]).toContain(got.status())
   await anon.close()
 })

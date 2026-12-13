@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { registry, ErrorSchema } from './registry'
+import { registry, ErrorSchema, CoreErrorSchema } from './registry'
 
 const uuid = () => z.string().uuid()
 
@@ -247,26 +247,42 @@ registry.registerPath({
 
 registry.registerPath({
   method: 'post',
-  path: '/api/ai/chat',
-  summary: 'AI chat (streaming)',
-  description: 'Sends a message to the AI assistant. Returns a streaming response with context-aware answers based on KB articles and ticket history.',
+  path: '/api/v1/ai/chat',
+  summary: 'AI chat',
+  description: 'Sends a message to the AI assistant. Answers with context from KB articles and ticket history.',
   tags: ['AI'],
-  security: [{ BearerAuth: [] }],
+  security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }],
   request: {
     body: {
       content: {
         'application/json': {
           schema: z.object({
             message: z.string().openapi({ description: 'User message' }),
-            conversation_id: uuid().optional(),
+            session_id: uuid().optional().openapi({ description: 'Continue this chat session' }),
           }).openapi('AIChatMessage'),
         },
       },
     },
   },
   responses: {
-    200: { description: 'Streaming text/event-stream response' },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    200: {
+      description: 'The answer',
+      content: {
+        'application/json': {
+          schema: z.object({
+            data: z.object({
+              response: z.string(),
+              model: z.string(),
+              provider: z.string(),
+              sources: z.array(z.object({ title: z.string(), type: z.string(), url: z.string() })),
+              session_id: uuid(),
+              kb_gap: z.boolean(),
+            }),
+          }).openapi('AIChatReply'),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
 })
 

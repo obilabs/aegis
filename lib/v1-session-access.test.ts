@@ -5,7 +5,9 @@
  * The test finds every v1 route handler on disk, calls it as a signed-in
  * member (role permissions kb:read and ai:write, ticket access own) and
  * requires a 401 or 403 with no database read. A new v1 handler that answers
- * a session without requireScope fails here. The list endpoints are then
+ * a member fails here unless it is public or limited to the caller's own rows
+ * (ALLOWED, lib/route-access-allowed.ts) or listed in MEMBER_MAY_CALL below,
+ * each with the reason. The list endpoints are then
  * checked for the rows a person may see: a session or personal key gets the
  * account's ticket access; an org-owned key does not.
  */
@@ -14,6 +16,7 @@ import { join, relative, sep } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import type { ApiAuthContext } from '@/lib/api-auth'
+import { ALLOWED } from '@/lib/route-access-allowed'
 
 const dbCalls: string[] = []
 let roleShape: { permissions: string[]; ticket_access: string } = { permissions: [], ticket_access: 'own' }
@@ -77,6 +80,23 @@ beforeEach(() => {
 
 const files = routeFiles(V1)
 
+/**
+ * v1 handlers that call a guard and still answer a member, because a member
+ * holding kb:read and ai:write may use them. Exact: a stale entry fails.
+ */
+const MEMBER_MAY_CALL: Record<string, string> = {
+  'v1/ai/chat POST': 'a member chats with the assistant in the end-user context',
+  'v1/ai/escalate POST': "turns the caller's own chat session into a ticket (owner checked)",
+  'v1/ai/sessions GET': "the caller's own chat sessions (every session only for an administrator)",
+  'v1/ai/sessions/[id]/messages GET': "the caller's own chat session (owner checked)",
+  'v1/ai/sessions/resolve POST': "marks the caller's own chat session resolved (owner checked)",
+  'v1/kb/public/article/[slug] GET': 'a published article the viewer may read (kb-visibility); others are 404',
+}
+
+function handlerKey(file: string, method: string): string {
+  return relative(join(ROOT, 'app', 'api'), file).split(sep).slice(0, -1).join('/') + ' ' + method
+}
+
 describe('every /api/v1 handler refuses a member session', () => {
   it('finds the v1 routes', () => {
     expect(files.length).toBeGreaterThanOrEqual(9)
@@ -88,6 +108,8 @@ describe('every /api/v1 handler refuses a member session', () => {
         const mod = await import(/* @vite-ignore */ file)
         const handler = mod[method]
         if (typeof handler !== 'function') return
+        const key = handlerKey(file, method)
+        if (key in ALLOWED || key in MEMBER_MAY_CALL) return
         as({ permissions: ['kb:read', 'ai:write'] })
         const req = new NextRequest(urlFor(file), {
           method,
@@ -101,6 +123,18 @@ describe('every /api/v1 handler refuses a member session', () => {
       })
     }
   }
+})
+
+describe('the member exceptions', () => {
+  it('name only v1 handlers that exist and answer a member', async () => {
+    const present = new Set<string>()
+    for (const file of files) {
+      const mod = await import(/* @vite-ignore */ file)
+      for (const method of METHODS) if (typeof mod[method] === 'function') present.add(handlerKey(file, method))
+    }
+    expect(Object.keys(MEMBER_MAY_CALL).filter(k => !present.has(k))).toEqual([])
+    expect(Object.keys(MEMBER_MAY_CALL).filter(k => k in ALLOWED)).toEqual([])
+  })
 })
 
 describe('sessions are checked like keys', () => {

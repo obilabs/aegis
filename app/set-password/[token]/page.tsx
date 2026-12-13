@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { api, ApiError } from '@/lib/api-client'
 import { useParams, useRouter } from 'next/navigation'
 
 /**
@@ -33,20 +34,11 @@ export default function SetPasswordPage() {
     }
     setSubmitting(true)
     try {
-      const res = await fetch('/api/auth/set-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, password }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setError(data.error || 'Could not set your password.')
-        return
-      }
+      await api('/api/v1/auth/set-password', { method: 'POST', json: { token, password } })
       setDone(true)
       setTimeout(() => router.push('/portal/login'), 1800)
-    } catch {
-      setError('Could not set your password. Please try again.')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not set your password. Please try again.')
     } finally {
       setSubmitting(false)
     }

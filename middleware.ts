@@ -50,13 +50,13 @@ export async function middleware(request: NextRequest) {
   // Check setup status for portal routes (but not API routes)
   if (pathname.startsWith('/portal') && !skipSetupCheck) {
     try {
-      const setupRes = await fetch(new URL('/api/setup/status', request.url), {
+      const setupRes = await fetch(new URL('/api/v1/setup/status', request.url), {
         headers: { 'Accept': 'application/json' },
       })
 
       // Only process if we got a valid JSON response
       if (setupRes.ok && setupRes.headers.get('content-type')?.includes('application/json')) {
-        const setupData = await setupRes.json()
+        const setupData = (await setupRes.json()).data ?? {}
 
         // If no users exist and not on setup page, redirect to create admin
         if (setupData.setupRequired && pathname !== '/portal/setup') {

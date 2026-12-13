@@ -134,5 +134,5 @@ work:
 - `README.md` — Telemetry & Privacy section rewrite
 - `app/privacy/page.tsx` — document the alive-ping wire shape
 - (No change required to `lib/telemetry.ts`, `lib/telemetry-consent.ts`,
-  `lib/alive-ping.ts`, or `app/api/setup/complete/route.ts` for the minimal
+  `lib/alive-ping.ts`, or `app/api/v1/setup/complete/route.ts` for the minimal
   version — the plumbing already supports the split.)

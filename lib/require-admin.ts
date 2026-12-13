@@ -21,6 +21,7 @@ import { auth } from '@/lib/auth'
 import { getOrgId } from '@/lib/org'
 import { queryOne } from '@/lib/db'
 import { isAdmin } from '@/lib/permissions'
+import { guardRefusal } from '@/lib/api-reply'
 
 export interface AdminContext {
   userId: string
@@ -32,7 +33,7 @@ export async function requireAdmin(
 ): Promise<AdminContext | NextResponse> {
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return guardRefusal(request, 401, 'unauthorized', 'Unauthorized')
   }
 
   const orgId = await getOrgId()
@@ -41,10 +42,10 @@ export async function requireAdmin(
     [session.user.id, orgId],
   )
   if (!user) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    return guardRefusal(request, 404, 'not_found', 'User not found')
   }
   if (!(await isAdmin(user.id))) {
-    return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
+    return guardRefusal(request, 403, 'forbidden', 'Admin access required')
   }
   return { userId: user.id, orgId }
 }

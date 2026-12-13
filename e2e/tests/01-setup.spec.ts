@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial' })
 test('fresh install is healthy, prints a setup token and sends visitors to setup', async ({ page, request }) => {
   await waitForHealthy(request)
 
-  const status = await (await request.get('/api/setup/status')).json()
+  const status = (await (await request.get('/api/v1/setup/status')).json()).data
   expect(status, 'this suite needs a fresh, empty stack').toMatchObject({ setupRequired: true, wizardRequired: false })
 
   // README: docker compose logs aegis | grep 'setup token'
@@ -43,7 +43,7 @@ test('setup refuses a wrong token, then creates the admin and completes the wiza
   // Refused: an error is shown, we stay on /portal/setup and no account exists.
   await expect(page.locator('.bg-red-500\\/10')).toBeVisible()
   await expect(page).toHaveURL(/\/portal\/setup$/)
-  const after = await (await page.request.get('/api/setup/status')).json()
+  const after = (await (await page.request.get('/api/v1/setup/status')).json()).data
   expect(after.userCount).toBe(0)
   await shot(page, '02-setup-wrong-token')
 
@@ -52,7 +52,7 @@ test('setup refuses a wrong token, then creates the admin and completes the wiza
   await page.waitForURL(/\/portal\/setup\/wizard/, { timeout: 45_000 })
 
   // With a session but the wrong token, completing setup is refused too.
-  const wrongComplete = await page.request.post('/api/setup/complete', {
+  const wrongComplete = await page.request.post('/api/v1/setup/complete', {
     headers: { 'x-aegis-setup-token': 'wrong-token', origin: ORIGIN },
     data: { company_name: 'Hijack' },
   })
@@ -80,7 +80,7 @@ test('setup refuses a wrong token, then creates the admin and completes the wiza
   await expectPortalRendered(page)
   await shot(page, '05-dashboard-first')
 
-  const done = await (await page.request.get('/api/setup/status')).json()
+  const done = (await (await page.request.get('/api/v1/setup/status')).json()).data
   expect(done).toMatchObject({ setupRequired: false, wizardRequired: false, userCount: 1 })
   await page.context().storageState({ path: authFile('admin') })
 
@@ -95,7 +95,7 @@ test('setup is closed afterwards', async ({ page, request }) => {
 
   // The token printed at first boot no longer claims anything.
   const oldToken = setupTokenFromLogs()!
-  const complete = await request.post('/api/setup/complete', {
+  const complete = await request.post('/api/v1/setup/complete', {
     headers: { 'x-aegis-setup-token': oldToken, origin: ORIGIN },
     data: { company_name: 'Takeover' },
   })

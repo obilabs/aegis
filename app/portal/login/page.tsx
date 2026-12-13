@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { api } from '@/lib/api-client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { signIn, emailOtp } from '@/lib/auth-client'
@@ -20,8 +21,7 @@ export default function LoginPage() {
   const [signupState, setSignupState] = useState<'open' | 'closed' | 'domain-gated' | null>(null)
 
   useEffect(() => {
-    fetch('/api/auth/signup-status')
-      .then(r => (r.ok ? r.json() : null))
+    api<{ state: 'open' | 'closed' | 'domain-gated' }>('/api/v1/auth/signup-status')
       .then(d => setSignupState(d?.state ?? 'closed'))
       .catch(() => setSignupState('closed'))
   }, [])

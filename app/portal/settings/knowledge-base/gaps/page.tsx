@@ -131,7 +131,7 @@ export default function KbGapsPage() {
 
     setLoadingArticles(true)
     try {
-      const res = await fetch(`/api/kb/articles?search=${encodeURIComponent(searchQuery)}&limit=10`)
+      const res = await fetch(`/api/portal/kb/search?q=${encodeURIComponent(searchQuery)}&limit=10`)
       if (res.ok) {
         const data = await res.json()
         setArticles(data.data || data.articles || [])

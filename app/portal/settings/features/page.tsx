@@ -8,6 +8,7 @@ import {
   Lightbulb, Wand2, Link, Share2, Globe, Activity, AlertTriangle, Check, X,
   Info, ChevronDown, ChevronRight
 } from 'lucide-react';
+import { api, apiAll, messageOf } from '@/lib/api-client';
 import { FEATURES, FEATURE_CATEGORIES, Feature, FeatureCategory, getBadgeColorClass, needsAcknowledgement, type FeatureMaturity } from '@/lib/features';
 
 // Icon mapping
@@ -50,32 +51,34 @@ export default function FeaturesSettingsPage() {
     fetchFeatures();
   }, []);
 
+  // The registry gives what to show; GET /api/v1/features gives what is on.
+  function fromRegistry(enabled: Map<string, boolean>): OrganizationFeature[] {
+    return Object.values(FEATURES).map(f => ({
+      feature_key: f.key,
+      feature_name: f.name,
+      description: f.description,
+      category: f.category,
+      maturity: f.maturity,
+      icon: f.icon,
+      badge_text: f.badgeText,
+      badge_color: f.badgeColor,
+      is_enabled: enabled.get(f.key) ?? f.defaultEnabled,
+      can_enable: true,
+      can_disable: f.canDisable,
+      requires_beta_ack: needsAcknowledgement(f.maturity),
+      beta_acknowledged: false,
+      stable_version: f.stableVersion,
+      docs_url: f.docsUrl,
+    }));
+  }
+
   async function fetchFeatures() {
     try {
-      const response = await fetch('/api/features');
-      const data = await response.json();
-      setFeatures(data.features || []);
+      const rows = await apiAll<{ feature_key: string; is_enabled: boolean }>('/api/v1/features');
+      setFeatures(fromRegistry(new Map(rows.map(r => [r.feature_key, r.is_enabled]))));
     } catch (error) {
       console.error('Failed to fetch features:', error);
-      // Use client-side defaults
-      const defaultFeatures = Object.values(FEATURES).map(f => ({
-        feature_key: f.key,
-        feature_name: f.name,
-        description: f.description,
-        category: f.category,
-        maturity: f.maturity,
-        icon: f.icon,
-        badge_text: f.badgeText,
-        badge_color: f.badgeColor,
-        is_enabled: f.defaultEnabled,
-        can_enable: true,
-        can_disable: f.canDisable,
-        requires_beta_ack: needsAcknowledgement(f.maturity),
-        beta_acknowledged: false,
-        stable_version: f.stableVersion,
-        docs_url: f.docsUrl,
-      }));
-      setFeatures(defaultFeatures);
+      setFeatures(fromRegistry(new Map()));
     } finally {
       setLoading(false);
     }
@@ -97,65 +100,26 @@ export default function FeaturesSettingsPage() {
     }
   }
 
-  async function enableFeature(featureKey: string, acknowledgeBeta: boolean) {
+  async function saveFeature(featureKey: string, enabled: boolean, acknowledged = false) {
     setActionLoading(featureKey);
     try {
-      const response = await fetch('/api/features/enable', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featureKey, acknowledgeBeta }),
-      });
-      const data = await response.json();
-      
-      if (data.success) {
-        setFeatures(prev => prev.map(f => 
-          f.feature_key === featureKey 
-            ? { ...f, is_enabled: true, beta_acknowledged: acknowledgeBeta || f.beta_acknowledged }
-            : f
-        ));
-        setConfirmDialog(null);
-      } else if (data.requiresAcknowledgment) {
-        // Show confirmation dialog
-        const feature = features.find(f => f.feature_key === featureKey);
-        if (feature) {
-          setConfirmDialog({ feature, action: 'enable' });
-        }
-      } else {
-        alert(data.error || 'Failed to enable feature');
-      }
+      await api(`/api/v1/features/${encodeURIComponent(featureKey)}`, { method: 'PATCH', json: { is_enabled: enabled } });
+      setFeatures(prev => prev.map(f =>
+        f.feature_key === featureKey
+          ? { ...f, is_enabled: enabled, beta_acknowledged: acknowledged || f.beta_acknowledged }
+          : f
+      ));
+      setConfirmDialog(null);
     } catch (error) {
-      console.error('Failed to enable feature:', error);
-      alert('Failed to enable feature');
+      console.error('Failed to save feature:', error);
+      alert(messageOf(error, enabled ? 'Failed to enable feature' : 'Failed to disable feature'));
     } finally {
       setActionLoading(null);
     }
   }
 
-  async function disableFeature(featureKey: string) {
-    setActionLoading(featureKey);
-    try {
-      const response = await fetch('/api/features/disable', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featureKey }),
-      });
-      const data = await response.json();
-      
-      if (data.success) {
-        setFeatures(prev => prev.map(f => 
-          f.feature_key === featureKey ? { ...f, is_enabled: false } : f
-        ));
-        setConfirmDialog(null);
-      } else {
-        alert(data.error || 'Failed to disable feature');
-      }
-    } catch (error) {
-      console.error('Failed to disable feature:', error);
-      alert('Failed to disable feature');
-    } finally {
-      setActionLoading(null);
-    }
-  }
+  const enableFeature = (featureKey: string, acknowledged: boolean) => saveFeature(featureKey, true, acknowledged);
+  const disableFeature = (featureKey: string) => saveFeature(featureKey, false);
 
   function toggleCategory(category: string) {
     setExpandedCategories(prev => {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useRef, useCallback } from 'react'
+import { api, apiAll, ApiError, messageOf } from '@/lib/api-client'
 import { useSession } from '@/lib/auth-client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -73,12 +74,7 @@ export default function SupportPage() {
   const fetchConversations = async () => {
     try {
       setLoadingConversations(true)
-      const res = await fetch('/api/support/conversations')
-      const data = await res.json()
-
-      if (data.success) {
-        setConversations(data.data)
-      }
+      setConversations(await apiAll<Conversation>('/api/v1/support/conversations'))
     } catch (err) {
       console.error('Failed to fetch conversations:', err)
     } finally {
@@ -92,16 +88,10 @@ export default function SupportPage() {
       setError(null)
       setCurrentConversationId(conversationId)
 
-      const res = await fetch(`/api/support/conversations/${conversationId}/messages`)
-      const data = await res.json()
-
-      if (data.success) {
-        setMessages(data.data.messages)
-      } else {
-        setError(data.error || 'Failed to load conversation')
-      }
+      const data = await api<{ messages: Message[] }>(`/api/v1/support/conversations/${conversationId}/messages`)
+      setMessages(data.messages)
     } catch (err) {
-      setError('Failed to load conversation')
+      setError(messageOf(err, 'Failed to load conversation'))
     } finally {
       setLoading(false)
     }
@@ -140,56 +130,47 @@ export default function SupportPage() {
     setLoading(true)
 
     try {
-      const res = await fetch('/api/support/chat', {
+      const reply = await api<{ conversation_id: string; response: string; rate_limit?: RateLimit }>('/api/v1/support/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        json: {
           conversation_id: currentConversationId,
           message: userMessage,
-        }),
+        },
       })
 
-      const data = await res.json()
+      // Update conversation ID if this was a new conversation
+      if (!currentConversationId && reply.conversation_id) {
+        setCurrentConversationId(reply.conversation_id)
+        fetchConversations() // Refresh conversation list
+      }
 
-      if (data.success) {
-        // Update conversation ID if this was a new conversation
-        if (!currentConversationId && data.data.conversation_id) {
-          setCurrentConversationId(data.data.conversation_id)
-          fetchConversations() // Refresh conversation list
-        }
-
-        // Update messages with actual response
-        setMessages(prev =>
-          prev.map((msg, idx) => {
-            if (idx === prev.length - 2) {
-              // User message
-              return { ...msg, pending: false }
+      // Update messages with actual response
+      setMessages(prev =>
+        prev.map((msg, idx) => {
+          if (idx === prev.length - 2) {
+            // User message
+            return { ...msg, pending: false }
+          }
+          if (idx === prev.length - 1) {
+            // AI response
+            return {
+              role: 'model',
+              content: reply.response,
+              pending: false,
             }
-            if (idx === prev.length - 1) {
-              // AI response
-              return {
-                role: 'model',
-                content: data.data.response,
-                pending: false,
-              }
-            }
-            return msg
-          })
-        )
+          }
+          return msg
+        })
+      )
 
-        // Update rate limit info
-        if (data.data.rate_limit) {
-          setRateLimit(data.data.rate_limit)
-        }
-      } else {
-        // Remove pending messages on error
-        setMessages(prev => prev.slice(0, -2))
-        setError(data.error || 'Failed to send message')
+      // Update rate limit info
+      if (reply.rate_limit) {
+        setRateLimit(reply.rate_limit)
       }
     } catch (err) {
       // Remove pending messages on error
       setMessages(prev => prev.slice(0, -2))
-      setError('Failed to send message. Please try again.')
+      setError(err instanceof ApiError ? err.message : 'Failed to send message. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -199,15 +180,10 @@ export default function SupportPage() {
     if (!confirm('Are you sure you want to delete this conversation?')) return
 
     try {
-      const res = await fetch(`/api/support/conversations?id=${conversationId}`, {
-        method: 'DELETE',
-      })
-
-      if (res.ok) {
-        setConversations(prev => prev.filter(c => c.id !== conversationId))
-        if (currentConversationId === conversationId) {
-          startNewConversation()
-        }
+      await api(`/api/v1/support/conversations?id=${conversationId}`, { method: 'DELETE' })
+      setConversations(prev => prev.filter(c => c.id !== conversationId))
+      if (currentConversationId === conversationId) {
+        startNewConversation()
       }
     } catch (err) {
       console.error('Failed to delete conversation:', err)
