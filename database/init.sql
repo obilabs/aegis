@@ -2583,14 +2583,15 @@ CREATE TABLE public.aegis_person_details (
     tags character varying(100)[],
     legal_hold boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    signup_pending boolean DEFAULT false NOT NULL
 );
 
 --
 -- Name: TABLE aegis_person_details; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.aegis_person_details IS 'Aegis-only fields of a person (core people row). legal_hold refuses erasure.';
+COMMENT ON TABLE public.aegis_person_details IS 'Aegis-only fields of a person (core people row). legal_hold refuses erasure. signup_pending: made by a self-signup whose account is not created yet (lib/new-account.ts).';
 
 --
 -- Name: aegis_person_embeddings; Type: TABLE; Schema: public; Owner: -

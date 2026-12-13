@@ -9,7 +9,7 @@ import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
 import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
-import { prepareNewAccount } from '@/lib/new-account'
+import { completeSignup, prepareNewAccount } from '@/lib/new-account'
 import { grantSignupMember } from '@/lib/role-store'
 import { PASSKEY_SCHEMA, TWO_FACTOR_SCHEMA } from '@/lib/auth-plugin-schema'
 import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
@@ -113,7 +113,9 @@ export const auth = betterAuth({
         // The account now exists: a self-signup gets the member role, and
         // nothing more (lib/role-store.ts grantSignupMember).
         after: async (user) => {
-          await grantSignupMember(pool, (user as { id: string }).id)
+          const accountId = (user as { id: string }).id
+          await completeSignup(pool, accountId)
+          await grantSignupMember(pool, accountId)
         },
       },
     },
@@ -601,7 +603,9 @@ export async function isRegistrationAllowed(): Promise<boolean> {
     const userCount = parseInt(result.rows[0].count, 10)
     return userCount === 0
   } catch {
-    return true
+    // Can't tell: closed. (The first-run claim still needs the setup token,
+    // which hasNoUsers() asks for on its own.)
+    return false
   }
 }
 

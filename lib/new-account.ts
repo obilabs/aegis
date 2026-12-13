@@ -18,6 +18,17 @@
  *     built-in member role (grantSignupMember in lib/role-store.ts). No
  *     signup gives any other role: admin and the rest are only ever granted.
  *
+ *   - Before setup is complete only the first account may exist (it becomes
+ *     the owner); any other sign-up waits for setup, so no account is left
+ *     without a role.
+ *   - An email that already belongs to a person in the directory is refused
+ *     ("ask IT for an invite"): a sign-up never takes over a person it has not
+ *     proven to be. The one exception is a person left by an earlier sign-up
+ *     of the same email whose account was never created
+ *     (aegis_person_details.signup_pending): that person is reused, so a
+ *     failed sign-up never blocks the email. completeSignup() clears the mark
+ *     once the account exists.
+ *
  * People an administrator invites are created by the users route, not here.
  */
 import type { Pool } from 'pg'
@@ -41,7 +52,7 @@ export async function prepareNewAccount(
   path: string | null,
   isSelfSignupPermitted: (email: string) => Promise<boolean>,
 ): Promise<Result> {
-  const email = (user.email ?? '').trim()
+  const email = (user.email ?? '').trim().toLowerCase()
   if (!email) return { ok: false, message: 'An email address is required.' }
   const client = await pool.connect()
   try {
@@ -59,11 +70,36 @@ export async function prepareNewAccount(
       return { ok: false, message: 'Self-registration is closed. Ask an administrator for an invite.' }
     }
 
-    let org = await client.query('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
+    let org = await client.query('SELECT id, setup_completed_at FROM organizations ORDER BY created_at ASC LIMIT 1')
     if (!org.rows[0]) {
-      org = await client.query(`INSERT INTO organizations (name) VALUES ('Aegis') RETURNING id`)
+      org = await client.query(`INSERT INTO organizations (name) VALUES ('Aegis') RETURNING id, setup_completed_at`)
     }
     const orgId = org.rows[0].id as string
+    if (!firstRun && !org.rows[0].setup_completed_at) {
+      await client.query('ROLLBACK')
+      return { ok: false, message: 'Aegis is still being set up. Try again once setup is finished.' }
+    }
+
+    // One sign-up per email at a time.
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('aegis.signup:' || $1))`, [email])
+    const existing = await client.query(
+      `SELECT p.id,
+              EXISTS (SELECT 1 FROM accounts a WHERE a.person_id = p.id AND a.status <> 'deleted') AS has_account,
+              COALESCE(d.signup_pending, false) AS signup_pending
+         FROM people p LEFT JOIN aegis_person_details d ON d.person_id = p.id
+        WHERE p.organization_id = $1 AND lower(p.email) = $2 AND p.deleted_at IS NULL`,
+      [orgId, email],
+    )
+    const found = existing.rows[0] as { id: string; has_account: boolean; signup_pending: boolean } | undefined
+    if (found && (found.has_account || !found.signup_pending)) {
+      await client.query('ROLLBACK')
+      return {
+        ok: false,
+        message: found.has_account
+          ? 'An account with this email already exists. Sign in instead.'
+          : 'This email already belongs to someone in the directory. Ask IT for an invite.',
+      }
+    }
 
     // The first account sets Aegis up, so it is staff. Afterwards an address at
     // one of the organization's domains is staff; any other is a contact with
@@ -78,17 +114,47 @@ export async function prepareNewAccount(
       personType = d.rowCount ? 'staff' : 'contact'
     }
     const { first, last } = splitName(user.name)
-    const person = await client.query(
-      `INSERT INTO people (organization_id, person_type, first_name, last_name, email, photo_url)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [orgId, personType, first, last, email, user.image ?? null],
-    )
+    let personId: string
+    if (found) {
+      // Left by an earlier sign-up of this email that never got its account.
+      await client.query(
+        `UPDATE people SET person_type = $2, first_name = $3, last_name = $4, photo_url = $5,
+                company_id = NULL
+          WHERE id = $1`,
+        [found.id, personType, first, last, user.image ?? null],
+      )
+      personId = found.id
+    } else {
+      const person = await client.query(
+        `INSERT INTO people (organization_id, person_type, first_name, last_name, email, photo_url)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [orgId, personType, first, last, email, user.image ?? null],
+      )
+      personId = person.rows[0].id
+      await client.query(
+        `INSERT INTO aegis_person_details (person_id, signup_pending) VALUES ($1, true)`,
+        [personId],
+      )
+    }
     await client.query('COMMIT')
-    return { ok: true, fields: { organizationId: orgId, personId: person.rows[0].id, status: 'active' } }
+    return { ok: true, fields: { organizationId: orgId, personId, status: 'active' } }
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     throw err
   } finally {
     client.release()
   }
+}
+
+/** The account of a sign-up now exists: its person is no longer pending. */
+export async function completeSignup(
+  db: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
+  accountId: string,
+): Promise<void> {
+  await db.query(
+    `UPDATE aegis_person_details d SET signup_pending = false, updated_at = now()
+       FROM accounts a
+      WHERE a.id = $1 AND d.person_id = a.person_id AND d.signup_pending`,
+    [accountId],
+  )
 }
