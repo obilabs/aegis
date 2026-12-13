@@ -129,8 +129,8 @@ jobs:
   database:
     name: Database contract (audit immutability)
     runs-on: ubuntu-latest
-    # The audit trail's append-only guarantee is enforced by triggers, an ACL
-    # and a hash chain — none of which a typecheck or a vitest can exercise.
+    # The audit trail's append-only guarantee is enforced by core's triggers
+    # and hash chain — none of which a typecheck or a vitest can exercise.
     # It has to run against a real Postgres, on a schema built the way a fresh
     # install builds it, or "append-only" is back to being a claim.
     services:
@@ -301,6 +301,17 @@ jobs:
         # person, never a contact; not deletable), RESTRICT on people and
         # groups, KB articles for a group, asset groups.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/groups.integration.test.sql
+
+      - name: Audit log on core audit_logs
+        # lib/audit-logs.db.test.ts: the actor of a session, personal key,
+        # vendor key and MTP pairing key row; a cascade revocation's child rows
+        # linked to it in one transaction (and none left when it fails); the
+        # Activity Log's names (an erased person reads "Deleted user"); chain
+        # verification; feature choices in core feature_flags. Its own step:
+        # it holds one transaction open, and core serialises audit writes.
+        run: pnpm exec vitest run lib/audit-logs.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
       - name: A legal hold set during an erasure is seen
         # Two connections: one sets a hold, the other erases, then the hold

@@ -56,17 +56,54 @@ export const AUTH_ACTIONS = Object.keys(AUTH_ACTION_CATEGORY) as AuthLifecycleAc
 /** An audit action name: `<thing>.<verb>`, the format the core audit log accepts. */
 export type AuditAction = `${string}.${string}`
 
+/** The api_keys.key_type values (lib/api-auth.ts). */
+type KeyType = 'personal' | 'service' | 'vendor' | 'mtp_pairing'
+
+/**
+ * Who did it. Recorded in core `audit_logs` as actor_type / actor_id /
+ * actor_email:
+ *
+ *  - `account`: a signed-in person (a session). actor_id = the account.
+ *    With no account but an email (a failed sign-in for an unknown address)
+ *    actor_id is NULL and actor_email holds the address tried. Neither is
+ *    recorded as `system`.
+ *  - `api_key`: a request made with an API key. actor_id = the key. The person
+ *    behind it goes in actor_email: a personal key's owner, or for a vendor or
+ *    MTP pairing key the person the caller named in X-Aegis-Acting-User-Email.
+ *    The key type, that person's account (when there is one) and the
+ *    X-Aegis-Action-Ticket go in changes_after._audit.
+ *  - `system`: Aegis itself (retention purge, scheduled work).
+ */
+export type AuditActor =
+  | { type: 'account'; accountId: string | null; email?: string | null }
+  | {
+      type: 'api_key'
+      keyId: string
+      keyType: KeyType
+      /** The person's account: a personal key's owner, or the account the asserted email belongs to. */
+      accountId?: string | null
+      /** The asserted acting person (vendor / MTP pairing keys). */
+      email?: string | null
+      actionTicket?: string | null
+    }
+  | { type: 'system' }
+
 interface AuditOptions {
   orgId: string
-  userId: string
+  /** The acting account (a session). Ignored when `actor` is given. */
+  userId?: string | null
+  actor?: AuditActor
   action: AuditAction
   actionCategory: ActionCategory
+  /** Stored as audit_logs.target_type / target_id / target_name. */
   entityType: string
   entityId?: string
   entityName?: string
+  /** Stored as audit_logs.changes_before / changes_after. */
   oldValues?: Record<string, unknown>
   newValues?: Record<string, unknown>
   actorIp?: string | null
+  /** false = outcome 'failure'; errorMessage goes in changes_after._audit.error. */
   success?: boolean
   errorMessage?: string
 }
@@ -83,13 +120,96 @@ export function getClientIp(headers: Headers): string | null {
   )
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const uuidOrNull = (v: string | null | undefined): string | null => (v && UUID_RE.test(v) ? v : null)
+
 /**
- * Log an audit event. Fire-and-forget — never throws.
- * Call without await so it doesn't block the response.
+ * The actor for a request authenticated by lib/api-auth.ts: a session is the
+ * account; a key is the key, with the person behind it.
  */
+export function apiAuditActor(
+  ctx: { userId: string; authMethod: 'aegis_bearer' | 'session'; keyId?: string; keyType?: KeyType; keyOwnerUserId?: string | null },
+  headers?: Headers,
+): AuditActor {
+  if (ctx.authMethod !== 'aegis_bearer' || !ctx.keyId || !ctx.keyType) {
+    return { type: 'account', accountId: ctx.userId }
+  }
+  const asserted = ctx.keyType === 'vendor' || ctx.keyType === 'mtp_pairing'
+  return {
+    type: 'api_key',
+    keyId: ctx.keyId,
+    keyType: ctx.keyType,
+    accountId: ctx.keyType === 'personal' ? ctx.keyOwnerUserId ?? null : null,
+    email: asserted ? headers?.get('x-aegis-acting-user-email')?.trim() || null : null,
+    actionTicket: asserted ? headers?.get('x-aegis-action-ticket')?.trim() || null : null,
+  }
+}
+
 /**
- * Log a login or logout event. Fire-and-forget.
- * Looks up orgId/userId from email since these may not be available at call time.
+ * One INSERT into core `audit_logs`. The chain columns (chain_seq,
+ * hash_version, previous_hash, record_hash, created_at) are absent: core's
+ * BEFORE INSERT trigger sets them and is the only thing entitled to.
+ *
+ * $2 actor kind ('account' | 'api_key' | 'system'), $3 the key id, $4 the
+ * account to look up (session account, personal-key owner or the acting
+ * person's account), $5 an email given by the caller. actor_ip goes through
+ * aegis_inet_or_null: a forwarded-for header is whatever the client sent.
+ */
+export const AUDIT_INSERT_SQL = `INSERT INTO audit_logs (
+     organization_id, actor_type, actor_id, actor_email, actor_ip,
+     action, action_category, target_type, target_id, target_name,
+     changes_before, changes_after, outcome)
+   SELECT $1,
+          CASE WHEN $2::text = 'api_key' THEN 'api_key'
+               WHEN $2::text = 'account' AND (ac.id IS NOT NULL OR $5::text IS NOT NULL) THEN 'account'
+               ELSE 'system' END,
+          CASE WHEN $2::text = 'api_key' THEN $3::uuid
+               WHEN $2::text = 'account' THEN ac.id END,
+          CASE WHEN $2::text = 'system' THEN NULL ELSE COALESCE($5::text, ac.email) END,
+          aegis_inet_or_null($6),
+          $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14
+     FROM (SELECT 1) AS one
+     LEFT JOIN accounts ac ON ac.id = $4::uuid
+   RETURNING id`
+
+/** The parameters for AUDIT_INSERT_SQL. */
+export function auditInsertParams(opts: AuditOptions & { actorEmail?: string | null }): unknown[] {
+  const actor: AuditActor = opts.actor
+    ?? (opts.userId ? { type: 'account', accountId: opts.userId, email: opts.actorEmail ?? null } : { type: 'system' })
+
+  const context: Record<string, unknown> = {}
+  if (actor.type === 'api_key') {
+    context.key_type = actor.keyType
+    if (actor.accountId) context.acting_account_id = actor.accountId
+    if (actor.actionTicket) context.action_ticket = actor.actionTicket
+  }
+  if (opts.errorMessage) context.error = opts.errorMessage
+  const after = Object.keys(context).length > 0
+    ? { ...(opts.newValues ?? {}), _audit: context }
+    : opts.newValues ?? null
+
+  return [
+    opts.orgId,
+    actor.type,
+    actor.type === 'api_key' ? actor.keyId : null,
+    actor.type === 'system' ? null : uuidOrNull(actor.accountId),
+    actor.type === 'system' ? null : actor.email ?? opts.actorEmail ?? null,
+    opts.actorIp || null,
+    opts.action,
+    opts.actionCategory,
+    opts.entityType,
+    opts.entityId ?? null,
+    opts.entityName ?? null,
+    opts.oldValues ? JSON.stringify(opts.oldValues) : null,
+    after ? JSON.stringify(after) : null,
+    opts.success === false ? 'failure' : 'success',
+  ]
+}
+
+/**
+ * Log a sign-in lifecycle event. Fire-and-forget.
+ * The account is found from its id or the email; the organization from the
+ * account, else the single organization of this install.
  */
 export function logAuthEvent(opts: {
   email?: string
@@ -104,65 +224,41 @@ export function logAuthEvent(opts: {
   metadata?: Record<string, unknown>
 }): void {
   const { email, userId, action, method, actorIp, success = true, errorMessage, userAgent, metadata } = opts
-  const category: ActionCategory = AUTH_ACTION_CATEGORY[action]
-
-  // Look up the account and organization from the account id or the email.
-  // The session's user id is the account id (Better Auth's user model is the
-  // core accounts table).
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
   const lookupAndInsert = async () => {
-    let resolvedUserId: string | null = null
-    let resolvedEmail: string | null = email || null
-    let orgId: string | null = null
-    let actorName = resolvedEmail
-
-    const byId = userId && UUID_RE.test(userId)
-      ? await pool.query('SELECT id, email, name, organization_id FROM accounts WHERE id = $1', [userId])
+    const byId = uuidOrNull(userId)
+      ? await pool.query('SELECT id, email, organization_id FROM accounts WHERE id = $1', [userId])
       : null
-    const row = byId?.rows[0] ?? (resolvedEmail
+    const row = byId?.rows[0] ?? (email
       ? (await pool.query(
-          `SELECT id, email, name, organization_id FROM accounts
+          `SELECT id, email, organization_id FROM accounts
             WHERE lower(email) = lower($1) ORDER BY (status = 'deleted'), created_at LIMIT 1`,
-          [resolvedEmail],
+          [email],
         )).rows[0]
       : undefined)
-    if (row) {
-      resolvedUserId = row.id
-      resolvedEmail = resolvedEmail ?? row.email
-      orgId = row.organization_id
-      actorName = row.name || resolvedEmail
-    }
 
+    let orgId: string | null = row?.organization_id ?? null
     // Fall back to the single org (single-tenant install).
     if (!orgId) {
       const org = await pool.query('SELECT id FROM organizations ORDER BY created_at LIMIT 1')
       orgId = org.rows[0]?.id || null
     }
-
     // During initial setup, no organization exists yet — skip audit logging.
     if (!orgId) return
 
-    await pool.query(
-      `INSERT INTO audit_log (
-        organization_id, actor_type, user_id, actor_name, actor_email, actor_ip,
-        action, action_category, entity_type, entity_name,
-        new_values, success, error_message
-      ) VALUES ($1, 'user', $2, $3, $4, $5, $6, $7, 'session', $8, $9, $10, $11)`,
-      [
-        orgId,
-        resolvedUserId,
-        actorName,
-        resolvedEmail,
-        actorIp || null,
-        action,
-        category,
-        method || null,
-        JSON.stringify({ method, userAgent: userAgent?.substring(0, 200), ...(metadata || {}) }),
-        success,
-        errorMessage || null,
-      ]
-    )
+    await pool.query(AUDIT_INSERT_SQL, auditInsertParams({
+      orgId,
+      // A failed sign-in for an unknown email still records the email tried.
+      actor: { type: 'account', accountId: row?.id ?? null, email: email || row?.email || null },
+      action,
+      actionCategory: AUTH_ACTION_CATEGORY[action],
+      entityType: 'session',
+      entityName: method || undefined,
+      newValues: { method, userAgent: userAgent?.substring(0, 200), ...(metadata || {}) },
+      actorIp,
+      success,
+      errorMessage,
+    }))
   }
 
   lookupAndInsert().catch(err => {
@@ -174,69 +270,8 @@ export function logAuthEvent(opts: {
  * Log an audit event. Fire-and-forget — never throws.
  * Call without await so it doesn't block the response.
  */
-const AUDIT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 export function logAudit(opts: AuditOptions): void {
-  const {
-    orgId, userId, action, actionCategory, entityType,
-    entityId, entityName, oldValues, newValues,
-    actorIp, success = true, errorMessage,
-  } = opts
-
-  // Compute changed fields from old/new values
-  let changedFields: string[] | null = null
-  if (oldValues && newValues) {
-    changedFields = Object.keys(newValues).filter(
-      key => JSON.stringify(oldValues[key]) !== JSON.stringify(newValues[key])
-    )
-  }
-
-  // The actor is an account id; its email and name come from accounts.
-  const insert = async () => {
-    let resolvedUserId: string | null = userId && AUDIT_UUID_RE.test(userId) ? userId : null
-    let actorName: string | null = null
-    let actorEmail: string | null = null
-    if (resolvedUserId) {
-      const u = await pool.query('SELECT email, name FROM accounts WHERE id = $1', [resolvedUserId])
-      if (u.rows[0]) {
-        actorEmail = u.rows[0].email
-        actorName = u.rows[0].name || actorEmail
-      } else {
-        resolvedUserId = null
-      }
-    }
-
-    await pool.query(
-      `INSERT INTO audit_log (
-        organization_id, actor_type, user_id, actor_name, actor_email, actor_ip,
-        action, action_category, entity_type, entity_id, entity_name,
-        old_values, new_values, changed_fields,
-        success, error_message
-      ) VALUES (
-        $1, 'user', $2, $3, $4,
-        $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
-      )`,
-    [
-      orgId,
-      resolvedUserId,
-      actorName,
-      actorEmail,
-      actorIp || null,
-      action,
-      actionCategory,
-      entityType,
-      entityId || null,
-      entityName || null,
-      oldValues ? JSON.stringify(oldValues) : null,
-      newValues ? JSON.stringify(newValues) : null,
-      changedFields,
-      success,
-      errorMessage || null,
-    ]
-    )
-  }
-
-  insert().catch(err => {
+  pool.query(AUDIT_INSERT_SQL, auditInsertParams(opts)).catch(err => {
     console.error('[audit] Failed to log event:', err.message)
   })
 }
@@ -244,7 +279,8 @@ export function logAudit(opts: AuditOptions): void {
 /**
  * Append an audit row ON A CALLER-SUPPLIED CLIENT, inside the caller's
  * transaction. Awaited, and it THROWS: either the row is written or the
- * caller's transaction does not commit.
+ * caller's transaction does not commit. Returns the audit_logs id, so a
+ * caller can link to it (lib/cascade-revoke.ts).
  *
  * ## Why this exists next to `logAudit`
  *
@@ -258,79 +294,25 @@ export function logAudit(opts: AuditOptions): void {
  * whose audit write silently failed is exactly the state the audit log exists
  * to prevent — the data is gone and nothing says what went or who asked. And
  * because `logAudit` writes on a different connection, even a SUCCESSFUL write
- * is not ordered against the operation: the "Log BEFORE deleting" comment that
- * used to sit above an un-awaited call guaranteed nothing, and when the delete
- * then failed the committed row claimed a purge that never happened.
+ * is not ordered against the operation.
  *
  * So destructive routes pass their own client and get the guarantee
  * `lib/retention-purge.ts`, `lib/cascade-revoke.ts` and `lib/mtp-write.ts`
- * already hold: the row and the deletion commit together, or neither does.
+ * hold: the row and the change commit together, or neither does.
  *
- * Two details that are not optional:
- *
- *   * The chain columns (`chain_seq`, `hash_version`, `previous_hash`,
- *     `record_hash`) are absent from the statement. Migration 099's
- *     BEFORE INSERT trigger fills them and it is the only thing entitled to.
- *   * An INSERT reporting zero affected rows is treated as a failure. That is
- *     the silent shape migration 099 was written to avoid (a rule that
- *     swallows the write and reports success), and a destructive route must
- *     not proceed on the strength of a reported success.
+ * An INSERT reporting zero affected rows is treated as a failure: a
+ * destructive route must not proceed on the strength of a reported success.
  */
 export async function logAuditOnClient(
-  client: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null }> },
-  opts: AuditOptions & { actorName?: string | null; actorEmail?: string | null },
-): Promise<void> {
-  const {
-    orgId, userId, action, actionCategory, entityType,
-    entityId, entityName, oldValues, newValues,
-    actorIp, success = true, errorMessage,
-    actorName, actorEmail,
-  } = opts
-
-  let changedFields: string[] | null = null
-  if (oldValues && newValues) {
-    changedFields = Object.keys(newValues).filter(
-      key => JSON.stringify(oldValues[key]) !== JSON.stringify(newValues[key])
-    )
-  }
-
-  const res = await client.query(
-    `INSERT INTO audit_log (
-       organization_id, actor_type, user_id, actor_name, actor_email, actor_ip,
-       action, action_category, entity_type, entity_id, entity_name,
-       old_values, new_values, changed_fields,
-       success, error_message
-     ) VALUES (
-       $1, 'user', $2,
-       -- Name the person as logAudit() does: given, else their account name,
-       -- else the email (a NULL name shows as "System" in the Activity Log).
-       COALESCE($3::text, (SELECT ac.name FROM accounts ac WHERE lower(ac.email) = lower($4::text) ORDER BY (ac.status = 'deleted') LIMIT 1), $4::text),
-       $4,
-       $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
-     )`,
-    [
-      orgId,
-      userId && AUDIT_UUID_RE.test(userId) ? userId : null,
-      actorName ?? null,
-      actorEmail ?? null,
-      actorIp || null,
-      action,
-      actionCategory,
-      entityType,
-      entityId || null,
-      entityName || null,
-      oldValues ? JSON.stringify(oldValues) : null,
-      newValues ? JSON.stringify(newValues) : null,
-      changedFields,
-      success,
-      errorMessage || null,
-    ],
-  )
-
+  client: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null; rows?: Array<{ id?: string }> }> },
+  opts: AuditOptions & { actorEmail?: string | null },
+): Promise<string> {
+  const res = await client.query(AUDIT_INSERT_SQL, auditInsertParams(opts))
   if (res.rowCount !== 1) {
     throw new Error(
-      `[audit] Audit row for '${action}' was not written (INSERT affected ${res.rowCount} rows); ` +
+      `[audit] Audit row for '${opts.action}' was not written (INSERT affected ${res.rowCount} rows); ` +
       `the caller's transaction must not commit.`
     )
   }
+  return res.rows?.[0]?.id ?? ''
 }

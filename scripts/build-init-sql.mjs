@@ -13,7 +13,7 @@
  * SQL files create. A foreign key from an Aegis table to a core table stays.
  *
  * Everything in init.sql above the "BEGIN DUMP" marker and below the
- * "END DUMP" marker (header, seed rows, the audit_log ACL) is kept as it is.
+ * "END DUMP" marker (header, seed rows) is kept as it is.
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'

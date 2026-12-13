@@ -6,8 +6,8 @@ import { verifyAuditChain } from '@/lib/audit-chain'
 /**
  * GET /api/settings/audit-log/verify
  *
- * Walks the audit_log hash chain (migration 098) and reports the first break
- * with its row id. Read-only; it cannot repair anything, because a repairable
+ * Walks the core audit_logs hash chain (verify_audit_logs_chain()) and
+ * reports the first break with its row id, in core's auditChainCheck shape. Read-only; it cannot repair anything, because a repairable
  * audit trail is not evidence.
  *
  * Admin-only: the response tells an operator exactly where the trail stops
@@ -27,14 +27,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
   }
 
-  const fromParam = new URL(request.url).searchParams.get('fromSeq')
-  const fromSeq = fromParam === null ? undefined : Number(fromParam)
-  if (fromSeq !== undefined && (!Number.isInteger(fromSeq) || fromSeq < 1)) {
-    return NextResponse.json({ error: 'fromSeq must be a positive integer' }, { status: 400 })
-  }
-
   try {
-    const verification = await verifyAuditChain(fromSeq)
+    const verification = await verifyAuditChain()
     return NextResponse.json(verification)
   } catch (error) {
     console.error('[audit-chain] Verification failed:', error)

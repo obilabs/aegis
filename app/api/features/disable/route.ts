@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { pool } from '@/lib/db';
+import { setFeature } from '@/lib/feature-flags';
 import { getAuthContext } from '@/lib/org';
 import { isAdmin } from '@/lib/permissions';
 import { FEATURES } from '@/lib/features';
@@ -54,45 +54,19 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Try to disable via database function
     try {
-      const result = await pool.query(
-        `SELECT disable_feature($1, $2, $3) as result`,
-        [organizationId, featureKey, userId]
-      );
-      
-      const dbResult = result.rows[0]?.result;
-      if (dbResult?.success) {
-        logAudit({
-          orgId: organizationId, userId, action: 'feature.disable', actionCategory: 'settings',
-          entityType: 'features', entityName: feature.name,
-          newValues: { featureKey, enabled: false },
-          actorIp: getClientIp(request.headers),
-        })
-        return NextResponse.json(dbResult);
-      }
-    } catch {
-      // Database function might not exist, use direct insert
-    }
-
-    // Fallback: Direct insert/update
-    try {
-      await pool.query(
-        `INSERT INTO organization_feature_flags (
-          organization_id, feature_key, enabled
-        ) VALUES ($1, $2, false)
-        ON CONFLICT (organization_id, feature_key) DO UPDATE SET
-          enabled = false,
-          updated_at = NOW()`,
-        [organizationId, featureKey]
-      );
-    } catch {
-      // Table might not exist yet, that's okay
+      await setFeature(organizationId, featureKey, false, userId)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown DB error'
+      return NextResponse.json(
+        { success: false, error: `Failed to persist feature flag: ${message}` },
+        { status: 500 }
+      )
     }
 
     logAudit({
       orgId: organizationId, userId, action: 'feature.disable', actionCategory: 'settings',
-      entityType: 'features', entityName: feature.name,
+      entityType: 'feature', entityId: featureKey, entityName: feature.name,
       newValues: { featureKey, enabled: false },
       actorIp: getClientIp(request.headers),
     })

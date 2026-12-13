@@ -30,7 +30,6 @@ vi.mock('@/lib/auth', () => ({
   auth: { api: { getSession: async () => ({ user: { id: 'ba-1', email: 'owner@example.com', name: 'Owner' } }) } },
 }))
 vi.mock('@/lib/seed-articles', () => ({ seedSystemArticles: vi.fn(async () => {}) }))
-vi.mock('@/lib/seed-feature-registry', () => ({ seedFeatureRegistry: vi.fn(async () => {}) }))
 vi.mock('@/lib/seed-policies', () => ({ seedPolicyArticles: vi.fn(async () => {}) }))
 vi.mock('@/lib/seed-training', () => ({ seedTrainingArticles: vi.fn(async () => {}) }))
 vi.mock('@/lib/seed-procedures', () => ({ seedProcedureArticles: vi.fn(async () => {}) }))

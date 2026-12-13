@@ -60,7 +60,7 @@ function mockClient(opts: {
         if (e) throw e
         return { rows: [{ result: { removed: { team_members: 1 }, audit_log_id: 'core-audit-1' } }], rowCount: 1 }
       }
-      if (sql.includes('INSERT INTO audit_log')) {
+      if (sql.includes('INSERT INTO audit_logs')) {
         audits += 1
         if (opts.failAudit === true || opts.failAudit === audits) {
           throw Object.assign(new Error('audit write failed'), { code: '23502' })
@@ -75,7 +75,7 @@ function mockClient(opts: {
 }
 
 const sqlOf = (calls: Call[]) => calls.map(c => c.sql.trim().split('\n')[0].trim())
-const auditCalls = (calls: Call[]) => calls.filter(c => c.sql.includes('INSERT INTO audit_log'))
+const auditCalls = (calls: Call[]) => calls.filter(c => c.sql.includes('INSERT INTO audit_logs'))
 const payloadOf = (c: Call) => JSON.parse(c.params.find(p => typeof p === 'string' && p.startsWith('{')) as string)
 
 const oneReq = () =>
@@ -116,7 +116,7 @@ describe('DELETE /api/portal/admin/contacts/[id]/purge', () => {
 
     const order = sqlOf(calls)
     const erase = order.findIndex(s => s.includes('aegis_erase_person'))
-    const audit = order.findIndex(s => s.includes('INSERT INTO audit_log'))
+    const audit = order.findIndex(s => s.includes('INSERT INTO audit_logs'))
     expect(order[0]).toBe('BEGIN')
     expect(erase).toBeGreaterThan(0)
     expect(audit).toBeGreaterThan(erase)
@@ -128,7 +128,7 @@ describe('DELETE /api/portal/admin/contacts/[id]/purge', () => {
     // Nothing is deleted by the route itself.
     expect(order.some(s => /^DELETE FROM/.test(s))).toBe(false)
 
-    const poolAudits = query.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO audit_log'))
+    const poolAudits = query.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO audit_logs'))
     expect(poolAudits).toHaveLength(0)
   })
 

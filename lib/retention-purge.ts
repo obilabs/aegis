@@ -23,7 +23,7 @@
  *   2. A failed purge is never reduced to a console line. The batch aborts,
  *      the entity type aborts, and `runRetentionPurge` throws, which fails the
  *      pg-boss job and leaves a durable, queryable record in the job table
- *      that does not depend on `audit_log` being writable — because the thing
+ *      that does not depend on `audit_logs` being writable — because the thing
  *      that failed may BE the audit write.
  *
  * People are never hard-deleted here. A person (and their account and
@@ -283,16 +283,15 @@ async function purgeBatch(args: {
     const deleted = await client.query(`DELETE FROM ${entityType} WHERE id = ANY($1)`, [ids])
     const deletedCount = deleted.rowCount ?? 0
 
-    // Record it, in this transaction. Same shape as every other audit write in
-    // the codebase: actor_type 'system' (no human asked for this; the policy
-    // did), payload in `new_values`. The chain columns (chain_seq,
-    // hash_version, previous_hash, record_hash) are the database's to set —
-    // migration 099's BEFORE INSERT trigger fills them.
+    // Record it, in this transaction, in core audit_logs: actor_type 'system'
+    // (no human asked for this; the policy did), payload in `changes_after`.
+    // The chain columns (chain_seq, hash_version, previous_hash, record_hash)
+    // are the database's to set: core's BEFORE INSERT trigger fills them.
     const audited = await client.query(
-      `INSERT INTO audit_log (
+      `INSERT INTO audit_logs (
          organization_id, actor_type, action, action_category,
-         entity_type, new_values, success
-       ) VALUES ($1, 'system', 'retention.purge', 'delete', $2, $3::jsonb, true)`,
+         target_type, changes_after, outcome
+       ) VALUES ($1, 'system', 'retention.purge', 'delete', $2, $3::jsonb, 'success')`,
       [
         orgId,
         entityType,
@@ -308,8 +307,8 @@ async function purgeBatch(args: {
       ]
     )
 
-    // An INSERT that affects no rows is the silent-failure shape migration 099
-    // was written to avoid (a rule or trigger that swallows the write and
+    // An INSERT that affects no rows is the silent-failure shape the audit
+    // guard exists to avoid (a rule or trigger that swallows the write and
     // reports success). Treat it as the failure it is.
     if (audited.rowCount !== 1) {
       throw new Error(
@@ -332,7 +331,7 @@ async function purgeBatch(args: {
  * Append a `retention_purge_failed` row for a policy that could not be purged.
  *
  * Best effort by necessity, and deliberately not the mechanism that makes the
- * failure visible: the most likely reason a purge failed is that `audit_log`
+ * failure visible: the most likely reason a purge failed is that `audit_logs`
  * could not be written, in which case this write fails too. The visibility
  * guarantee is the throw in `runRetentionPurge` (which fails the pg-boss job);
  * this row is what puts the failure in front of the compliance reader when the
@@ -342,23 +341,25 @@ async function purgeBatch(args: {
 async function recordPurgeFailure(policy: RetentionPolicy, message: string): Promise<void> {
   try {
     await pool.query(
-      `INSERT INTO audit_log (
+      `INSERT INTO audit_logs (
          organization_id, actor_type, action, action_category,
-         entity_type, new_values, success, error_message
-       ) VALUES ($1, 'system', 'retention.purge.failure', 'delete', $2, $3::jsonb, false, $4)`,
+         target_type, changes_after, outcome
+       ) VALUES ($1, 'system', 'retention.purge.failure', 'delete', $2, $3::jsonb, 'failure')`,
       [
         policy.organization_id,
         policy.entity_type,
+        // core audit_logs has no error column: the reason is in _audit.error,
+        // where lib/audit.ts puts it for every failure row.
         JSON.stringify({
           retention_days: policy.retention_days,
           exempt_if_closed: policy.exempt_if_closed,
+          _audit: { error: message },
         }),
-        message,
       ]
     )
   } catch (err) {
     console.error(
-      '[Retention] Could not record the purge failure in audit_log either ' +
+      '[Retention] Could not record the purge failure in audit_logs either ' +
       '(the run still fails loudly via the job):',
       err
     )

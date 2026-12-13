@@ -111,7 +111,7 @@ function auditActionsInSource(): Array<{ file: string; action: string }> {
       }
       // Raw INSERTs into the audit log: the value in the `action` column's
       // position, either a literal in the SQL or the matching parameter.
-      for (const m of src.matchAll(/INSERT INTO audit_log\s*\(([^)]*)\)\s*VALUES\s*\(/g)) {
+      for (const m of src.matchAll(/INSERT INTO audit_logs?\s*\(([^)]*)\)\s*VALUES\s*\(/g)) {
         const columns = m[1].split(',').map(c => c.trim())
         const at = columns.indexOf('action')
         if (at < 0) continue

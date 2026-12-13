@@ -53,7 +53,7 @@ function mockClient(opts: { deleted?: number; failAuditInsert?: boolean; auditRo
   const client = {
     query: vi.fn(async (sql: string, params: unknown[] = []) => {
       calls.push({ sql, params })
-      if (sql.startsWith('INSERT INTO audit_log')) {
+      if (sql.startsWith('INSERT INTO audit_logs')) {
         if (opts.failAuditInsert) {
           throw Object.assign(new Error('null value in column "actor_type" violates not-null constraint'), {
             code: '23502',
@@ -76,7 +76,7 @@ function mockPoolQueries(ids: string[], policies = [POLICY]) {
   query.mockImplementation(async (sql: string) => {
     if (sql.includes('FROM data_retention_policies')) return { rows: policies, rowCount: policies.length }
     if (sql.includes('FROM assets')) return { rows: ids.map(id => ({ id })), rowCount: ids.length }
-    if (sql.startsWith('INSERT INTO audit_log')) return { rows: [], rowCount: 1 }
+    if (sql.startsWith('INSERT INTO audit_logs')) return { rows: [], rowCount: 1 }
     return { rows: [], rowCount: 0 }
   })
 }
@@ -112,7 +112,7 @@ describe('runRetentionPurge', () => {
     const order = sqlOf(calls)
     const begin = order.indexOf('BEGIN')
     const del = order.findIndex(s => s.startsWith('DELETE FROM assets'))
-    const audit = order.findIndex(s => s.startsWith('INSERT INTO audit_log'))
+    const audit = order.findIndex(s => s.startsWith('INSERT INTO audit_logs'))
     const commit = order.indexOf('COMMIT')
 
     expect(begin).toBe(0)
@@ -125,27 +125,27 @@ describe('runRetentionPurge', () => {
 
     // And NOT as a separate statement on the pool, which is what made the old
     // version's failure survivable.
-    const poolAudits = query.mock.calls.filter(([sql]) => String(sql).startsWith('INSERT INTO audit_log'))
+    const poolAudits = query.mock.calls.filter(([sql]) => String(sql).startsWith('INSERT INTO audit_logs'))
     expect(poolAudits).toHaveLength(0)
   })
 
-  it('records the purge as a system actor with the payload in new_values', async () => {
+  it('records the purge as a system actor with the payload in changes_after', async () => {
     const { client, calls } = mockClient({ deleted: 2 })
     connect.mockResolvedValue(client)
     mockPoolQueries(['c-1', 'c-2'])
 
     await runRetentionPurge()
 
-    const audit = calls.find(c => c.sql.trim().startsWith('INSERT INTO audit_log'))!
+    const audit = calls.find(c => c.sql.trim().startsWith('INSERT INTO audit_logs'))!
 
-    // The shape lib/audit.ts, lib/cascade-revoke.ts and the AI-config route all
-    // use. `details` is not a column of audit_log; `actor_type` is NOT NULL.
+    // Core audit_logs: `details` is not a column; `actor_type` is NOT NULL.
+    expect(audit.sql).toContain('INSERT INTO audit_logs')
     expect(audit.sql).toContain('actor_type')
-    expect(audit.sql).toContain('new_values')
+    expect(audit.sql).toContain('changes_after')
     expect(audit.sql).toContain("'system'")
     expect(audit.sql).not.toContain('details')
 
-    // The chain columns belong to migration 099's trigger, not to this caller.
+    // The chain columns belong to core's trigger, not to this caller.
     for (const col of ['chain_seq', 'hash_version', 'previous_hash', 'record_hash']) {
       expect(audit.sql).not.toContain(col)
     }
@@ -211,13 +211,13 @@ describe('runRetentionPurge', () => {
       String(sql).includes('retention.purge.failure'))
     expect(failureRows).toHaveLength(1)
     expect(String(failureRows[0][0])).toContain("'system'")
-    expect(String(failureRows[0][0])).toContain('false')
+    expect(String(failureRows[0][0])).toContain("'failure'")
     // The reason the purge failed is carried, not just the fact of it.
-    expect(failureRows[0][1]).toContainEqual(
-      expect.stringContaining('null value in column "actor_type"'))
+    const failurePayload = JSON.parse(String((failureRows[0][1] as unknown[])[2]))
+    expect(failurePayload._audit.error).toContain('null value in column "actor_type"')
 
     // Now make that write fail too — the most likely real case, since the
-    // reason a purge failed may be that audit_log is unwritable. The run must
+    // reason a purge failed may be that audit_logs is unwritable. The run must
     // still fail: visibility cannot depend on the subsystem that broke.
     query.mockReset()
     query.mockImplementation(async (sql: string) => {

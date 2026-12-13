@@ -101,7 +101,7 @@ END $$;
 -- ===========================================================================
 DO $$
 DECLARE o uuid := pg_temp.rs_v('org'); v_id uuid; v_audit record; v_ok boolean; v_why text;
-        v_start bigint := (SELECT COALESCE(max(chain_seq), 0) + 1 FROM audit_log);
+        v_before bigint := (SELECT checked_rows FROM verify_audit_logs_chain());
 BEGIN
   PERFORM set_config('aegis.actor_user_id', pg_temp.rs_v('u')::text, true);
   PERFORM set_config('aegis.actor_reason', 'released at offboarding', true);
@@ -109,28 +109,29 @@ BEGIN
    WHERE organization_id = o AND a_type = 'contact' AND a_id = pg_temp.rs_v('c')
      AND b_type = 'license' AND b_id = pg_temp.rs_v('l1') AND role = 'license_holder'
   RETURNING id INTO v_id;
-  SELECT * INTO v_audit FROM audit_log WHERE entity_id = v_id AND action = 'item_link.remove';
+  SELECT * INTO v_audit FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.remove';
   ASSERT v_audit.id IS NOT NULL, 'T03: the release wrote no audit row';
-  ASSERT v_audit.user_id = pg_temp.rs_v('u'), 'T03: the release does not name the actor';
-  ASSERT v_audit.new_values->>'reason' = 'released at offboarding', 'T03: the reason was not recorded';
-  ASSERT v_audit.old_values->>'b_id' = pg_temp.rs_v('l1')::text, 'T03: the removed link was not recorded';
+  ASSERT v_audit.actor_id = pg_temp.rs_v('u') AND v_audit.actor_type = 'account', 'T03: the release does not name the actor';
+  ASSERT v_audit.changes_after->>'reason' = 'released at offboarding', 'T03: the reason was not recorded';
+  ASSERT v_audit.changes_before->>'b_id' = pg_temp.rs_v('l1')::text, 'T03: the removed link was not recorded';
 
   -- A seat given carries its reason alongside the link.
   PERFORM set_config('aegis.actor_reason', 'given for request #1', true);
   INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id, role)
     VALUES (o, 'contact', pg_temp.rs_v('c'), 'license', pg_temp.rs_v('l1'), 'license_holder') RETURNING id INTO v_id;
-  SELECT * INTO v_audit FROM audit_log WHERE entity_id = v_id AND action = 'item_link.add';
-  ASSERT v_audit.new_values->>'reason' = 'given for request #1', 'T03: the reason of an add was not recorded';
-  ASSERT v_audit.new_values->>'role' = 'license_holder', 'T03: the add payload lost the link';
+  SELECT * INTO v_audit FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.add';
+  ASSERT v_audit.changes_after->>'reason' = 'given for request #1', 'T03: the reason of an add was not recorded';
+  ASSERT v_audit.changes_after->>'role' = 'license_holder', 'T03: the add payload lost the link';
 
   -- No reason: nothing extra.
   PERFORM set_config('aegis.actor_reason', '', true);
   DELETE FROM item_links WHERE id = v_id;
-  SELECT * INTO v_audit FROM audit_log WHERE entity_id = v_id AND action = 'item_link.remove';
-  ASSERT v_audit.new_values IS NULL, 'T03: a removal without a reason recorded one';
+  SELECT * INTO v_audit FROM audit_logs WHERE target_id = v_id::text AND action = 'item_link.remove';
+  ASSERT v_audit.changes_after IS NULL, 'T03: a removal without a reason recorded one';
 
-  SELECT ok, first_break_reason INTO v_ok, v_why FROM verify_audit_log_chain(v_start);
+  SELECT ok, first_break_reason INTO v_ok, v_why FROM verify_audit_logs_chain();
   ASSERT v_ok, format('T03: link audit rows broke the chain: %s', v_why);
+  ASSERT (SELECT checked_rows FROM verify_audit_logs_chain()) = v_before + 3, 'T03: the link rows are not on the chain';
   RAISE NOTICE 'T03 passed (the reason reaches the audit log)';
 END $$;
 

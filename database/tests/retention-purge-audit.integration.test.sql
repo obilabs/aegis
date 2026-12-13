@@ -3,7 +3,7 @@
 -- Run via: apps/aegis/scripts/test-db.sh retention-purge-audit
 --
 -- Covers `lib/retention-purge.ts`. Until this test existed, that worker built
--- its audit INSERT around a column `audit_log` does not have (`details`) and
+-- its audit INSERT around a column `audit_logs` does not have (`details`) and
 -- omitted `actor_type`, which is NOT NULL — so the insert failed every time,
 -- inside a try/catch that only `console.error`ed and continued. Every purge
 -- hard-deleted customer data and left no trace. Both halves of that are
@@ -40,7 +40,7 @@ BEGIN;
 DO $$
 DECLARE
   v_org_id     uuid;
-  v_start_seq  bigint;
+  v_before     bigint;
   v_old_a      uuid;
   v_old_b      uuid;
   v_held       uuid;
@@ -48,7 +48,7 @@ DECLARE
   v_ids        uuid[];
   v_deleted    int;
   v_audit_id   uuid;
-  v_audit      audit_log;
+  v_audit      audit_logs;
   v_count      int;
   v_ok         boolean;
   v_reason     text;
@@ -59,7 +59,7 @@ BEGIN
   INSERT INTO data_retention_policies (organization_id, entity_type, retention_mode, retention_days)
     VALUES (v_org_id, 'assets', 'auto_purge', 365);
 
-  v_start_seq := COALESCE((SELECT MAX(chain_seq) FROM audit_log), 0) + 1;
+  SELECT checked_rows INTO v_before FROM verify_audit_logs_chain();
 
   -- Two assets past their window, one on legal hold, one deleted yesterday.
   INSERT INTO assets (organization_id, name, is_deleted, legal_hold, deleted_at)
@@ -90,9 +90,9 @@ BEGIN
   DELETE FROM assets WHERE id = ANY(v_ids);
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
 
-  INSERT INTO audit_log (
+  INSERT INTO audit_logs (
     organization_id, actor_type, action, action_category,
-    entity_type, new_values, success
+    target_type, changes_after, outcome
   ) VALUES (
     v_org_id, 'system', 'retention.purge', 'delete', 'assets',
     jsonb_build_object(
@@ -102,7 +102,7 @@ BEGIN
       'batch_offset',   0,
       'entity_ids',     to_jsonb(v_ids)
     ),
-    true
+    'success'
   ) RETURNING id INTO v_audit_id;
   -- --- end of the purge transaction ------------------------------------------
 
@@ -112,25 +112,25 @@ BEGIN
   SELECT COUNT(*) INTO v_count FROM assets WHERE id IN (v_held, v_recent);
   ASSERT v_count = 2, 'T01: a protected or in-window asset was purged';
 
-  SELECT * INTO v_audit FROM audit_log WHERE id = v_audit_id;
+  SELECT * INTO v_audit FROM audit_logs WHERE id = v_audit_id;
 
   ASSERT v_audit.actor_type = 'system',
     format('T01: actor_type should be system, got %s', v_audit.actor_type);
   ASSERT v_audit.action = 'retention.purge', 'T01: wrong action';
   ASSERT v_audit.action_category = 'delete', 'T01: wrong action_category';
-  ASSERT v_audit.entity_type = 'assets', 'T01: wrong entity_type';
-  ASSERT v_audit.success IS TRUE, 'T01: success should be true';
+  ASSERT v_audit.target_type = 'assets', 'T01: wrong target_type';
+  ASSERT v_audit.outcome = 'success', 'T01: outcome should be success';
 
-  -- The payload is in new_values, the column the rest of the codebase uses.
-  ASSERT v_audit.new_values IS NOT NULL, 'T01: new_values is empty — the payload went nowhere';
-  ASSERT (v_audit.new_values->>'count')::int = 2,
-    format('T01: payload count should be 2, got %s', v_audit.new_values->>'count');
-  ASSERT (v_audit.new_values->>'retention_days')::int = 365, 'T01: payload lost retention_days';
+  -- The payload is in changes_after, the column the rest of the codebase uses.
+  ASSERT v_audit.changes_after IS NOT NULL, 'T01: changes_after is empty — the payload went nowhere';
+  ASSERT (v_audit.changes_after->>'count')::int = 2,
+    format('T01: payload count should be 2, got %s', v_audit.changes_after->>'count');
+  ASSERT (v_audit.changes_after->>'retention_days')::int = 365, 'T01: payload lost retention_days';
 
   -- WHICH rows, not just how many. A count alone cannot answer "what did the
   -- 2am job destroy".
-  ASSERT v_audit.new_values ? 'entity_ids', 'T01: payload does not record which rows were purged';
-  ASSERT v_audit.new_values->'entity_ids' @> to_jsonb(ARRAY[v_old_a::text, v_old_b::text]),
+  ASSERT v_audit.changes_after ? 'entity_ids', 'T01: payload does not record which rows were purged';
+  ASSERT v_audit.changes_after->'entity_ids' @> to_jsonb(ARRAY[v_old_a::text, v_old_b::text]),
     'T01: payload does not name both purged assets';
 
   -- The row is chained, not legacy.
@@ -139,16 +139,18 @@ BEGIN
   ASSERT v_audit.record_hash IS NOT NULL, 'T01: audit row has no record_hash';
 
   SELECT ok, first_break_reason INTO v_ok, v_reason
-    FROM verify_audit_log_chain(v_start_seq);
+    FROM verify_audit_logs_chain();
   ASSERT v_ok, format('T01: the purge broke the audit chain: %s', v_reason);
+  ASSERT (SELECT checked_rows FROM verify_audit_logs_chain()) = v_before + 1,
+    'T01: the purge row is not on the chain';
 
   -- Exactly one audit row per batch, not one per purged record.
   SELECT COUNT(*) INTO v_count
-    FROM audit_log
+    FROM audit_logs
    WHERE organization_id = v_org_id AND action = 'retention.purge';
   ASSERT v_count = 1, format('T01: expected 1 audit row for the batch, got %s', v_count);
 
-  RAISE NOTICE 'T01 passed (purge recorded: system actor, new_values payload, ids, chain intact)';
+  RAISE NOTICE 'T01 passed (purge recorded: system actor, changes_after payload, ids, chain intact)';
 END $$;
 
 -- ===========================================================================
@@ -161,28 +163,28 @@ DECLARE
   v_org_id uuid;
   v_id     uuid;
   v_ok     boolean;
-  v_seq    bigint;
 BEGIN
   SELECT id INTO v_org_id FROM organizations
    WHERE name = 'retention purge audit test org' LIMIT 1;
 
-  v_seq := COALESCE((SELECT MAX(chain_seq) FROM audit_log), 0) + 1;
-
-  INSERT INTO audit_log (
+  -- lib/retention-purge.ts recordPurgeFailure: the reason in _audit.error
+  -- (core audit_logs has no error column).
+  INSERT INTO audit_logs (
     organization_id, actor_type, action, action_category,
-    entity_type, new_values, success, error_message
+    target_type, changes_after, outcome
   ) VALUES (
     v_org_id, 'system', 'retention.purge.failure', 'delete', 'assets',
-    jsonb_build_object('retention_days', 365, 'exempt_if_closed', true),
-    false, 'simulated: audit chain unavailable'
+    jsonb_build_object('retention_days', 365, 'exempt_if_closed', true,
+                       '_audit', jsonb_build_object('error', 'simulated: audit chain unavailable')),
+    'failure'
   ) RETURNING id INTO v_id;
 
-  ASSERT (SELECT success FROM audit_log WHERE id = v_id) IS FALSE,
-    'T02: failure row did not record success = false';
-  ASSERT (SELECT error_message FROM audit_log WHERE id = v_id) LIKE 'simulated:%',
-    'T02: failure row lost its error_message';
+  ASSERT (SELECT outcome FROM audit_logs WHERE id = v_id) = 'failure',
+    'T02: failure row did not record outcome = failure';
+  ASSERT (SELECT changes_after #>> '{_audit,error}' FROM audit_logs WHERE id = v_id) LIKE 'simulated:%',
+    'T02: failure row lost its error message';
 
-  SELECT ok INTO v_ok FROM verify_audit_log_chain(v_seq);
+  SELECT ok INTO v_ok FROM verify_audit_logs_chain();
   ASSERT v_ok, 'T02: the failure row broke the chain';
 
   RAISE NOTICE 'T02 passed (retention.purge.failure row is accepted and chains)';
@@ -236,19 +238,19 @@ BEGIN
       RETURN NEW;
     END $body$;
   $f$;
-  EXECUTE 'CREATE TRIGGER trg_zz_rp_test_break_audit BEFORE INSERT ON audit_log '
+  EXECUTE 'CREATE TRIGGER trg_zz_rp_test_break_audit BEFORE INSERT ON audit_logs '
           'FOR EACH ROW EXECUTE FUNCTION rp_test_break_audit()';
 
   v_caught := 'no error';
   BEGIN
     DELETE FROM assets WHERE id = ANY(v_ids);
 
-    INSERT INTO audit_log (
+    INSERT INTO audit_logs (
       organization_id, actor_type, action, action_category,
-      entity_type, new_values, success
+      target_type, changes_after, outcome
     ) VALUES (
       v_org_id, 'system', 'retention.purge', 'delete', 'assets',
-      jsonb_build_object('count', 2, 'entity_ids', to_jsonb(v_ids)), true
+      jsonb_build_object('count', 2, 'entity_ids', to_jsonb(v_ids)), 'success'
     );
 
     v_caught := 'PURGE COMMITTED WITHOUT ITS AUDIT ROW (BAD)';
@@ -258,7 +260,7 @@ BEGIN
     v_caught := SQLERRM;
   END;
 
-  EXECUTE 'DROP TRIGGER trg_zz_rp_test_break_audit ON audit_log';
+  EXECUTE 'DROP TRIGGER trg_zz_rp_test_break_audit ON audit_logs';
   EXECUTE 'DROP FUNCTION rp_test_break_audit()';
 
   ASSERT v_caught = 'simulated audit write failure',
@@ -271,7 +273,7 @@ BEGIN
 
   -- And nothing was half-recorded either.
   SELECT COUNT(*) INTO v_audits
-    FROM audit_log WHERE organization_id = v_org_id;
+    FROM audit_logs WHERE organization_id = v_org_id;
   ASSERT v_audits = 0,
     format('T03: expected no audit rows for the aborted purge, got %s', v_audits);
 
@@ -291,11 +293,11 @@ BEGIN
   SELECT id INTO v_org_id FROM organizations
    WHERE name = 'retention purge audit test org' LIMIT 1;
 
-  -- (a) `details` is not a column of audit_log. It never was.
+  -- (a) `details` is not a column of audit_logs. It never was.
   v_caught := 'no error';
   BEGIN
     EXECUTE format(
-      'INSERT INTO audit_log (organization_id, action, action_category, entity_type, details) '
+      'INSERT INTO audit_logs (organization_id, action, action_category, target_type, details) '
       'VALUES (%L, %L, %L, %L, %L)',
       v_org_id, 'retention.purge', 'delete', 'assets', '{"count":1}');
     v_caught := 'INSERT SUCCEEDED (BAD)';
@@ -308,7 +310,7 @@ BEGIN
   -- (b) actor_type is NOT NULL, so omitting it fails on its own.
   v_caught := 'no error';
   BEGIN
-    INSERT INTO audit_log (organization_id, action, action_category, entity_type, new_values)
+    INSERT INTO audit_logs (organization_id, action, action_category, target_type, changes_after)
       VALUES (v_org_id, 'retention.purge', 'delete', 'assets', '{"count":1}'::jsonb);
     v_caught := 'INSERT SUCCEEDED (BAD)';
   EXCEPTION WHEN not_null_violation THEN

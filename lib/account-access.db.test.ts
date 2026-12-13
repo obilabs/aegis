@@ -101,7 +101,7 @@ suite('taking access away (database)', () => {
       const acc = await db.query(`SELECT status, suspended_by, suspended_reason FROM accounts WHERE id = $1`, [carl.account])
       const sessions = await db.query(`SELECT count(*)::int AS n FROM auth_sessions WHERE account_id = $1`, [carl.account])
       const audit = await db.query(
-        `SELECT count(*)::int AS n FROM audit_log WHERE action = 'account.suspend' AND entity_id = $1`,
+        `SELECT count(*)::int AS n FROM audit_logs WHERE action = 'account.suspend' AND target_id = $1::text`,
         [carl.account],
       )
       const person = await db.query(`SELECT deleted_at IS NOT NULL AS deleted FROM people WHERE id = $1`, [carl.person])

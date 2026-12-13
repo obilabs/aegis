@@ -37,7 +37,7 @@ function db(opts: { dee?: Record<string, unknown> | null; overlap?: boolean; end
   })
 }
 const sqls = () => client.query.mock.calls.map(c => String(c[0]))
-const audits = () => client.query.mock.calls.filter(c => String(c[0]).includes('INSERT INTO audit_log'))
+const audits = () => client.query.mock.calls.filter(c => String(c[0]).includes('INSERT INTO audit_logs'))
 
 beforeEach(() => { client.query.mockReset(); client.release.mockReset() })
 

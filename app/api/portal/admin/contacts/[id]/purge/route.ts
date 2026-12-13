@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from 'next/server'
  * aegis_erase_person() does the work (lib/person-erasure.ts): it removes the
  * rows that mean nothing without the person, blanks the person and closes
  * their account, and core records person.erase in audit_logs. This route's
- * own audit_log row is written in the same transaction, so an erasure that
+ * own audit_logs row is written in the same transaction, so an erasure that
  * cannot be recorded does not happen and the caller gets a 500.
  *
  * The audit row carries no name or email: after an erasure those must not
@@ -60,7 +60,6 @@ export async function DELETE(
         orgId, userId, action: 'person.erase', actionCategory: 'delete',
         entityType: 'contacts', entityId: id,
         entityName: 'Deleted user',
-        actorName: session.user.name ?? session.user.email ?? null,
         actorEmail: session.user.email ?? null,
         newValues: {
           contact_type: contact.contact_type,

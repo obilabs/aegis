@@ -569,20 +569,19 @@ export async function auditEveryoneView(viewer: Viewer, ip: string | null, filte
     await client.query('BEGIN')
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('license_costs_viewed:' || $1))`, [viewer.userId])
     const recent = await client.query(
-      `SELECT 1 FROM audit_log
-        WHERE organization_id = $1 AND user_id = $2 AND action = 'license_costs.view_all'
+      `SELECT 1 FROM audit_logs
+        WHERE organization_id = $1 AND actor_type = 'account' AND actor_id = $2::uuid AND action = 'license_costs.view_all'
           AND created_at > now() - make_interval(mins => $3) LIMIT 1`,
       [viewer.orgId, viewer.userId, EVERYONE_VIEW_AUDIT_WINDOW_MINUTES],
     )
     let written = false
     if (recent.rowCount === 0) {
-      const who = await client.query<{ name: string | null }>(`SELECT name FROM accounts WHERE id::text = $1 LIMIT 1`, [viewer.userId])
       await logAuditOnClient(client, {
         orgId: viewer.orgId, userId: viewer.userId,
         action: 'license_costs.view_all', actionCategory: 'view',
         entityType: 'license_costs', entityName: "Everyone's license costs",
         newValues: { person: filter.person ?? null, department: filter.department ?? null },
-        actorIp: ip, actorName: who.rows[0]?.name ?? viewer.email, actorEmail: viewer.email,
+        actorIp: ip, actorEmail: viewer.email,
       })
       written = true
     }

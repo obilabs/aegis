@@ -120,23 +120,23 @@ END $$;
 
 -- T02: removal is a hard delete plus an audit row ---------------------------
 DO $$
-DECLARE g uuid; v_member group_members%ROWTYPE; a audit_log%ROWTYPE;
+DECLARE g uuid; v_member group_members%ROWTYPE; a audit_logs%ROWTYPE;
 BEGIN
   INSERT INTO groups (organization_id, name) VALUES (pg_temp.v('org'), 'Hand picked') RETURNING id INTO g;
   INSERT INTO gr_fx VALUES ('picked', g);
   ASSERT aegis_add_group_member(g, pg_temp.v('cal'), pg_temp.v('actor')), 'T02: add returned false';
   ASSERT NOT aegis_add_group_member(g, pg_temp.v('cal'), pg_temp.v('actor')), 'T02: a second add returned true';
-  ASSERT EXISTS (SELECT 1 FROM audit_log WHERE action = 'group_member.add' AND entity_id = g), 'T02: add not audited';
+  ASSERT EXISTS (SELECT 1 FROM audit_logs WHERE action = 'group_member.add' AND target_id = g::text), 'T02: add not audited';
   SELECT * INTO v_member FROM group_members WHERE group_id = g AND person_id = pg_temp.v('cal');
 
   ASSERT aegis_remove_group_member(g, pg_temp.v('cal'), pg_temp.v('actor'), 'left the project'), 'T02: remove returned false';
   ASSERT NOT EXISTS (SELECT 1 FROM group_members WHERE group_id = g), 'T02: the member row is still there';
-  SELECT * INTO a FROM audit_log WHERE action = 'group_member.remove' AND entity_id = g ORDER BY chain_seq DESC LIMIT 1;
+  SELECT * INTO a FROM audit_logs WHERE action = 'group_member.remove' AND target_id = g::text ORDER BY chain_seq DESC LIMIT 1;
   ASSERT a.id IS NOT NULL, 'T02: removal not audited';
-  ASSERT a.old_values ->> 'id' = v_member.id::text AND a.old_values ->> 'person_id' = pg_temp.v('cal')::text,
-    format('T02: the audit row does not hold the removed row: %s', a.old_values);
-  ASSERT a.user_id = pg_temp.v('actor') AND a.entity_type = 'group', 'T02: audit actor or entity';
-  ASSERT a.new_values ->> 'reason' = 'left the project', 'T02: reason not recorded';
+  ASSERT a.changes_before ->> 'id' = v_member.id::text AND a.changes_before ->> 'person_id' = pg_temp.v('cal')::text,
+    format('T02: the audit row does not hold the removed row: %s', a.changes_before);
+  ASSERT a.actor_id = pg_temp.v('actor') AND a.actor_type = 'account' AND a.target_type = 'group', 'T02: audit actor or target';
+  ASSERT a.changes_after ->> 'reason' = 'left the project', 'T02: reason not recorded';
   ASSERT NOT aegis_remove_group_member(g, pg_temp.v('cal'), pg_temp.v('actor')), 'T02: removing a non-member returned true';
 
   -- A deleted person, or one of another organization, cannot be added.
@@ -216,11 +216,11 @@ DO $$
 DECLARE g uuid := pg_temp.v('picked'); n_before int; n_after int;
 BEGIN
   PERFORM aegis_add_group_member(g, pg_temp.v('ben'), pg_temp.v('actor'));
-  SELECT count(*) INTO n_before FROM audit_log WHERE action = 'group_member.remove' AND entity_id = g;
+  SELECT count(*) INTO n_before FROM audit_logs WHERE action = 'group_member.remove' AND target_id = g::text;
   ASSERT aegis_delete_group(g, pg_temp.v('actor')), 'T06: delete returned false';
-  SELECT count(*) INTO n_after FROM audit_log WHERE action = 'group_member.remove' AND entity_id = g;
+  SELECT count(*) INTO n_after FROM audit_logs WHERE action = 'group_member.remove' AND target_id = g::text;
   ASSERT n_after - n_before = 2, format('T06: %s member removals audited, expected 2', n_after - n_before);
-  ASSERT EXISTS (SELECT 1 FROM audit_log WHERE action = 'group.delete' AND entity_id = g AND old_values ->> 'name' = 'Hand picked'),
+  ASSERT EXISTS (SELECT 1 FROM audit_logs WHERE action = 'group.delete' AND target_id = g::text AND changes_before ->> 'name' = 'Hand picked'),
     'T06: group.delete not audited';
   ASSERT NOT EXISTS (SELECT 1 FROM groups WHERE id = g), 'T06: the group is still there';
   RAISE NOTICE 'T06 PASS';
@@ -255,7 +255,7 @@ END $$;
 
 -- T08: asset groups ----------------------------------------------------------
 DO $$
-DECLARE o uuid := pg_temp.v('org'); g uuid; a1 uuid; a2 uuid; r record; aud audit_log%ROWTYPE;
+DECLARE o uuid := pg_temp.v('org'); g uuid; a1 uuid; a2 uuid; r record; aud audit_logs%ROWTYPE;
 BEGIN
   INSERT INTO assets (organization_id, name, status) VALUES (o, 'Laptop 1', 'active') RETURNING id INTO a1;
   INSERT INTO assets (organization_id, name, status) VALUES (o, 'Laptop 2', 'retired') RETURNING id INTO a2;
@@ -267,8 +267,8 @@ BEGIN
   UPDATE assets SET status = 'retired' WHERE id = a1;
   SELECT * INTO r FROM aegis_evaluate_asset_group(g, pg_temp.v('actor'));
   ASSERT r.removed = 1 AND NOT EXISTS (SELECT 1 FROM aegis_asset_group_members WHERE group_id = g), format('T08: removal %s', r);
-  SELECT * INTO aud FROM audit_log WHERE action = 'asset_group_member.remove' AND entity_id = g ORDER BY chain_seq DESC LIMIT 1;
-  ASSERT aud.old_values ->> 'asset_id' = a1::text, 'T08: asset removal not audited with the removed row';
+  SELECT * INTO aud FROM audit_logs WHERE action = 'asset_group_member.remove' AND target_id = g::text ORDER BY chain_seq DESC LIMIT 1;
+  ASSERT aud.changes_before ->> 'asset_id' = a1::text, 'T08: asset removal not audited with the removed row';
   RAISE NOTICE 'T08 PASS';
 END $$;
 

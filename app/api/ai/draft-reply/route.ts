@@ -7,6 +7,7 @@ import { buildAIContext } from '@/lib/ai-context'
 import { getPromptInstructions } from '@/lib/ai-prompts-store'
 import { getDraftReplyPrompt, suggestIntent, DRAFT_INTENTS, type DraftIntent } from '@/lib/draft-reply-prompts'
 import { openApiKey } from '@/lib/ai-provider-keys'
+import { isFeatureOn } from '@/lib/feature-flags'
 
 interface AIProvider {
   id: string
@@ -34,13 +35,7 @@ export async function POST(request: NextRequest) {
     const { session, userId, orgId } = ctx
 
     // Check feature flag
-    const featureCheck = await queryOne<{ enabled: boolean }>(
-      `SELECT enabled FROM organization_feature_flags
-       WHERE organization_id = $1 AND feature_key = 'ai_draft_reply'`,
-      [orgId]
-    )
-
-    if (!featureCheck?.enabled) {
+    if (!(await isFeatureOn(orgId, 'ai_draft_reply'))) {
       return NextResponse.json(
         { error: 'AI Draft Reply is not enabled. Enable it in Settings > Features.' },
         { status: 403 }

@@ -52,7 +52,7 @@ test('All staff is built in; a hand-picked group takes and loses a member', asyn
   await expect(page.getByRole('listitem').filter({ hasText: TECH.email })).toHaveCount(0)
 
   expect(sql(
-    `SELECT count(*) FROM audit_log WHERE action = 'group_member.remove' AND entity_name = '${name}'`,
+    `SELECT count(*) FROM audit_logs WHERE action = 'group_member.remove' AND target_name = '${name}'`,
   )).toBe('1')
   expect(sql(`SELECT count(*) FROM group_members gm JOIN groups g ON g.id = gm.group_id WHERE g.name = '${name}'`)).toBe('0')
 

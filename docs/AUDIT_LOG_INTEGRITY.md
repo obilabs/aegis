@@ -1,145 +1,111 @@
 # Audit log integrity
 
-`audit_log` is **append-only and tamper-evident, enforced by the database** —
-not by convention, and not by application discipline. Migration
-`database/migrations/098_audit_log_append_only.sql` is the whole mechanism and
-its file header is the authoritative reference; this page is the operator view.
-
-Follows Helios deliberately: the immutability guard copies
-`helios/backend/database/migrations/075_phishing_event_stream.sql`
-(`phish_event_immutable()`), the hash chain copies
-`helios/backend/database/migrations/066_create_security_audit_logs.sql`.
-Divergences, and why, are listed in 098's header.
+Aegis writes its audit trail to `audit_logs`, the shared table from
+`@obilabs/core` (`sql/core/006_audit_logs.sql`, applied before
+`database/init.sql`). The table is **append-only and tamper-evident, enforced
+by the database**, not by application discipline. Core owns the mechanism and
+its SQL header is the authoritative reference; this page is the operator view
+for Aegis.
 
 ## What is enforced
 
 | Operation | What happens |
 |---|---|
-| `INSERT` | Allowed. A `BEFORE INSERT` trigger assigns `chain_seq`, sets `hash_version = 1`, links `previous_hash` to the preceding row and computes `record_hash`. Callers cannot set any of these. |
-| `UPDATE` | **Rejected** by `trg_audit_log_no_update` with SQLSTATE 23000 and a message naming the row. Also revoked at the table ACL. |
-| `DELETE` | **Rejected** by `trg_audit_log_no_delete`, same. |
-| `TRUNCATE` | **Rejected** by `trg_audit_log_no_truncate`. (A plain `TRUNCATE` is additionally refused because `audit_log` is referenced by a foreign key.) |
+| `INSERT` | Allowed. Core's `BEFORE INSERT` trigger sets `created_at`, assigns `chain_seq`, sets `hash_version = 1`, links `previous_hash` to the preceding row and computes `record_hash`. Callers cannot set any of these. |
+| `UPDATE` | **Rejected** by `audit_logs_reject_update_delete` with SQLSTATE 23000 (`audit_logs is append-only: UPDATE refused`). |
+| `DELETE` | **Rejected** by the same trigger. |
+| `TRUNCATE` | **Rejected** by `audit_logs_reject_truncate`. |
 
-Two layers on purpose: a privileged role can bypass either one alone. Table
-ACLs do not apply to superusers; triggers can be disabled by the table's owner.
-Neither is relied on by itself, and the hash chain means that even tampering
-that gets past both is **detectable afterwards**.
+A role that owns the table can disable a trigger, so the hash chain is what
+makes tampering that gets past the trigger **detectable afterwards**.
 
-## Run the application as a non-superuser role
+Aegis adds one table of its own, `aegis_audit_cascades` (below), with the
+same append-only triggers.
 
-The default `docker-compose.yml` connects as `aegis`, which is the Postgres
-container's **superuser**. On such an install the `REVOKE` is documentation and
-the triggers are the enforcing control. To make the ACL bite as well, give the
-app its own non-superuser role:
+### Table privileges
+
+Before the move to core, Aegis also revoked `UPDATE`, `DELETE` and `TRUNCATE`
+on its own audit table. Core's tables carry core's privileges only (the
+`check-core` CI job compares them), so Aegis no longer revokes anything on
+`audit_logs`. If you run the application as its own non-superuser role, you
+can take those privileges back yourself:
 
 ```sql
--- as the database owner
-CREATE ROLE aegis_app LOGIN PASSWORD '<secret>';
-GRANT CONNECT ON DATABASE aegis TO aegis_app;
-GRANT USAGE ON SCHEMA public TO aegis_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO aegis_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO aegis_app;
-
--- then take back what nothing may do to history
-REVOKE UPDATE, DELETE, TRUNCATE ON TABLE audit_log FROM aegis_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE audit_logs FROM aegis_app;
 ```
 
-Then point `DATABASE_URL` at `aegis_app`. Migrations still run as the owner.
+## Who a row names
+
+| Who acted | `actor_type` | `actor_id` | `actor_email` | Also recorded |
+|---|---|---|---|---|
+| A signed-in person | `account` | the account | the account's email | |
+| A personal API key | `api_key` | the key | the key owner's email | `changes_after._audit.acting_account_id` (the owner), `key_type` |
+| A vendor key | `api_key` | the key | the person named in `X-Aegis-Acting-User-Email` | `_audit.action_ticket` (`X-Aegis-Action-Ticket`), `key_type` |
+| An MTP pairing key | `api_key` | the key | the MSP person named in `X-Aegis-Acting-User-Email` | `_audit.action_ticket`, `key_type`, and `acting_account_id` when that email has an account here |
+| A service key | `api_key` | the key | none | `key_type` |
+| Aegis itself (retention purge, rules with no actor) | `system` | none | none | |
+
+Names are not stored. The Activity Log reads them from the directory with
+`person_display_name()`, so the history of an erased person reads "Deleted
+user". A failed action is `outcome = 'failure'`, with the reason in
+`changes_after._audit.error`.
+
+### Cascade revocation
+
+When a pairing key is revoked with its cascade, the parent row
+(`api_key.revoke_cascade`) and one row per child key and MSP account are
+written in the same transaction as the revocation. Each child row is linked
+to the cascade in `aegis_audit_cascades (audit_log_id, cascade_id)`, and the
+cascade's queue row points at the parent (`cascade_revocation_queue.cascade_audit_id`).
 
 ## Verifying the chain
 
-Three ways into the same database function.
-
-**SQL** (works on any deployed install, no app needed):
+**SQL** (any install, no app needed):
 
 ```bash
-docker exec aegis-db psql -U aegis -d aegis -c "SELECT * FROM verify_audit_log_chain();"
+docker exec aegis-db psql -U aegis -d aegis -c "SELECT * FROM verify_audit_logs_chain();"
 ```
 
-**HTTP**, admin session required:
-
-```
-GET /api/settings/audit-log/verify
-GET /api/settings/audit-log/verify?fromSeq=12345
-```
+**HTTP**, admin session required: `GET /api/settings/audit-log/verify`.
 
 **TypeScript**: `verifyAuditChain()` in `lib/audit-chain.ts`.
 
-The result reports the **first** break with its row id:
+The result reports the **first** break:
 
 | Field | Meaning |
 |---|---|
-| `ok` | Every chained row verified. |
-| `checked_rows` | Rows covered by the chain and inspected. |
-| `unchained_legacy_rows` | Rows written before migration 098. Never protected, never verified — see below. |
-| `chain_start_seq` / `chain_end_seq` | Range inspected. |
-| `first_break_id` / `first_break_seq` / `first_break_created_at` | The row where verification stopped. |
-| `first_break_reason` | `record_hash_mismatch` (the row was edited), `chain_link_mismatch` (a row before it was removed or altered), or `unsupported_hash_version`. |
-
-`ok: true` with a non-zero `unchained_legacy_rows` means "the chain is intact,
-and there is older history the chain says nothing about". Read both numbers.
-
-## Pre-existing rows: the chain starts at migration 098
-
-Rows written before 098 were never hash-protected. They are marked
-`hash_version = 0` with `record_hash IS NULL`, given a `chain_seq` purely for
-ordering, counted separately by the verifier, and **not** back-filled.
-Computing hashes over them now would produce a chain that looks verified back
-to the first install while certifying nothing.
-
-Where an organisation already existed, 098 appends one
-`audit.chain.initialised` row recording the boundary: how many legacy rows
-there were and the newest legacy timestamp. That row is the genesis of the
-chain (`previous_hash IS NULL`).
-
-## What the hash covers
-
-`record_hash` is the SHA-256 of a **length-prefixed** serialisation of all 21
-columns plus `previous_hash` — field list, NULL handling, jsonb and timestamp
-serialisation are specified in 098's header under "WHAT THE HASH COVERS". Two
-properties worth knowing:
-
-- Length prefixing (not a `'|'` join) is what makes the payload unambiguous:
-  `entity_name`, `error_message` and the jsonb columns are free text and can
-  contain the separator.
-- `created_at` is serialised at UTC with an explicit pattern, so verification
-  gives the same answer from any session timezone.
-
-A future column needs a **v2** payload function and a v2 branch in the
-verifier. Never edit v1 in place — that would silently change the meaning of
-every historical hash.
+| `ok` | Every row verified. |
+| `checked_rows` | Rows inspected. |
+| `first_break_id` / `first_break_seq` | The row where verification stopped. |
+| `first_break_reason` | Why: the row's hash does not match (it was edited) or its link does not match (a row before it was removed or altered). |
 
 ## Limits (state these honestly, do not oversell)
 
-- **A superuser can still tamper.** `ALTER TABLE audit_log DISABLE TRIGGER ...`
-  or `session_replication_role = replica` gets past the guards. The chain makes
+- **A superuser can still tamper.** Disabling the trigger or
+  `session_replication_role = replica` gets past the guard. The chain makes
   it detectable, not impossible.
 - **Deleting the newest row(s) is undetectable** by a self-contained chain:
-  there is no successor left to point at the missing hash. Detecting that needs
-  an external anchor (periodically recording the latest `record_hash` somewhere
-  outside the database). Not implemented.
-- **Nothing watches the verifier.** It answers when asked. Scheduling it and
-  alerting on `ok: false` is separate work.
-- **Backups are not covered.** A restore of an older dump silently rewinds
-  history; the chain will verify clean because it is internally consistent.
+  there is no successor left to point at the missing hash. Detecting that
+  needs an external anchor. Not implemented.
+- **Nothing watches the verifier.** It answers when asked.
+- **Backups are not covered.** Restoring an older dump rewinds history, and
+  the chain still verifies because it is internally consistent.
 
 ## Cost
 
-Appends are serialised by an advisory transaction lock, which costs roughly
-**+0.15–0.25 ms per appended row** (measured numbers and method are in 098's
-header under "WRITE THROUGHPUT"). Nothing in Aegis writes audit rows in a tight
-loop today — the retention purge writes one row per *batch*. If something ever
-needs thousands of audit rows, batch them into one multi-row `INSERT`, which
-takes the lock once and still chains the rows in order.
+Appends are serialised by an advisory transaction lock. Nothing in Aegis
+writes audit rows in a tight loop; the retention purge writes one row per
+batch.
 
 ## Tests
 
-`database/tests/audit-immutability.integration.test.sql`, run with
-`scripts/test-db.sh audit-immutability`, and in CI against a real Postgres 16
-(the `database` job in `.github/workflows/ci.yml`). Eleven cases: appends work
-and chain; UPDATE, DELETE and TRUNCATE are refused; no role holds those
-privileges; an edited row and a deleted row are both caught by the verifier
-**using the elevated role to do the tampering**; the field encoding is
-unambiguous; a legacy row cannot be forged into a chained one; and every one of
-the 22 payload fields demonstrably changes the hash, so the coverage claim above
-is checked rather than asserted.
+- `database/tests/audit-immutability.integration.test.sql` (the `database`
+  CI job): appends chain and the caller's chain fields are overwritten;
+  UPDATE, DELETE and TRUNCATE are refused; no role is granted those
+  privileges explicitly; an edited row and a deleted row are caught by the
+  verifier; the field encoding is unambiguous; every payload field changes
+  the hash; `aegis_audit_cascades` refuses changes and requires a real audit
+  row.
+- `lib/audit-logs.db.test.ts`: the actor of a session, personal key, vendor
+  key and MTP pairing key row; the cascade's linked rows in one transaction,
+  and none when it fails; the Activity Log names; chain verification.

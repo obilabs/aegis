@@ -22,8 +22,8 @@
 --     | node scripts/build-init-sql.mjs
 -- It replaces the dump section below and drops every core object from it.
 -- Always --exclude-schema=pgboss: pg-boss creates its own schema at runtime.
--- The seed rows and the audit_log ACL after the dump are kept as they are; DDL
--- there must be schema-qualified (pg_dump resets search_path to '').
+-- The seed rows after the dump are kept as they are; DDL there must be
+-- schema-qualified (pg_dump resets search_path to '').
 --
 
 -- ======== BEGIN DUMP (scripts/build-init-sql.mjs) ========
@@ -388,6 +388,18 @@ CREATE FUNCTION public.aegis_asset_group_rule_fields() RETURNS text[]
 $$;
 
 --
+-- Name: aegis_audit_cascades_reject_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_audit_cascades_reject_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'aegis_audit_cascades is append-only: % refused', TG_OP
+    USING ERRCODE = 'integrity_constraint_violation';
+END $$;
+
+--
 -- Name: aegis_check_reports_to(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -676,28 +688,10 @@ $$;
 CREATE FUNCTION public.aegis_group_audit(p_org uuid, p_actor uuid, p_action text, p_category text, p_entity_type text, p_entity_id uuid, p_entity_name text, p_old jsonb, p_new jsonb) RETURNS void
     LANGUAGE plpgsql
     AS $$
-DECLARE
-  v_user_id uuid;
-  v_email   text;
-  v_name    text;
 BEGIN
-  IF p_actor IS NOT NULL THEN
-    SELECT ac.id, ac.email, ac.name INTO v_user_id, v_email, v_name
-      FROM public.accounts ac WHERE ac.id = p_actor;
-  END IF;
-  INSERT INTO public.audit_log (
-    organization_id, actor_type, user_id, actor_email, actor_name, actor_ip,
-    action, action_category, entity_type, entity_id, entity_name,
-    old_values, new_values, success)
-  VALUES (
-    p_org,
-    CASE WHEN v_user_id IS NULL THEN 'system' ELSE 'user' END,
-    v_user_id, v_email, COALESCE(NULLIF(v_name, ''), v_email),
-    left(NULLIF(current_setting('aegis.actor_ip', true), ''), 45),
-    p_action, p_category, p_entity_type, p_entity_id, left(p_entity_name, 255),
-    p_old, p_new, true);
-END;
-$$;
+  PERFORM public.aegis_write_audit(p_org, p_actor, p_action, p_category, p_entity_type,
+                                   p_entity_id::text, p_entity_name, p_old, p_new);
+END $$;
 
 --
 -- Name: aegis_group_person_ids(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -781,6 +775,22 @@ BEGIN
   RETURN COALESCE(v_out, '{}'::uuid[]);
 END;
 $_$;
+
+--
+-- Name: aegis_inet_or_null(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_inet_or_null(p_value text) RETURNS inet
+    LANGUAGE plpgsql IMMUTABLE
+    AS $$
+BEGIN
+  IF p_value IS NULL OR btrim(p_value) = '' THEN
+    RETURN NULL;
+  END IF;
+  RETURN btrim(p_value)::inet;
+EXCEPTION WHEN invalid_text_representation THEN
+  RETURN NULL;
+END $$;
 
 --
 -- Name: aegis_location_ancestor(uuid, text); Type: FUNCTION; Schema: public; Owner: -
@@ -871,6 +881,36 @@ END;
 $$;
 
 --
+-- Name: aegis_write_audit(uuid, uuid, text, text, text, text, text, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_write_audit(p_org uuid, p_actor uuid, p_action text, p_category text, p_target_type text, p_target_id text, p_target_name text, p_before jsonb, p_after jsonb) RETURNS uuid
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_account uuid;
+  v_email   text;
+  v_id      uuid;
+BEGIN
+  IF p_actor IS NOT NULL THEN
+    SELECT ac.id, ac.email INTO v_account, v_email FROM public.accounts ac WHERE ac.id = p_actor;
+  END IF;
+  INSERT INTO public.audit_logs (
+    organization_id, actor_type, actor_id, actor_email, actor_ip,
+    action, action_category, target_type, target_id, target_name,
+    changes_before, changes_after, outcome)
+  VALUES (
+    p_org,
+    CASE WHEN v_account IS NULL THEN 'system' ELSE 'account' END,
+    v_account, v_email,
+    public.aegis_inet_or_null(current_setting('aegis.actor_ip', true)),
+    p_action, p_category, p_target_type, p_target_id, p_target_name,
+    p_before, p_after, 'success')
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
+
+--
 -- Name: ai_prompt_versions_immutable(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -913,211 +953,6 @@ BEGIN
     LIMIT p_limit;
 END;
 $$;
-
---
--- Name: audit_log; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.audit_log (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    actor_type character varying(20) NOT NULL,
-    user_id uuid,
-    provider_user_id uuid,
-    provider_id uuid,
-    actor_email character varying(255),
-    actor_name character varying(255),
-    actor_ip character varying(45),
-    action character varying(100) NOT NULL,
-    action_category character varying(20),
-    entity_type character varying(50),
-    entity_id uuid,
-    entity_name character varying(255),
-    old_values jsonb,
-    new_values jsonb,
-    changed_fields text[],
-    success boolean DEFAULT true,
-    error_message text,
-    created_at timestamp with time zone DEFAULT now(),
-    revoked_by_cascade_id uuid,
-    chain_seq bigint NOT NULL,
-    hash_version smallint DEFAULT 1 NOT NULL,
-    previous_hash character varying(64),
-    record_hash character varying(64),
-    CONSTRAINT audit_log_hash_version_consistent CHECK ((((hash_version = 0) AND (record_hash IS NULL) AND (previous_hash IS NULL)) OR ((hash_version >= 1) AND (record_hash IS NOT NULL))))
-);
-
---
--- Name: TABLE audit_log; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.audit_log IS 'APPEND-ONLY, hash-chained audit trail. UPDATE / DELETE / TRUNCATE are rejected by trigger and revoked at the table ACL. Verify with SELECT * FROM verify_audit_log_chain(). See migration 098 and docs/AUDIT_LOG_INTEGRITY.md.';
-
---
--- Name: COLUMN audit_log.chain_seq; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.audit_log.chain_seq IS 'Total append order. Assigned under an advisory lock so it agrees with the hash links. Gaps are expected (rolled-back appends) and harmless.';
-
---
--- Name: COLUMN audit_log.hash_version; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.audit_log.hash_version IS '0 = written before migration 098, never hash-protected (record_hash IS NULL). 1 = canonical payload v1.';
-
---
--- Name: COLUMN audit_log.previous_hash; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.audit_log.previous_hash IS 'record_hash of the preceding chained row; NULL for the genesis row.';
-
---
--- Name: COLUMN audit_log.record_hash; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.audit_log.record_hash IS 'sha256 hex of this row''s canonical payload (see audit_log_canonical_payload_v1), which includes previous_hash.';
-
---
--- Name: audit_log_canonical_payload_v1(public.audit_log); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.audit_log_canonical_payload_v1(r public.audit_log) RETURNS text
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT 'aegis.audit_log.v1|22|'
-      || audit_log_hash_field(r.id::text)
-      || audit_log_hash_field(r.organization_id::text)
-      || audit_log_hash_field(r.actor_type)
-      || audit_log_hash_field(r.user_id::text)
-      || audit_log_hash_field(r.provider_user_id::text)
-      || audit_log_hash_field(r.provider_id::text)
-      || audit_log_hash_field(r.actor_email)
-      || audit_log_hash_field(r.actor_name)
-      || audit_log_hash_field(r.actor_ip)
-      || audit_log_hash_field(r.action)
-      || audit_log_hash_field(r.action_category)
-      || audit_log_hash_field(r.entity_type)
-      || audit_log_hash_field(r.entity_id::text)
-      || audit_log_hash_field(r.entity_name)
-      || audit_log_hash_field(r.old_values::text)
-      || audit_log_hash_field(r.new_values::text)
-      || audit_log_hash_field(r.changed_fields::text)
-      || audit_log_hash_field(r.success::text)
-      || audit_log_hash_field(r.error_message)
-      || audit_log_hash_field(
-           to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-      || audit_log_hash_field(r.revoked_by_cascade_id::text)
-      || audit_log_hash_field(r.previous_hash);
-$$;
-
---
--- Name: FUNCTION audit_log_canonical_payload_v1(r public.audit_log); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.audit_log_canonical_payload_v1(r public.audit_log) IS 'Canonical, unambiguous serialisation of an audit_log row (22 length-prefixed fields incl. previous_hash). See the header of migration 098 for the field list. Never edit in place — add a v2.';
-
---
--- Name: audit_log_chain_before_insert(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.audit_log_chain_before_insert() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-  v_previous_hash varchar(64);
-BEGIN
-  -- Serialise appenders for the whole transaction. Without this, two
-  -- concurrent inserts read the same chain head and fork the chain, which is
-  -- indistinguishable from tampering at verification time. Key 7741098 is this
-  -- migration's number; it is this table's lock and nothing else's.
-  PERFORM pg_advisory_xact_lock(7741098);
-
-  SELECT record_hash INTO v_previous_hash
-    FROM audit_log
-   WHERE hash_version >= 1
-   ORDER BY chain_seq DESC
-   LIMIT 1;
-
-  -- The chain's framing is the database's to set, never the caller's.
-  NEW.chain_seq     := nextval('audit_log_chain_seq');
-  NEW.hash_version  := 1;
-  NEW.previous_hash := v_previous_hash;
-  NEW.record_hash   := audit_log_record_hash(NEW);
-
-  RETURN NEW;
-END $$;
-
---
--- Name: audit_log_hash_field(text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.audit_log_hash_field(p_value text) RETURNS text
-    LANGUAGE sql IMMUTABLE PARALLEL SAFE
-    AS $$
-  SELECT CASE
-           WHEN p_value IS NULL THEN '-1:'
-           ELSE octet_length(p_value)::text || ':' || p_value
-         END;
-$$;
-
---
--- Name: FUNCTION audit_log_hash_field(p_value text); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.audit_log_hash_field(p_value text) IS 'Length-prefixed (netstring-style) encoding of one audit field, so free-text values cannot shift bytes across a field boundary. NULL is -1:, empty string is 0:.';
-
---
--- Name: audit_log_record_hash(public.audit_log); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.audit_log_record_hash(r public.audit_log) RETURNS character varying
-    LANGUAGE plpgsql IMMUTABLE
-    AS $$
-BEGIN
-  IF COALESCE(r.hash_version, 1) <> 1 THEN
-    RAISE EXCEPTION 'audit_log: no canonical payload for hash_version % (row id=%)',
-      r.hash_version, r.id
-      USING ERRCODE = 'feature_not_supported';
-  END IF;
-  RETURN encode(sha256(convert_to(public.audit_log_canonical_payload_v1(r), 'UTF8')), 'hex');
-END $$;
-
---
--- Name: audit_log_reject_mutation(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.audit_log_reject_mutation() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  IF TG_OP = 'DELETE' THEN
-    RAISE EXCEPTION
-      'audit_log is append-only: DELETE rejected (id=%, chain_seq=%)', OLD.id, OLD.chain_seq
-      USING ERRCODE = 'integrity_constraint_violation',
-            DETAIL  = 'Audit history is immutable and hash-chained; removing this row would break the chain for every row after it.',
-            HINT    = 'Nothing in Aegis may delete audit rows. Record the correction as a NEW audit event. Retention purges delete the audited entities, never the audit trail.';
-  END IF;
-
-  RAISE EXCEPTION
-    'audit_log is append-only: UPDATE rejected (id=%, chain_seq=%)', OLD.id, OLD.chain_seq
-    USING ERRCODE = 'integrity_constraint_violation',
-          DETAIL  = 'Audit history is immutable and hash-chained; editing this row would invalidate its record_hash.',
-          HINT    = 'Nothing in Aegis may edit audit rows. Record the correction as a NEW audit event.';
-END $$;
-
---
--- Name: audit_log_reject_truncate(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.audit_log_reject_truncate() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  RAISE EXCEPTION 'audit_log is append-only: TRUNCATE rejected'
-    USING ERRCODE = 'integrity_constraint_violation',
-          DETAIL  = 'Audit history is immutable and hash-chained; TRUNCATE would destroy the whole chain at once.',
-          HINT    = 'There is no supported way to clear the audit trail.';
-END $$;
 
 --
 -- Name: calculate_next_occurrence(character varying, jsonb, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
@@ -1237,133 +1072,6 @@ END;
 $$;
 
 --
--- Name: disable_feature(uuid, character varying, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.disable_feature(p_organization_id uuid, p_feature_key character varying, p_user_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_feature RECORD;
-BEGIN
-    -- Get feature info
-    SELECT * INTO v_feature
-    FROM feature_registry
-    WHERE feature_key = p_feature_key;
-    
-    -- Feature doesn't exist
-    IF v_feature IS NULL THEN
-        RETURN jsonb_build_object('success', false, 'error', 'Feature not found');
-    END IF;
-    
-    -- Can't disable core features
-    IF NOT v_feature.can_disable THEN
-        RETURN jsonb_build_object('success', false, 'error', 'This feature cannot be disabled');
-    END IF;
-    
-    -- Disable the feature
-    INSERT INTO organization_feature_flags (
-        organization_id, feature_key, enabled, enabled_at, enabled_by
-    ) VALUES (
-        p_organization_id, p_feature_key, false, NOW(), p_user_id
-    )
-    ON CONFLICT (organization_id, feature_key) DO UPDATE SET
-        enabled = false,
-        updated_at = NOW();
-    
-    
-    RETURN jsonb_build_object('success', true, 'feature', p_feature_key, 'message', 'Feature disabled');
-END;
-$$;
-
---
--- Name: enable_feature(uuid, character varying, uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.enable_feature(p_organization_id uuid, p_feature_key character varying, p_user_id uuid, p_acknowledge_beta boolean DEFAULT false) RETURNS jsonb
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    v_feature RECORD;
-    v_result JSONB;
-BEGIN
-    -- Get feature info
-    SELECT * INTO v_feature
-    FROM feature_registry
-    WHERE feature_key = p_feature_key;
-    
-    -- Feature doesn't exist
-    IF v_feature IS NULL THEN
-        RETURN jsonb_build_object('success', false, 'error', 'Feature not found');
-    END IF;
-    
-    -- Can't enable coming soon features
-    IF v_feature.status = 'coming_soon' THEN
-        RETURN jsonb_build_object(
-            'success', false, 
-            'error', 'This feature is coming soon and cannot be enabled yet',
-            'stable_version', v_feature.stable_version
-        );
-    END IF;
-    
-    -- Can't enable deprecated features
-    IF v_feature.status = 'deprecated' THEN
-        RETURN jsonb_build_object('success', false, 'error', 'This feature has been deprecated');
-    END IF;
-    
-    -- Beta/Alpha features require acknowledgment
-    IF v_feature.status IN ('beta', 'alpha') AND NOT p_acknowledge_beta THEN
-        RETURN jsonb_build_object(
-            'success', false,
-            'error', 'Beta acknowledgment required',
-            'requires_acknowledgment', true,
-            'status', v_feature.status,
-            'stable_version', v_feature.stable_version,
-            'message', format(
-                'This feature is in %s. It may have bugs or change significantly. ' ||
-                'It will become stable in version %s. Do you want to enable it anyway?',
-                upper(v_feature.status),
-                COALESCE(v_feature.stable_version, 'a future release')
-            )
-        );
-    END IF;
-    
-    -- Enable the feature
-    INSERT INTO organization_feature_flags (
-        organization_id, feature_key, enabled, enabled_at, enabled_by,
-        beta_acknowledged, beta_acknowledged_at, beta_acknowledged_by
-    ) VALUES (
-        p_organization_id, p_feature_key, true, NOW(), p_user_id,
-        v_feature.status IN ('beta', 'alpha'), 
-        CASE WHEN v_feature.status IN ('beta', 'alpha') THEN NOW() END,
-        CASE WHEN v_feature.status IN ('beta', 'alpha') THEN p_user_id END
-    )
-    ON CONFLICT (organization_id, feature_key) DO UPDATE SET
-        enabled = true,
-        enabled_at = NOW(),
-        enabled_by = p_user_id,
-        beta_acknowledged = COALESCE(organization_feature_flags.beta_acknowledged, v_feature.status IN ('beta', 'alpha')),
-        beta_acknowledged_at = COALESCE(organization_feature_flags.beta_acknowledged_at, 
-            CASE WHEN v_feature.status IN ('beta', 'alpha') THEN NOW() END),
-        beta_acknowledged_by = COALESCE(organization_feature_flags.beta_acknowledged_by,
-            CASE WHEN v_feature.status IN ('beta', 'alpha') THEN p_user_id END),
-        updated_at = NOW();
-    
-    
-    RETURN jsonb_build_object(
-        'success', true,
-        'feature', p_feature_key,
-        'status', v_feature.status,
-        'message', CASE 
-            WHEN v_feature.status = 'beta' THEN 'Feature enabled (Beta)'
-            WHEN v_feature.status = 'alpha' THEN 'Feature enabled (Alpha - use with caution)'
-            ELSE 'Feature enabled'
-        END
-    );
-END;
-$$;
-
---
 -- Name: find_category_matches(uuid, text, text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1436,47 +1144,6 @@ BEGIN
       AND resource_type = p_resource_type;
     
     RETURN COALESCE(v_policy.redacted_fields, ARRAY[]::TEXT[]);
-END;
-$$;
-
---
--- Name: get_organization_features(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.get_organization_features(p_organization_id uuid) RETURNS TABLE(feature_key character varying, feature_name character varying, description text, category character varying, status character varying, icon character varying, badge_text character varying, badge_color character varying, is_enabled boolean, can_enable boolean, can_disable boolean, requires_beta_ack boolean, beta_acknowledged boolean, stable_version character varying, docs_url character varying)
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    RETURN QUERY
-    SELECT 
-        r.feature_key,
-        r.feature_name,
-        r.description,
-        r.category,
-        r.status,
-        r.icon,
-        r.badge_text,
-        r.badge_color,
-        COALESCE(f.enabled, r.default_enabled) as is_enabled,
-        r.status NOT IN ('coming_soon', 'deprecated') as can_enable,
-        r.can_disable,
-        r.status IN ('beta', 'alpha') as requires_beta_ack,
-        COALESCE(f.beta_acknowledged, false) as beta_acknowledged,
-        r.stable_version,
-        r.docs_url
-    FROM feature_registry r
-    LEFT JOIN organization_feature_flags f 
-        ON r.feature_key = f.feature_key 
-        AND f.organization_id = p_organization_id
-    ORDER BY 
-        CASE r.category
-            WHEN 'core' THEN 1
-            WHEN 'standard' THEN 2
-            WHEN 'advanced' THEN 3
-            WHEN 'enterprise' THEN 4
-            WHEN 'experimental' THEN 5
-        END,
-        r.feature_name;
 END;
 $$;
 
@@ -1901,39 +1568,25 @@ CREATE FUNCTION public.item_links_audit() RETURNS trigger
     LANGUAGE plpgsql
     AS $_$
 DECLARE
-  v_row     public.item_links;
-  v_actor   text := NULLIF(current_setting('aegis.actor_user_id', true), '');
-  v_user_id uuid;
-  v_email   text;
-  v_name    text;
-  v_ip      text := NULLIF(current_setting('aegis.actor_ip', true), '');
-  v_reason  text := NULLIF(left(current_setting('aegis.actor_reason', true), 255), '');
-  v_extra   jsonb;
+  v_row    public.item_links;
+  v_actor  text := NULLIF(current_setting('aegis.actor_user_id', true), '');
+  v_reason text := NULLIF(left(current_setting('aegis.actor_reason', true), 255), '');
+  v_extra  jsonb;
 BEGIN
   IF TG_OP = 'INSERT' THEN v_row := NEW; ELSE v_row := OLD; END IF;
-
-  IF v_actor ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-    SELECT ac.id, ac.email, ac.name INTO v_user_id, v_email, v_name
-      FROM public.accounts ac WHERE ac.id = v_actor::uuid;
+  IF v_actor !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    v_actor := NULL;
   END IF;
-
   v_extra := CASE WHEN v_reason IS NULL THEN NULL ELSE jsonb_build_object('reason', v_reason) END;
 
-  INSERT INTO public.audit_log (
-    organization_id, actor_type, user_id, actor_email, actor_name, actor_ip,
-    action, action_category, entity_type, entity_id, entity_name,
-    old_values, new_values, success)
-  VALUES (
-    v_row.organization_id,
-    CASE WHEN v_user_id IS NULL THEN 'system' ELSE 'user' END,
-    v_user_id, v_email, COALESCE(NULLIF(v_name, ''), v_email), left(v_ip, 45),
+  PERFORM public.aegis_write_audit(
+    v_row.organization_id, v_actor::uuid,
     CASE WHEN TG_OP = 'INSERT' THEN 'item_link.add' ELSE 'item_link.remove' END,
     CASE WHEN TG_OP = 'INSERT' THEN 'create' ELSE 'delete' END,
-    'item_link', v_row.id,
-    left(v_row.a_type || ' ' || v_row.a_id || ' <-> ' || v_row.b_type || ' ' || v_row.b_id, 255),
+    'item_link', v_row.id::text,
+    v_row.a_type || ' ' || v_row.a_id || ' <-> ' || v_row.b_type || ' ' || v_row.b_id,
     CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(v_row) END,
-    CASE WHEN TG_OP = 'INSERT' THEN to_jsonb(v_row) || COALESCE(v_extra, '{}'::jsonb) ELSE v_extra END,
-    true);
+    CASE WHEN TG_OP = 'INSERT' THEN to_jsonb(v_row) || COALESCE(v_extra, '{}'::jsonb) ELSE v_extra END);
   RETURN NULL;
 END;
 $_$;
@@ -2646,109 +2299,6 @@ END;
 $$;
 
 --
--- Name: verify_audit_log_chain(bigint); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.verify_audit_log_chain(p_from_seq bigint DEFAULT NULL::bigint) RETURNS TABLE(ok boolean, checked_rows bigint, unchained_legacy_rows bigint, chain_start_seq bigint, chain_end_seq bigint, first_break_id uuid, first_break_seq bigint, first_break_created_at timestamp with time zone, first_break_reason text)
-    LANGUAGE plpgsql STABLE
-    AS $$
-DECLARE
-  r              audit_log;
-  v_expected     varchar(64);
-  v_checked      bigint := 0;
-  v_legacy       bigint;
-  v_start        bigint;
-  v_end          bigint;
-  v_break_id     uuid;
-  v_break_seq    bigint;
-  v_break_at     timestamptz;
-  v_break_reason text;
-  v_recomputed   varchar(64);
-BEGIN
-  SELECT COUNT(*) INTO v_legacy FROM audit_log WHERE hash_version = 0;
-
-  -- Where to start, and what previous_hash the first inspected row must carry.
-  IF p_from_seq IS NULL THEN
-    -- Whole chain: the first chained row is the genesis and must have no
-    -- predecessor.
-    v_expected := NULL;
-  ELSE
-    -- Partial verification from a known-good point: trust that row's own
-    -- previous_hash as the seed. Content hashes are still checked.
-    SELECT previous_hash INTO v_expected
-      FROM audit_log
-     WHERE hash_version >= 1 AND chain_seq >= p_from_seq
-     ORDER BY chain_seq
-     LIMIT 1;
-  END IF;
-
-  FOR r IN
-    SELECT *
-      FROM audit_log
-     WHERE hash_version >= 1
-       AND (p_from_seq IS NULL OR chain_seq >= p_from_seq)
-     ORDER BY chain_seq
-  LOOP
-    IF v_start IS NULL THEN
-      v_start := r.chain_seq;
-    END IF;
-    v_end     := r.chain_seq;
-    v_checked := v_checked + 1;
-
-    IF r.hash_version <> 1 THEN
-      v_break_id     := r.id;
-      v_break_seq    := r.chain_seq;
-      v_break_at     := r.created_at;
-      v_break_reason := format('unsupported_hash_version: row carries hash_version %s, this verifier knows v1', r.hash_version);
-      EXIT;
-    END IF;
-
-    -- (a) The link. Catches a DELETED row: the successor still points at the
-    --     hash of a row that is no longer in front of it.
-    IF r.previous_hash IS DISTINCT FROM v_expected THEN
-      v_break_id     := r.id;
-      v_break_seq    := r.chain_seq;
-      v_break_at     := r.created_at;
-      v_break_reason := format(
-        'chain_link_mismatch: row previous_hash=%s but predecessor record_hash=%s (a row before this one was removed or altered)',
-        COALESCE(r.previous_hash, '<genesis>'), COALESCE(v_expected, '<genesis>'));
-      EXIT;
-    END IF;
-
-    -- (b) The content. Catches an EDITED row.
-    v_recomputed := audit_log_record_hash(r);
-    IF v_recomputed <> r.record_hash THEN
-      v_break_id     := r.id;
-      v_break_seq    := r.chain_seq;
-      v_break_at     := r.created_at;
-      v_break_reason := format(
-        'record_hash_mismatch: stored=%s recomputed=%s (this row''s contents were altered)',
-        r.record_hash, v_recomputed);
-      EXIT;
-    END IF;
-
-    v_expected := r.record_hash;
-  END LOOP;
-
-  RETURN QUERY SELECT
-    v_break_reason IS NULL,
-    v_checked,
-    v_legacy,
-    v_start,
-    v_end,
-    v_break_id,
-    v_break_seq,
-    v_break_at,
-    v_break_reason;
-END $$;
-
---
--- Name: FUNCTION verify_audit_log_chain(p_from_seq bigint); Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON FUNCTION public.verify_audit_log_chain(p_from_seq bigint) IS 'Walks the audit_log hash chain in chain_seq order and returns the FIRST break with its row id, chain_seq, created_at and reason (chain_link_mismatch | record_hash_mismatch | unsupported_hash_version). Rows written before migration 098 (hash_version 0) are counted separately, never treated as verified. Pass p_from_seq to verify a suffix from a known-good point.';
-
---
 -- Name: aegis_account_details; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2859,6 +2409,15 @@ CREATE TABLE public.aegis_asset_groups (
     CONSTRAINT aegis_asset_groups_membership_type_check CHECK ((membership_type = ANY (ARRAY['assigned'::text, 'dynamic'::text]))),
     CONSTRAINT aegis_asset_groups_refresh_interval_positive CHECK (((refresh_interval_minutes IS NULL) OR (refresh_interval_minutes > 0))),
     CONSTRAINT aegis_asset_groups_rule_logic_check CHECK ((rule_logic = ANY (ARRAY['and'::text, 'or'::text])))
+);
+
+--
+-- Name: aegis_audit_cascades; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aegis_audit_cascades (
+    audit_log_id uuid NOT NULL,
+    cascade_id uuid NOT NULL
 );
 
 --
@@ -3632,17 +3191,6 @@ COMMENT ON COLUMN public.assets.owned_by_company_id IS 'The company that owns an
 COMMENT ON COLUMN public.assets.ownership_ends_on IS 'When a lease or rental ends, or a vendor takes the asset back; empty for owned assets.';
 
 --
--- Name: audit_log_chain_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.audit_log_chain_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
---
 -- Name: backlog_comments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4165,34 +3713,6 @@ CREATE TABLE public.email_queue (
     related_id uuid,
     metadata jsonb DEFAULT '{}'::jsonb,
     message_id character varying(255),
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
---
--- Name: feature_registry; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.feature_registry (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    feature_key character varying(100) NOT NULL,
-    feature_name character varying(200) NOT NULL,
-    description text,
-    category character varying(50) NOT NULL,
-    status character varying(20) DEFAULT 'coming_soon'::character varying NOT NULL,
-    introduced_version character varying(20),
-    stable_version character varying(20),
-    deprecated_version character varying(20),
-    icon character varying(50),
-    badge_text character varying(50),
-    badge_color character varying(20) DEFAULT 'gray'::character varying,
-    depends_on text[],
-    conflicts_with text[],
-    default_enabled boolean DEFAULT false,
-    can_disable boolean DEFAULT true,
-    requires_restart boolean DEFAULT false,
-    docs_url character varying(500),
-    changelog_url character varying(500),
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
 );
@@ -4806,25 +4326,6 @@ CREATE TABLE public.organization_domains (
     auto_approve_users boolean DEFAULT true,
     description text,
     is_primary boolean DEFAULT false,
-    created_at timestamp with time zone DEFAULT now(),
-    updated_at timestamp with time zone DEFAULT now()
-);
-
---
--- Name: organization_feature_flags; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.organization_feature_flags (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    feature_key character varying(100) NOT NULL,
-    enabled boolean NOT NULL,
-    enabled_at timestamp with time zone,
-    enabled_by uuid,
-    beta_acknowledged boolean DEFAULT false,
-    beta_acknowledged_at timestamp with time zone,
-    beta_acknowledged_by uuid,
-    notes text,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now()
 );
@@ -6130,6 +5631,13 @@ ALTER TABLE ONLY public.aegis_asset_groups
     ADD CONSTRAINT aegis_asset_groups_pkey PRIMARY KEY (id);
 
 --
+-- Name: aegis_audit_cascades aegis_audit_cascades_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_audit_cascades
+    ADD CONSTRAINT aegis_audit_cascades_pkey PRIMARY KEY (audit_log_id);
+
+--
 -- Name: aegis_builtin_groups aegis_builtin_groups_org_builtin_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6410,13 +5918,6 @@ ALTER TABLE ONLY public.assets
     ADD CONSTRAINT assets_pkey PRIMARY KEY (id);
 
 --
--- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.audit_log
-    ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
-
---
 -- Name: backlog_comments backlog_comments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6604,20 +6105,6 @@ ALTER TABLE ONLY public.email_attempts
 
 ALTER TABLE ONLY public.email_queue
     ADD CONSTRAINT email_queue_pkey PRIMARY KEY (id);
-
---
--- Name: feature_registry feature_registry_feature_key_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.feature_registry
-    ADD CONSTRAINT feature_registry_feature_key_key UNIQUE (feature_key);
-
---
--- Name: feature_registry feature_registry_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.feature_registry
-    ADD CONSTRAINT feature_registry_pkey PRIMARY KEY (id);
 
 --
 -- Name: folder_permissions folder_permissions_folder_id_role_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -6856,20 +6343,6 @@ ALTER TABLE ONLY public.organization_domains
 
 ALTER TABLE ONLY public.organization_domains
     ADD CONSTRAINT organization_domains_pkey PRIMARY KEY (id);
-
---
--- Name: organization_feature_flags organization_feature_flags_organization_id_feature_key_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_feature_flags
-    ADD CONSTRAINT organization_feature_flags_organization_id_feature_key_key UNIQUE (organization_id, feature_key);
-
---
--- Name: organization_feature_flags organization_feature_flags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_feature_flags
-    ADD CONSTRAINT organization_feature_flags_pkey PRIMARY KEY (id);
 
 --
 -- Name: password_setup_tokens password_setup_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -7426,6 +6899,12 @@ CREATE INDEX api_key_usage_logs_2026_11_api_key_id_created_at_idx ON public.api_
 CREATE INDEX api_key_usage_logs_2026_11_organization_id_created_at_idx ON public.api_key_usage_logs_2026_11 USING btree (organization_id, created_at DESC);
 
 --
+-- Name: idx_aegis_audit_cascades_cascade; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_aegis_audit_cascades_cascade ON public.aegis_audit_cascades USING btree (cascade_id);
+
+--
 -- Name: idx_ai_chat_messages_kb_gap; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7670,54 +7149,6 @@ CREATE INDEX idx_assets_subtype ON public.assets USING btree (subtype_id);
 --
 
 CREATE INDEX idx_assets_type ON public.assets USING btree (type_id);
-
---
--- Name: idx_audit_log_actor_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_log_actor_type ON public.audit_log USING btree (actor_type);
-
---
--- Name: idx_audit_log_cascade; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_log_cascade ON public.audit_log USING btree (revoked_by_cascade_id) WHERE (revoked_by_cascade_id IS NOT NULL);
-
---
--- Name: idx_audit_log_chain_seq; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX idx_audit_log_chain_seq ON public.audit_log USING btree (chain_seq);
-
---
--- Name: idx_audit_log_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_log_created ON public.audit_log USING btree (created_at);
-
---
--- Name: idx_audit_log_entity; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_log_entity ON public.audit_log USING btree (entity_type, entity_id);
-
---
--- Name: idx_audit_log_entity_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_log_entity_type ON public.audit_log USING btree (entity_type);
-
---
--- Name: idx_audit_log_org_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_log_org_created ON public.audit_log USING btree (organization_id, created_at DESC);
-
---
--- Name: idx_audit_log_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_audit_log_user_id ON public.audit_log USING btree (user_id);
 
 --
 -- Name: idx_backlog_comments; Type: INDEX; Schema: public; Owner: -
@@ -8048,18 +7479,6 @@ CREATE INDEX idx_email_queue_retry ON public.email_queue USING btree (status, ne
 --
 
 CREATE INDEX idx_email_queue_status ON public.email_queue USING btree (status);
-
---
--- Name: idx_feature_registry_category; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_feature_registry_category ON public.feature_registry USING btree (category);
-
---
--- Name: idx_feature_registry_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_feature_registry_status ON public.feature_registry USING btree (status);
 
 --
 -- Name: idx_folder_permissions_folder; Type: INDEX; Schema: public; Owner: -
@@ -8420,18 +7839,6 @@ CREATE INDEX idx_org_domains_org ON public.organization_domains USING btree (org
 --
 
 CREATE INDEX idx_org_domains_type ON public.organization_domains USING btree (domain_type);
-
---
--- Name: idx_org_feature_flags_feature; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_org_feature_flags_feature ON public.organization_feature_flags USING btree (feature_key);
-
---
--- Name: idx_org_feature_flags_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_org_feature_flags_org ON public.organization_feature_flags USING btree (organization_id);
 
 --
 -- Name: idx_projects_contact; Type: INDEX; Schema: public; Owner: -
@@ -9250,6 +8657,18 @@ CREATE TRIGGER kb_articles_assessment_hash_trg BEFORE INSERT OR UPDATE OF assess
 CREATE TRIGGER ticket_status_change_trigger BEFORE UPDATE OF status_id ON public.tickets FOR EACH ROW WHEN ((old.status_id IS DISTINCT FROM new.status_id)) EXECUTE FUNCTION public.handle_ticket_status_change();
 
 --
+-- Name: aegis_audit_cascades trg_aegis_audit_cascades_no_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_aegis_audit_cascades_no_change BEFORE DELETE OR UPDATE ON public.aegis_audit_cascades FOR EACH ROW EXECUTE FUNCTION public.aegis_audit_cascades_reject_change();
+
+--
+-- Name: aegis_audit_cascades trg_aegis_audit_cascades_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_aegis_audit_cascades_no_truncate BEFORE TRUNCATE ON public.aegis_audit_cascades FOR EACH STATEMENT EXECUTE FUNCTION public.aegis_audit_cascades_reject_change();
+
+--
 -- Name: ai_prompt_versions trg_ai_prompt_versions_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -9260,30 +8679,6 @@ CREATE TRIGGER trg_ai_prompt_versions_immutable BEFORE DELETE OR UPDATE ON publi
 --
 
 CREATE TRIGGER trg_ai_prompt_versions_no_truncate BEFORE TRUNCATE ON public.ai_prompt_versions FOR EACH STATEMENT EXECUTE FUNCTION public.ai_prompt_versions_immutable();
-
---
--- Name: audit_log trg_audit_log_chain; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_audit_log_chain BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_chain_before_insert();
-
---
--- Name: audit_log trg_audit_log_no_delete; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_audit_log_no_delete BEFORE DELETE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_reject_mutation();
-
---
--- Name: audit_log trg_audit_log_no_truncate; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_audit_log_no_truncate BEFORE TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION public.audit_log_reject_truncate();
-
---
--- Name: audit_log trg_audit_log_no_update; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_audit_log_no_update BEFORE UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_reject_mutation();
 
 --
 -- Name: tickets trg_compute_scheduling_active_from; Type: TRIGGER; Schema: public; Owner: -
@@ -9494,6 +8889,20 @@ ALTER TABLE ONLY public.aegis_asset_groups
 
 ALTER TABLE ONLY public.aegis_asset_groups
     ADD CONSTRAINT aegis_asset_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_audit_cascades aegis_audit_cascades_audit_log_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_audit_cascades
+    ADD CONSTRAINT aegis_audit_cascades_audit_log_id_fkey FOREIGN KEY (audit_log_id) REFERENCES public.audit_logs(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_audit_cascades aegis_audit_cascades_cascade_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_audit_cascades
+    ADD CONSTRAINT aegis_audit_cascades_cascade_id_fkey FOREIGN KEY (cascade_id) REFERENCES public.cascade_revocation_queue(id) ON DELETE RESTRICT;
 
 --
 -- Name: aegis_builtin_groups aegis_builtin_groups_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9839,13 +9248,6 @@ ALTER TABLE ONLY public.assets
     ADD CONSTRAINT assets_type_id_fkey FOREIGN KEY (type_id) REFERENCES public.asset_types(id);
 
 --
--- Name: audit_log audit_log_revoked_by_cascade_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.audit_log
-    ADD CONSTRAINT audit_log_revoked_by_cascade_id_fkey FOREIGN KEY (revoked_by_cascade_id) REFERENCES public.audit_log(id);
-
---
 -- Name: backlog_comments backlog_comments_backlog_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9871,7 +9273,7 @@ ALTER TABLE ONLY public.cascade_revocation_queue
 --
 
 ALTER TABLE ONLY public.cascade_revocation_queue
-    ADD CONSTRAINT cascade_revocation_queue_cascade_audit_id_fkey FOREIGN KEY (cascade_audit_id) REFERENCES public.audit_log(id);
+    ADD CONSTRAINT cascade_revocation_queue_cascade_audit_id_fkey FOREIGN KEY (cascade_audit_id) REFERENCES public.audit_logs(id) ON DELETE RESTRICT;
 
 --
 -- Name: cascade_revocation_queue cascade_revocation_queue_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10714,13 +10116,6 @@ ALTER TABLE ONLY public.organization_domains
     ADD CONSTRAINT organization_domains_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
--- Name: organization_feature_flags organization_feature_flags_feature_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_feature_flags
-    ADD CONSTRAINT organization_feature_flags_feature_key_fkey FOREIGN KEY (feature_key) REFERENCES public.feature_registry(feature_key) ON DELETE CASCADE;
-
---
 -- Name: projects projects_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11524,18 +10919,3 @@ INSERT INTO public.ticket_status_templates (id, name, color, icon, description, 
 INSERT INTO public.ticket_status_templates (id, name, color, icon, description, base_status, sla_paused, is_default, is_system, sort_order) VALUES ('1c9cd5a1-a31c-46ef-b184-73d3e1b18cb7', 'Resolved', '#22c55e', 'check-circle', 'Issue resolved, awaiting confirmation', 'closed', false, false, true, 70) ON CONFLICT (name) DO NOTHING;
 INSERT INTO public.ticket_status_templates (id, name, color, icon, description, base_status, sla_paused, is_default, is_system, sort_order) VALUES ('de52cd7e-371d-4434-84a6-d485c5812e44', 'Closed', '#64748b', 'check', 'Ticket complete', 'closed', false, false, true, 80) ON CONFLICT (name) DO NOTHING;
 INSERT INTO public.ticket_status_templates (id, name, color, icon, description, base_status, sla_paused, is_default, is_system, sort_order) VALUES ('1e774140-6f45-462b-bdb4-e0ea84b23715', 'Cancelled', '#374151', 'x-circle', 'Ticket cancelled or aborted', 'closed', false, false, false, 90) ON CONFLICT (name) DO NOTHING;
-
-
--- audit_log ACL (migration 099, section 5): UPDATE / DELETE / TRUNCATE are
--- revoked from PUBLIC and from the table owner, whoever that is on this
--- install. The triggers are the other layer; neither is relied on alone.
---
-
-REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_log FROM PUBLIC;
-
-DO $$
-BEGIN
-  EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_log FROM %I',
-                 pg_catalog.pg_get_userbyid((SELECT relowner FROM pg_catalog.pg_class
-                                              WHERE oid = 'public.audit_log'::pg_catalog.regclass)));
-END $$;

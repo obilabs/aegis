@@ -250,8 +250,11 @@ member and fails if one answers with data.
 
 System in `lib/features.ts`. Categories: core, standard, advanced, enterprise, experimental. Maturity is `FeatureMaturity` from `@obilabs/core`: stable, preview, experimental (preview and experimental ask for an acknowledgement before they turn on). A feature that is not built is not in the list: there is no "coming soon".
 
-- DB tables: `feature_flags` + `organization_feature_flags` (per-org enable/disable
-  state — there is no `feature_flag_overrides` table)
+- The registry is code (`FEATURES`, checked by core's `defineFeatures()` in
+  `lib/feature-flags.ts`); the organization's choices are core's
+  `feature_flags` rows (`is_enabled`, `updated_by`). No row = the feature's
+  default. Read with `isFeatureOn()`, write with `setFeature()`; there is no
+  registry table.
 - API: `/api/features`, `/api/features/enable`, `/api/features/disable`
 - Single-tenant: flags apply to the one organization in this install
 
@@ -313,7 +316,7 @@ Customers CAN submit tickets. No invoicing -- export time entries for external b
 member is a person (`person_id`, RESTRICT), never an account. There is no
 `is_active` and no stored member count: inactive means removed. Members are
 added and removed ONLY through `aegis_add_group_member` /
-`aegis_remove_group_member` (hard DELETE plus an `audit_log` row holding the
+`aegis_remove_group_member` (hard DELETE plus an `audit_logs` row holding the
 removed row); `aegis_evaluate_group` applies the rules through them, and
 `aegis_delete_group` removes each member audited before deleting.
 `lib/groups-static.test.ts` fails on any other DELETE from `group_members`.
@@ -596,6 +599,14 @@ holding `admin:full` does not count). Check a permission with
 core does not know. Audit actions are `thing.verb`
 (`lib/audit-action-names.test.ts`).
 
+**Audit log** is core's `audit_logs` (append-only, hash-chained by core's
+triggers). Write through `lib/audit.ts` only: `logAudit()` (fire and
+forget) or `logAuditOnClient()` inside a transaction. The actor is an
+`account`, an `api_key` (vendor and MTP pairing keys also record the asserted
+person and action ticket; build it with `apiAuditActor()`), or `system`.
+Names are never stored; the Activity Log reads them with
+`person_display_name()`. See `docs/AUDIT_LOG_INTEGRITY.md`.
+
 **Don't:**
 - Inline-check `permissions.includes(...)` in a v1 handler. Use
   `requireScope(req, 'tickets:read')` — `hasPermission()` resolves the
@@ -785,8 +796,10 @@ archived) and migration 093 for the schema surface.
   paths (future) reject pre-cascade tokens without waiting for TTL.
 - `cascade_revocation_queue` — 60-second undo window; visible-banner
   pattern beats muscle-memory "are-you-sure?" modals (design D7).
-- `audit_log.revoked_by_cascade_id` — child cascade rows link back to
-  the parent event. One transaction, one traceable audit chain.
+- `aegis_audit_cascades (audit_log_id, cascade_id)` — each child cascade
+  row in core `audit_logs` is linked to its `cascade_revocation_queue` row,
+  whose `cascade_audit_id` is the parent event. One transaction, one
+  traceable audit chain.
 - Disabling an account = core status `suspended` (with the reason) and its
   `auth_sessions` deleted. `lib/cascade-revoke.test.ts` holds the
   one-transaction contract.
@@ -822,9 +835,8 @@ pattern cannot recur.
   audit-log-then-revoke invariant.
 - Log audit events for cascade children via `logAudit()` (async
   fire-and-forget). Cascade log rows are INSERTed inside the same
-  transaction as the row they describe, linked via
-  `revoked_by_cascade_id`. Use raw `client.query()` inside
-  `commitCascade()`.
+  transaction as the row they describe with `logAuditOnClient(client, …)`,
+  which returns the row id, and linked in `aegis_audit_cascades`.
 
 **Do:**
 
@@ -857,7 +869,7 @@ pattern cannot recur.
 - Create dependencies to aegis-mtp or other apps
 - Use `dangerouslySetInnerHTML` or assign `innerHTML` directly — render rich text with `<SafeHtml>` (`components/SafeHtml.tsx`), which applies `toSafeHtml` from `lib/article-render.ts`; `lib/safe-html-usage.test.ts` enforces it
 - Let account creation carry an admin role, or let a non-admin grant/change admin access — the policy is `lib/role-grants.ts` plus core's grant triggers (Principle 1), covered by `app/api/portal/users/role-grants.test.ts`
-- Name a retired table (`users`, `contacts`, `"user"`, `"session"`, `"account"`, `user_roles`) in SQL — `lib/core-table-names.test.ts` fails
+- Name a retired table (`users`, `contacts`, `"user"`, `"session"`, `"account"`, `user_roles`, `audit_log`, `organization_feature_flags`, `feature_registry`) in SQL — `lib/core-table-names.test.ts` fails
 - Add a column or trigger to a core table — put it on an `aegis_*` side table (`check-core` fails)
 
 ## KB seeding is part of every user-facing feature (added 2026-07-18)

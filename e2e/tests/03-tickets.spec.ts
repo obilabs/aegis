@@ -223,7 +223,7 @@ test('admin assigns the end user ticket to the technician, who works it to close
   const targets = statusChanges.map((e: { new_display: string }) => e.new_display)
   expect(targets).toEqual(expect.arrayContaining(['In Progress', 'Resolved', 'Closed']))
   expect(history.events.some((e: { field_name: string; new_display?: string }) => e.field_name === 'assigned_to' && e.new_display === `${TECH.first} ${TECH.last}`)).toBeTruthy()
-  expect(Number(sql(`SELECT COUNT(*) FROM audit_log WHERE entity_id = '${id}'`))).toBeGreaterThanOrEqual(3)
+  expect(Number(sql(`SELECT COUNT(*) FROM audit_logs WHERE target_id = '${id}'`))).toBeGreaterThanOrEqual(3)
 
   // Reassignment is still a triage action for a technician.
   const reassign = await tech.request.patch(`/api/portal/tickets/${id}`, { headers: { origin: ORIGIN }, data: { assigned_to: '' } })
