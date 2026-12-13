@@ -58,6 +58,18 @@ suite('setup completion (database)', () => {
       [accountId],
     )
     expect(owners.rows[0].n).toBe(1)
+
+    // The built-in All staff group exists once, and its one member so far is
+    // the staff person running setup.
+    const groups = await db.query(
+      `SELECT g.id, g.name, g.is_system FROM aegis_builtin_groups b JOIN groups g ON g.id = b.group_id
+        WHERE b.organization_id = $1 AND b.builtin = 'all_staff'`,
+      [orgId],
+    )
+    expect(groups.rows).toHaveLength(1)
+    expect(groups.rows[0]).toMatchObject({ name: 'All staff', is_system: true })
+    const members = await db.query(`SELECT aegis_group_person_ids($1) AS id`, [groups.rows[0].id])
+    expect(members.rows).toHaveLength(1)
   })
 
   it('closes setup once, at the end', async () => {

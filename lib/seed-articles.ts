@@ -19,9 +19,9 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
   {
     slug: 'aegis-guide-people-access',
     name: 'People and access',
-    description: 'Contacts, users, companies, roles and sign-in.',
+    description: 'Contacts, users, companies, roles, groups and sign-in.',
     articles: [
-      'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions',
+      'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions', 'aegis-groups',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
       'aegis-request-approvals', 'aegis-services-licenses', 'aegis-license-costs', 'aegis-people-roles-settings',
       'two-factor-and-passkeys', 'aegis-api-key-types',
@@ -142,7 +142,11 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // person suspends their account (`contact-permanent-deletion`); a signed-in
 // session on /api/v1 has its role's permissions and ticket access, and a
 // personal key follows its owner's current role (`aegis-api-key-types`).
-export const CONTENT_VERSION = 37
+// Bumped to 38 (2026-12-13): groups on @obilabs/core. `aegis-groups` added
+// (people and asset groups, rules, the built-in All staff group, removal in
+// the activity log); `aegis-kb-management` lists groups, including All staff,
+// as a private article's audience.
+export const CONTENT_VERSION = 38
 
 interface SystemArticle {
   slug: string
@@ -578,8 +582,9 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><strong>Public</strong> &mdash; Visible to all users, including end users</li>
 <li><strong>Authenticated</strong> &mdash; Visible only to logged-in users</li>
 <li><strong>Internal</strong> &mdash; Visible only to technicians and admins</li>
-<li><strong>Private</strong> &mdash; Visible only to specific roles, departments, companies, or locations</li>
+<li><strong>Private</strong> &mdash; Visible only to the people you choose: groups, roles, departments, companies, locations, job titles or employment types</li>
 </ul>
+<p><strong>Articles for employees only.</strong> <em>Authenticated</em> means anyone who can sign in, which can include customers and other external contacts. For an article every employee may read and no external contact may, make it <strong>Private</strong> and choose the built-in <strong>All staff</strong> group. All staff is kept current automatically, so a new employee can read the article from their first day (see <a href="/portal/kb/aegis-groups">Groups and the All Staff Group</a>).</p>
 
 <h3>Publishing Workflow</h3>
 <ol>
@@ -610,7 +615,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-ai-setup">AI Assistant Setup</a></li>
 <li><a href="/portal/kb/aegis-getting-help">Getting Help &amp; Support</a></li>
 </ul>`,
-    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, managed in Settings > Knowledge Base; who can read an article is set on the article. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (specific roles/departments/companies). Publishing Workflow: Draft then Review then Published. Built-in articles: Settings > Knowledge Base > Built-in articles compares this install with the version you run. The Aegis guide updates itself when Aegis starts after an upgrade. Policy, procedure and training templates are added only when an admin presses Add new templates, because a new policy is published and asks staff to acknowledge it; existing templates are never changed. Saving a change to a built-in article's title, summary or text makes it yours: no later version overwrites it, and it counts as edited here. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
+    contentPlain: `Knowledge Base Management. The Knowledge Base is where your organization's procedures, guides, and solutions live. Categories: organize articles into categories, managed in Settings > Knowledge Base; who can read an article is set on the article. Writing Articles: each has title, summary, content, category, and visibility. Visibility Levels: Public (all users), Authenticated (logged-in only), Internal (technicians and admins), Private (the groups, roles, departments, companies, locations, job titles or employment types you choose). Articles for employees only: Authenticated means anyone who can sign in, which can include customers and other external contacts; for an article every employee may read and no external contact may, make it Private and choose the built-in All staff group, kept current automatically. Publishing Workflow: Draft then Review then Published. Built-in articles: Settings > Knowledge Base > Built-in articles compares this install with the version you run. The Aegis guide updates itself when Aegis starts after an upgrade. Policy, procedure and training templates are added only when an admin presses Add new templates, because a new policy is published and asks staff to acknowledge it; existing templates are never changed. Saving a change to a built-in article's title, summary or text makes it yours: no later version overwrites it, and it counts as edited here. Tips: use descriptive titles, include step-by-step instructions, add summaries, link related articles, keep focused on one topic.`,
   },
   {
     slug: 'aegis-onboarding',
@@ -2182,6 +2187,39 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-related-items">Related Items</a></li>
 </ul>`,
     contentPlain: `People Roles: Which Ones to Track. In Settings > People roles an administrator ticks the people roles the organization keeps track of, then fills them in where they exist; staff can look, only an administrator can change it. Service owner: approves who gets access to a service before they use it. Subject matter expert: knows a service or asset well and answers people's questions before they go to the admins. Site contact: the person to ask about a location. Owner: accountable for an asset, application, service or knowledge base article. Vendor contact: the person to reach at a vendor company. Catalog item owner: approves one catalog item instead of the service owner. The page shows how many people hold each role. License holders are always tracked because they count seats (see Services, applications and licenses). Reporting managers come from each person's manager field and are not a role here. Turning a role off hides it from People panels, Related role choices and listings, and the services and catalog lists; the role cannot be given or taken away until it is turned back on. Service owner off: access requests go to IT for approval. Catalog item owner off: the service owner decides, or IT. Turning off a role with holders asks for confirmation and says how many links are kept but hidden. Nothing is deleted: links stay as they were and show again when the role is turned back on. Each change is recorded in the activity log with before and after. Every role starts on, including on installs from before this setting.`,
+  },
+  {
+    slug: 'aegis-groups',
+    title: 'Groups and the All Staff Group',
+    summary: 'People groups and asset groups, members picked by hand or kept current by rules, and the built-in All staff group for employee-only articles.',
+    content: `<h2>Groups and the All Staff Group</h2>
+<p>A group is a named set of people or assets. Groups let you say "these people" once and use it elsewhere: as the audience of a private knowledge base article, or as the group a delegation rule hands work to. Manage them in <strong>Groups</strong> (people groups need the Groups permissions; asset groups need the Assets permissions).</p>
+
+<h3>Two ways to fill a group</h3>
+<ul>
+<li><strong>Picked by hand</strong> &mdash; you add and remove each member. Use it when membership is a decision, for example a project team.</li>
+<li><strong>From rules</strong> &mdash; members are whoever matches the rules, for example <em>Department is under Engineering</em> and <em>Kind of person is staff</em>. Choose whether all rules must match or any may. <strong>Apply rules now</strong> adds the people who match and removes those who no longer do. A rule on a field that is not offered is ignored rather than guessed at.</li>
+</ul>
+<p>People groups hold people, not sign-in accounts: a person is the same member whether or not they can sign in. Asset groups hold assets and use asset fields (status, type, location, manufacturer and so on).</p>
+
+<h3>The All staff group</h3>
+<p>Every install has one built-in group, <strong>All staff</strong>. Its members are every staff person who has not been deleted, worked out each time it is used, so it is always current: a new employee is in it as soon as they are added, and someone who leaves is out as soon as they are deleted.</p>
+<ul>
+<li><strong>External contacts are never in it</strong> &mdash; customers, vendors and partners, and anyone who signed themselves up with an address outside your organization's domains (they become contacts).</li>
+<li>It cannot be renamed, edited, given rules or hand-picked members, or deleted, so an article that relies on it keeps working.</li>
+<li>Use it as a private article's audience for content every employee may read and no external contact may, such as an internal procedure or a staff handbook page. <em>Authenticated</em> stays as it was: anyone who can sign in.</li>
+</ul>
+
+<h3>Removing members and deleting groups</h3>
+<p>Removing a member removes them outright; there is no "inactive" member. Each removal is recorded in the activity log with who removed whom, from which group and when, including removals made by applying rules. Deleting a group records each member's removal and then the group with its rules. A group that a delegation rule still names cannot be deleted until the rule is changed. A person who belongs to a group cannot be removed from the database while they are a member, so a group never points at nobody; erasing a person's personal data removes their memberships as part of the erasure.</p>
+
+<h3>Related articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-kb-management">Knowledge Base Management</a></li>
+<li><a href="/portal/kb/aegis-roles-permissions">Roles and Permissions</a></li>
+<li><a href="/portal/kb/contact-permanent-deletion">What erasing a person actually removes</a></li>
+</ul>`,
+    contentPlain: `Groups and the All Staff Group. A group is a named set of people or assets, used as the audience of a private knowledge base article or as the group a delegation rule hands work to. Manage them in Groups; people groups need the Groups permissions, asset groups the Assets permissions. Picked by hand: you add and remove each member. From rules: members are whoever matches the rules (for example Department is under Engineering and Kind of person is staff); all rules must match or any may; Apply rules now adds people who match and removes those who no longer do; a rule on a field not offered is ignored. People groups hold people, not sign-in accounts. Asset groups hold assets and use asset fields. The All staff group is built in: every staff person who has not been deleted, worked out each time it is used, so always current. External contacts (customers, vendors, partners, and anyone who signed up with an address outside the organization's domains) are never in it. It cannot be renamed, edited, given rules or hand-picked members, or deleted. Use it as a private article's audience for content every employee may read and no external contact may; Authenticated stays anyone who can sign in. Removing a member removes them outright; each removal, including by rules, is recorded in the activity log with who, whom, which group and when. Deleting a group records each member's removal and then the group with its rules. A group a delegation rule names cannot be deleted until the rule changes. A person in a group cannot be removed from the database while a member; erasing a person removes their memberships.`,
   },
   {
     slug: 'aegis-related-items',

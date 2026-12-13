@@ -199,7 +199,8 @@ jobs:
         # already in the directory is refused and no sign-up lands before
         # setup is complete. lib/account-access.db.test.ts: deleting a person
         # suspends their account; owner-only changes; admin:full keys.
-        # lib/setup-complete.db.test.ts: setup can be retried part-way.
+        # lib/setup-complete.db.test.ts: setup can be retried part-way and
+        # creates the All staff group.
         run: >-
           pnpm exec vitest run lib/role-store.db.test.ts lib/signup-member.db.test.ts
           lib/account-access.db.test.ts lib/setup-complete.db.test.ts
@@ -293,6 +294,13 @@ jobs:
         # (owner, catalog item owner, manager, IT when there is no one or the
         # requester would approve their own); one waiting step per request.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/approval-chain.integration.test.sql
+
+      - name: Groups and All staff
+        # Membership by rules, hand-picked members added and removed through
+        # the audited functions, the built-in All staff group (every staff
+        # person, never a contact; not deletable), RESTRICT on people and
+        # groups, KB articles for a group, asset groups.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/groups.integration.test.sql
 
       - name: A legal hold set during an erasure is seen
         # Two connections: one sets a hold, the other erases, then the hold

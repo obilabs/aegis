@@ -20,6 +20,7 @@ const P1 = '55555555-5555-4555-8555-555555555555'
 const kb: KbViewer = {
   userId: USER, isStaff: false, contactId: null, companyId: null,
   locationId: null, departmentId: null, jobTitleId: null, employmentTypeId: null,
+  groupIds: [],
 }
 const viewer = (perms: Partial<RelatedViewer['perms']>): RelatedViewer => ({
   userId: USER, orgId: ORG, roleNames: ['member'], kb,

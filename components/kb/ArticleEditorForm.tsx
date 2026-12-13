@@ -45,6 +45,7 @@ export interface ArticleInitial {
   visible_to_departments: string[] | null
   visible_to_job_titles: string[] | null
   visible_to_employment_types: string[] | null
+  visible_to_groups?: string[] | null
   required_for_audience_kind: AudienceKind | string | null
   required_for_roles: string[] | null
   required_for_companies: string[] | null
@@ -110,6 +111,7 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
   const [visibleToDepartments, setVisibleToDepartments] = useState<string[]>(initial?.visible_to_departments || [])
   const [visibleToJobTitles, setVisibleToJobTitles] = useState<string[]>(initial?.visible_to_job_titles || [])
   const [visibleToEmploymentTypes, setVisibleToEmploymentTypes] = useState<string[]>(initial?.visible_to_employment_types || [])
+  const [visibleToGroups, setVisibleToGroups] = useState<string[]>(initial?.visible_to_groups || [])
   const [audienceError, setAudienceError] = useState<string | null>(null)
 
   // Acknowledgment audience targeting (policy-audience migration 081)
@@ -186,7 +188,8 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
     if (visibility === 'private') {
       const totalAudience =
         visibleToRoles.length + visibleToCompanies.length + visibleToLocations.length +
-        visibleToDepartments.length + visibleToJobTitles.length + visibleToEmploymentTypes.length
+        visibleToDepartments.length + visibleToJobTitles.length + visibleToEmploymentTypes.length +
+        visibleToGroups.length
       if (totalAudience === 0) {
         setAudienceError('Private articles must have at least one audience rule')
         setError('Private articles must have at least one audience rule')
@@ -230,6 +233,7 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
       visible_to_departments: visibility === 'private' ? visibleToDepartments : [],
       visible_to_job_titles: visibility === 'private' ? visibleToJobTitles : [],
       visible_to_employment_types: visibility === 'private' ? visibleToEmploymentTypes : [],
+      visible_to_groups: visibility === 'private' ? visibleToGroups : [],
       required_for_audience_kind: ackTargetingApplies ? audienceKind : undefined,
       required_for_roles: audienceKind === 'targeted' ? requiredForRoles : [],
       required_for_companies: audienceKind === 'targeted' ? requiredForCompanies : [],
@@ -531,12 +535,14 @@ export default function ArticleEditorForm({ mode, initial, detailSlug }: Props) 
         visibleToDepartments={visibleToDepartments}
         visibleToJobTitles={visibleToJobTitles}
         visibleToEmploymentTypes={visibleToEmploymentTypes}
+        visibleToGroups={visibleToGroups}
         onVisibleToRolesChange={setVisibleToRoles}
         onVisibleToCompaniesChange={setVisibleToCompanies}
         onVisibleToLocationsChange={setVisibleToLocations}
         onVisibleToDepartmentsChange={setVisibleToDepartments}
         onVisibleToJobTitlesChange={setVisibleToJobTitles}
         onVisibleToEmploymentTypesChange={setVisibleToEmploymentTypes}
+        onVisibleToGroupsChange={setVisibleToGroups}
         validationError={audienceError}
       />
 

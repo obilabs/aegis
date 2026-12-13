@@ -306,6 +306,38 @@ impersonation).
 
 Customers CAN submit tickets. No invoicing -- export time entries for external billing.
 
+## Groups
+
+**People groups are core's** `groups` / `group_members` / `group_rules`
+(`membership_type` `assigned` | `dynamic`, `rule_logic` `and` | `or`). A
+member is a person (`person_id`, RESTRICT), never an account. There is no
+`is_active` and no stored member count: inactive means removed. Members are
+added and removed ONLY through `aegis_add_group_member` /
+`aegis_remove_group_member` (hard DELETE plus an `audit_log` row holding the
+removed row); `aegis_evaluate_group` applies the rules through them, and
+`aegis_delete_group` removes each member audited before deleting.
+`lib/groups-static.test.ts` fails on any other DELETE from `group_members`.
+Rule fields are a whitelist (`aegis_group_rule_fields()`, mirrored by
+`lib/group-fields.ts`; `lib/group-fields.test.ts`).
+
+**All staff** is the one built-in group (`aegis_builtin_groups`, created by
+`ensureBuiltInGroups` at setup and every startup). Its members are computed,
+never stored: every `staff` person not deleted. Read any group's members with
+`aegis_group_person_ids(group)` and a person's groups with
+`aegis_person_group_ids(person)`; never read `group_members` directly for
+membership. It cannot be deleted (RESTRICT from `aegis_builtin_groups`, and
+`aegis_delete_group` refuses); renaming and editing are refused in the routes
+(`lib/group-routes.ts`), because core tables take no Aegis trigger. A KB
+article's group audience is `kb_articles.visible_to_groups` (private
+visibility), checked in both `search_kb_articles_for_user` and
+`kbVisibilityPredicate`.
+
+**Asset groups stay Aegis-only**: `aegis_asset_groups`,
+`aegis_asset_group_members`, `aegis_asset_group_rules`, same functions with
+`asset` in the name. Routes for both kinds are one set of handlers
+(`lib/group-routes.ts`) under `/api/portal/groups` and
+`/api/portal/asset-groups`; each route file checks the permission first.
+
 ## MTP pairing model (unified into api_keys 2026-06-09)
 
 External MSPs running Aegis MTP poll this client via `/api/v1/mtp/*`
@@ -408,6 +440,7 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | `lib/roles.ts` | Roles: `STARTING_ROLES` (core built-in roles + HR), shape `{ permissions, ticket_access }`, `permits()`, `canTriage()`, the SQL helpers (`roleShapeSql`, `accountIsAdminSql`, `accountCanTriageSql`). Client-safe (no DB) |
 | `lib/role-store.ts` | Every write to roles and grants: `saveRolePermissions`, `syncBuiltInRoles` (setup and every startup), `grantBootstrapOwner`, `grantSignupMember`, `setAccountRoles` |
 | `lib/person-erasure.ts` | Erasing a person (`aegis_erase_person`) and its refusals |
+| `lib/groups.ts`, `lib/group-routes.ts` | People groups (core) and asset groups: the built-in All staff group, the route handlers for both kinds |
 | `lib/permissions.ts` | RBAC checks against the database: `hasPermission(userId, 'thing:verb')`, ticket access levels |
 | `lib/sla.ts` | SLA clock computation (read-only, works with DB trigger) |
 | `lib/db.ts` | Pool + query helpers (`pool`, `query`, `queryOne`) |

@@ -2,7 +2,8 @@
  * Completing setup, in two steps so a failure part-way can be retried.
  *
  *   1. claimSetup (one transaction, the caller's): name the organization,
- *      record Aegis's details, create the starting roles and make the account
+ *      record Aegis's details, create the starting roles and the built-in
+ *      All staff group, and make the account
  *      running setup the owner. Safe to run again: the owner grant is made
  *      once.
  *   2. The route seeds the defaults (statuses, categories, catalog, articles,
@@ -13,6 +14,7 @@
  */
 import type { PoolClient } from 'pg'
 import { createStartingRoles, grantBootstrapOwner } from '@/lib/role-store'
+import { ensureBuiltInGroups } from '@/lib/groups'
 
 type Db = Pick<PoolClient, 'query'>
 
@@ -35,6 +37,7 @@ export async function claimSetup(
     [input.orgId, input.instanceId, input.tier, JSON.stringify(input.settings)],
   )
   await createStartingRoles(db, input.orgId, input.accountId)
+  await ensureBuiltInGroups(db, input.orgId)
   await grantBootstrapOwner(db, input.orgId, input.accountId)
   return 'claimed'
 }
