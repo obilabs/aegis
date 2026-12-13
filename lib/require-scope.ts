@@ -116,7 +116,20 @@ export async function requireScope(
 ): Promise<ApiAuthContext | NextResponse> {
   const ctx = await validateApiRequest(request)
   if (ctx instanceof NextResponse) return ctx
+  return checkScope(request, ctx, required, opts)
+}
 
+/**
+ * The checks of `requireScope` for a caller already authenticated by
+ * `validateApiRequest`: a handler that treats sessions and keys differently
+ * (GET /api/v1/tickets) authenticates once and checks a key with this.
+ */
+export async function checkScope(
+  request: NextRequest,
+  ctx: ApiAuthContext,
+  required: AegisPermission,
+  opts?: RequireScopeOptions,
+): Promise<ApiAuthContext | NextResponse> {
   const url = new URL(request.url)
 
   // The MTP endpoints serve a paired MTP, never a browser session.

@@ -19,11 +19,18 @@ const TicketSchema = z.object({
   source: z.string(),
   status: z.string().nullable(),
   base_status: z.string().nullable(),
+  status_color: z.string().nullable(),
   category: z.string().nullable(),
-  requester_name: z.string().nullable(),
-  requester_email: z.string().nullable(),
-  assignee_name: z.string().nullable(),
-  assignee_email: z.string().nullable(),
+  contact_name: z.string().nullable(),
+  contact_email: z.string().nullable(),
+  contact_is_deleted: z.boolean(),
+  assigned_to_name: z.string().nullable(),
+  assigned_to_email: z.string().nullable(),
+  is_scheduled: z.boolean(),
+  scheduled_for: datetime().nullable(),
+  scheduling_active_from: datetime().nullable(),
+  action_date_type: z.string().nullable(),
+  lead_time_days: z.number().int().nullable(),
   created_at: datetime(),
   updated_at: datetime(),
   resolved_at: datetime().nullable(),
@@ -31,11 +38,24 @@ const TicketSchema = z.object({
 
 const CreateTicketSchema = z.object({
   subject: z.string().openapi({ description: 'Ticket subject line' }),
-  description: z.string().openapi({ description: 'Ticket body / description' }),
-  priority: z.enum(['low', 'medium', 'high', 'urgent', 'critical']).optional().openapi({ description: 'Defaults to medium' }),
+  description: z.string().openapi({ description: 'Ticket body (rich text, sanitized)' }),
+  priority: z.enum(['low', 'medium', 'high', 'urgent', 'critical']).optional().openapi({ description: "Defaults to the type's default priority, else medium" }),
+  type: z.enum(['incident', 'problem', 'change', 'service_request']).optional().openapi({ description: 'Defaults to incident. Change and problem: staff only for a session or personal key' }),
   category: z.string().optional().openapi({ description: 'Category name (matched case-insensitively)' }),
-  requester_email: email().optional().openapi({ description: 'Requester email (looks up existing contact)' }),
-  source: z.string().optional().openapi({ description: 'Source identifier, defaults to "api"' }),
+  contact_email: email().optional().openapi({ description: "The contact (an existing person). A session or personal key defaults to the caller's own" }),
+  source: z.string().optional().openapi({ description: 'For a key: where the ticket came from, default "api". A session is always "portal"' }),
+  change_type: z.enum(['standard', 'normal', 'emergency']).optional(),
+  risk_level: z.string().optional(),
+  implementation_plan: z.string().optional(),
+  rollback_plan: z.string().optional(),
+  scheduled_start: z.string().optional(),
+  scheduled_end: z.string().optional(),
+  change_areas: z.array(z.string()).optional(),
+  related_ticket_ids: z.array(uuid()).optional().openapi({ description: 'Problem: the incidents it caused' }),
+  impact: z.string().optional(),
+  action_date_type: z.enum(['complete_by', 'scheduled_for']).optional(),
+  scheduled_for: datetime().optional(),
+  lead_time_days: z.number().int().min(1).max(30).optional(),
 }).openapi('CreateTicket')
 
 const TicketCreatedSchema = z.object({
@@ -48,32 +68,55 @@ const TicketCreatedSchema = z.object({
   }),
 }).openapi('TicketCreated')
 
+const WHO_SEES = 'A session or personal key sees the tickets its role\'s ticket access allows (own, team or all); an organization key (service, vendor, MTP pairing) needs the scope and sees the organization.'
+
 registry.registerPath({
   method: 'get',
   path: '/api/v1/tickets',
   summary: 'List tickets',
-  description: 'Returns a paginated list of tickets for the organization.',
+  description: `Tickets, newest first. ${WHO_SEES} A key needs tickets:read.`,
   tags: ['Tickets'],
   security: [{ ApiKeyAuth: [] }, { BearerAuth: [] }],
   request: {
     query: z.object({
-      page: z.string().optional().openapi({ description: 'Page number (default 1)' }),
-      per_page: z.string().optional().openapi({ description: 'Items per page (default 50, max 100)' }),
-      status: z.string().optional().openapi({ description: 'Filter by base_status (open, pending, closed)' }),
-      priority: z.string().optional().openapi({ description: 'Filter by priority' }),
-      updated_since: z.string().optional().openapi({ description: 'ISO 8601 timestamp filter' }),
+      limit: z.string().optional().openapi({ description: '1..500, default 50' }),
+      cursor: z.string().optional().openapi({ description: 'next_cursor of the previous page' }),
+      status: z.string().optional().openapi({ description: 'Status name' }),
+      base_status: z.string().optional().openapi({ description: 'open, pending or closed' }),
+      priority: z.string().optional(),
+      category: z.string().optional().openapi({ description: 'Category name' }),
+      search: z.string().optional().openapi({ description: 'Subject, number, contact name or category' }),
+      updated_since: z.string().optional().openapi({ description: 'ISO 8601 timestamp' }),
     }),
   },
   responses: {
     200: {
-      description: 'Paginated ticket list',
+      description: 'A page of tickets',
+      content: { 'application/json': { schema: z.object({ data: z.array(TicketSchema), next_cursor: z.string().nullable() }) } },
+    },
+    400: { description: 'Bad limit or cursor', content: { 'application/json': { schema: CoreErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+    403: { description: 'A key without tickets:read', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/tickets/counts',
+  summary: 'Count tickets by status and category',
+  description: `Counts over the tickets the caller may see. ${WHO_SEES}`,
+  tags: ['Tickets'],
+  security: [{ ApiKeyAuth: [] }, { BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Counts',
       content: {
         'application/json': {
-          schema: z.object({ data: z.array(TicketSchema), meta: PaginationMeta }),
+          schema: z.object({ data: z.object({ total: z.number().int(), by_status: z.record(z.string(), z.number().int()), by_category: z.record(z.string(), z.number().int()) }) }),
         },
       },
     },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
 })
 
@@ -81,7 +124,7 @@ registry.registerPath({
   method: 'post',
   path: '/api/v1/tickets',
   summary: 'Create a ticket',
-  description: 'Creates a new ticket. Subject and description are required.',
+  description: 'Subject and description are required. A key needs tickets:write; a vendor or MTP pairing key also sends the actor headers.',
   tags: ['Tickets'],
   security: [{ ApiKeyAuth: [] }, { BearerAuth: [] }],
   request: {
@@ -92,9 +135,74 @@ registry.registerPath({
       description: 'Ticket created',
       content: { 'application/json': { schema: TicketCreatedSchema } },
     },
-    400: { description: 'Validation error', content: { 'application/json': { schema: ErrorSchema } } },
-    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    400: { description: 'Validation error', content: { 'application/json': { schema: CoreErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: CoreErrorSchema } } },
+    403: { description: 'Missing scope, or a change or problem ticket from an end user', content: { 'application/json': { schema: CoreErrorSchema } } },
+    412: { description: 'Vendor or MTP key without the actor headers', content: { 'application/json': { schema: CoreErrorSchema } } },
   },
+})
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/tickets/{id}',
+  summary: 'Get ticket detail',
+  description: 'A ticket with its replies, links and suggestions (browser session). A ticket outside the caller\'s ticket access is 404; internal notes are hidden from end users.',
+  tags: ['Tickets'],
+  security: [{ BearerAuth: [] }],
+  request: { params: z.object({ id: uuid() }) },
+  responses: {
+    200: { description: 'Ticket details' },
+    404: { description: 'Ticket not found', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/tickets/{id}',
+  summary: 'Update ticket',
+  description: 'Status, priority, category, assignment (browser session). Reassignment needs triage; end users do not edit tickets.',
+  tags: ['Tickets'],
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({ id: uuid() }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            status_id: uuid().optional(),
+            priority: z.string().optional(),
+            assigned_to: uuid().nullable().optional(),
+            category_id: uuid().nullable().optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: { description: 'Updated' },
+    403: { description: 'Not allowed', content: { 'application/json': { schema: CoreErrorSchema } } },
+    404: { description: 'Ticket not found', content: { 'application/json': { schema: CoreErrorSchema } } },
+  },
+})
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/queue',
+  summary: 'Get the work queue',
+  description: 'Scored tickets in mine, team and unassigned sections (browser session, staff).',
+  tags: ['Tickets'],
+  security: [{ BearerAuth: [] }],
+  responses: { 200: { description: 'Queue' }, 403: { description: 'Forbidden', content: { 'application/json': { schema: CoreErrorSchema } } } },
+})
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/queue/stats',
+  summary: 'Queue statistics',
+  description: 'Queue health metrics (browser session, staff).',
+  tags: ['Tickets'],
+  security: [{ BearerAuth: [] }],
+  responses: { 200: { description: 'Queue statistics' } },
 })
 
 // ---------------------------------------------------------------------------

@@ -66,9 +66,10 @@ export function LinkItems({
   // Load existing links when ticketId is provided
   useEffect(() => {
     if (!ticketId) return
-    fetch(`/api/portal/tickets/${ticketId}/links`)
+    fetch(`/api/v1/tickets/${ticketId}/links`)
       .then(r => r.ok ? r.json() : null)
-      .then(data => {
+      .then(reply => {
+        const data = reply?.data
         if (!data) return
         const loaded: LinkedItem[] = []
         for (const a of data.assets || []) {
@@ -161,7 +162,7 @@ export function LinkItems({
     // Persist if ticket exists
     if (ticketId) {
       try {
-        const res = await fetch(`/api/portal/tickets/${ticketId}/links`, {
+        const res = await fetch(`/api/v1/tickets/${ticketId}/links`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ targetType: searchType, targetId: result.id }),
@@ -185,7 +186,7 @@ export function LinkItems({
     // Persist if ticket exists
     if (ticketId) {
       try {
-        const res = await fetch(`/api/portal/tickets/${ticketId}/links`, {
+        const res = await fetch(`/api/v1/tickets/${ticketId}/links`, {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ targetType: item.entityType, targetId: item.id }),

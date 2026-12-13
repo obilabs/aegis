@@ -1,6 +1,7 @@
 'use client'
 
 import { SafeHtml } from '@/components/SafeHtml'
+import { errorMessage } from '@/lib/api-client'
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -473,8 +474,7 @@ export default function TicketDetailPage() {
   // Shown when a status change or edit is refused, instead of pretending it worked.
   const [actionError, setActionError] = useState('')
   const readError = async (res: Response, fallback: string) => {
-    const data = await res.json().catch(() => ({}))
-    return (data && typeof data.error === 'string' && data.error) || `${fallback} (${res.status})`
+    return errorMessage(await res.json().catch(() => null), `${fallback} (${res.status})`)
   }
 
   useEffect(() => {
@@ -497,11 +497,11 @@ export default function TicketDetailPage() {
     fetchTemplates()
     fetchQueueContext()
     // Record view (fire-and-forget) — triggers New → Open auto-transition
-    fetch(`/api/portal/tickets/${params.id}/view`, { method: 'POST' })
+    fetch(`/api/v1/tickets/${params.id}/view`, { method: 'POST' })
       .then(res => res.ok ? res.json() : null)
-      .then(data => {
+      .then(reply => {
         // If status transitioned, refresh ticket data to pick up new status
-        if (data?.transitioned) {
+        if (reply?.data?.transitioned) {
           fetchTicketData()
         }
       })
@@ -510,9 +510,9 @@ export default function TicketDetailPage() {
 
   const fetchSla = async () => {
     try {
-      const res = await fetch(`/api/portal/tickets/${params.id}/sla`)
+      const res = await fetch(`/api/v1/tickets/${params.id}/sla`)
       if (res.ok) {
-        const data = await res.json()
+        const { data } = await res.json()
         setSlaInfo(data.sla || null)
         setSlaHistory(data.history || [])
       }
@@ -524,16 +524,16 @@ export default function TicketDetailPage() {
   const fetchQueueContext = async () => {
     // Fetch queue score and next ticket in parallel (all non-critical; SLA is fetchSla)
     const [scoreRes, nextRes] = await Promise.allSettled([
-      fetch(`/api/portal/tickets/${params.id}/triage`),
-      fetch(`/api/portal/queue?limit=1&exclude=${params.id}`),
+      fetch(`/api/v1/tickets/${params.id}/triage`),
+      fetch(`/api/v1/queue?limit=1&exclude=${params.id}`),
     ])
 
     if (scoreRes.status === 'fulfilled' && scoreRes.value.ok) {
-      const data = await scoreRes.value.json()
+      const { data } = await scoreRes.value.json()
       setQueueScore(data.score || null)
     }
     if (nextRes.status === 'fulfilled' && nextRes.value.ok) {
-      const data = await nextRes.value.json()
+      const { data } = await nextRes.value.json()
       // Find highest-scored ticket from any section
       const allTickets = [
         ...(data.mine || []),
@@ -548,10 +548,9 @@ export default function TicketDetailPage() {
 
   const fetchAttachments = async () => {
     try {
-      const res = await fetch(`/api/portal/tickets/${params.id}/attachments`)
+      const res = await fetch(`/api/v1/tickets/${params.id}/attachments`)
       if (res.ok) {
-        const data = await res.json()
-        setAttachments(data.attachments || [])
+        setAttachments((await res.json()).data || [])
       }
     } catch { /* list stays as-is */ }
   }
@@ -565,10 +564,9 @@ export default function TicketDetailPage() {
       const form = new FormData()
       form.append('file', file)
       try {
-        const res = await fetch(`/api/portal/tickets/${params.id}/attachments`, { method: 'POST', body: form })
+        const res = await fetch(`/api/v1/tickets/${params.id}/attachments`, { method: 'POST', body: form })
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}))
-          failed.push(`${file.name}: ${data.error || `upload failed (${res.status})`}`)
+          failed.push(`${file.name}: ${errorMessage(await res.json().catch(() => null), `upload failed (${res.status})`)}`)
         }
       } catch {
         failed.push(`${file.name}: upload failed`)
@@ -581,11 +579,11 @@ export default function TicketDetailPage() {
 
   const fetchTicketData = async () => {
     try {
-      const response = await fetch(`/api/portal/tickets/${params.id}`)
+      const response = await fetch(`/api/v1/tickets/${params.id}`)
       if (!response.ok) {
         throw new Error('Ticket not found')
       }
-      const data = await response.json()
+      const { data } = await response.json()
       setTicket(data.ticket)
       setReplies(data.replies || [])
       setRecentTickets(data.recentTickets || [])
@@ -609,7 +607,7 @@ export default function TicketDetailPage() {
     setSubmitting(true)
     setReplyError(null)
     try {
-      const response = await fetch(`/api/portal/tickets/${params.id}/replies`, {
+      const response = await fetch(`/api/v1/tickets/${params.id}/replies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -619,12 +617,11 @@ export default function TicketDetailPage() {
       })
       
       if (response.ok) {
-        const newReply = await response.json()
+        const newReply = (await response.json()).data
         setReplies([...replies, newReply])
         setReplyContent('')
       } else {
-        const data = await response.json().catch(() => ({}))
-        setReplyError(data.error || 'Could not send. Try again.')
+        setReplyError(errorMessage(await response.json().catch(() => null), 'Could not send. Try again.'))
       }
     } catch (error) {
       console.error('Error submitting reply:', error)
@@ -649,7 +646,7 @@ export default function TicketDetailPage() {
 
     try {
       setActionError('')
-      const res = await fetch(`/api/portal/tickets/${params.id}`, {
+      const res = await fetch(`/api/v1/tickets/${params.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status_id: statusId }),
@@ -690,7 +687,7 @@ export default function TicketDetailPage() {
       }
 
       setActionError('')
-      const res = await fetch(`/api/portal/tickets/${params.id}`, {
+      const res = await fetch(`/api/v1/tickets/${params.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -717,10 +714,9 @@ export default function TicketDetailPage() {
 
   const fetchTasks = async () => {
     try {
-      const response = await fetch(`/api/portal/tickets/${params.id}/tasks`)
+      const response = await fetch(`/api/v1/tickets/${params.id}/tasks`)
       if (response.ok) {
-        const data = await response.json()
-        setTasks(data.tasks || [])
+        setTasks((await response.json()).data || [])
       }
     } catch (error) {
       console.error('Error fetching tasks:', error)
@@ -731,13 +727,13 @@ export default function TicketDetailPage() {
     if (!newTaskTitle.trim()) return
     setAddingTask(true)
     try {
-      const response = await fetch(`/api/portal/tickets/${params.id}/tasks`, {
+      const response = await fetch(`/api/v1/tickets/${params.id}/tasks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: newTaskTitle.trim() }),
       })
       if (response.ok) {
-        const task = await response.json()
+        const task = (await response.json()).data
         setTasks([...tasks, task])
         setNewTaskTitle('')
       }
@@ -750,13 +746,13 @@ export default function TicketDetailPage() {
 
   const handleToggleTask = async (taskId: string, isCompleted: boolean) => {
     try {
-      const response = await fetch(`/api/portal/tickets/${params.id}/tasks/${taskId}`, {
+      const response = await fetch(`/api/v1/tickets/${params.id}/tasks/${taskId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_completed: !isCompleted }),
       })
       if (response.ok) {
-        const updated = await response.json()
+        const updated = (await response.json()).data
         setTasks(tasks.map(t => t.id === taskId ? { ...t, ...updated } : t))
       }
     } catch (error) {
@@ -766,7 +762,7 @@ export default function TicketDetailPage() {
 
   const handleDeleteTask = async (taskId: string) => {
     try {
-      const response = await fetch(`/api/portal/tickets/${params.id}/tasks/${taskId}`, {
+      const response = await fetch(`/api/v1/tickets/${params.id}/tasks/${taskId}`, {
         method: 'DELETE',
       })
       if (response.ok) {
@@ -792,7 +788,7 @@ export default function TicketDetailPage() {
   const handleApplyTemplate = async (templateId: string) => {
     setShowTemplateMenu(false)
     try {
-      const response = await fetch(`/api/portal/tickets/${params.id}/tasks/apply-template`, {
+      const response = await fetch(`/api/v1/tickets/${params.id}/tasks/apply-template`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ template_id: templateId }),
@@ -815,7 +811,7 @@ export default function TicketDetailPage() {
     // Add the incomplete reason as an internal note, then proceed
     if (incompleteReason.trim()) {
       try {
-        await fetch(`/api/portal/tickets/${params.id}/replies`, {
+        await fetch(`/api/v1/tickets/${params.id}/replies`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -887,7 +883,7 @@ export default function TicketDetailPage() {
         return
       }
 
-      const res = await fetch(`/api/portal/tickets/${params.id}`, {
+      const res = await fetch(`/api/v1/tickets/${params.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -910,7 +906,7 @@ export default function TicketDetailPage() {
   const handleClaimTicket = async () => {
     if (!ticket) return
     try {
-      const res = await fetch(`/api/portal/tickets/${params.id}/claim`, { method: 'POST' })
+      const res = await fetch(`/api/v1/tickets/${params.id}/claim`, { method: 'POST' })
       if (res.ok) {
         fetchTicketData()
       }
@@ -1690,7 +1686,7 @@ export default function TicketDetailPage() {
                     {attachments.map((a) => (
                       <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
                         <a
-                          href={`/api/portal/tickets/${params.id}/attachments/${a.id}`}
+                          href={`/api/v1/tickets/${params.id}/attachments/${a.id}`}
                           className="flex items-center gap-2 min-w-0 text-brand-400 hover:underline"
                           download
                         >
@@ -2053,9 +2049,9 @@ export default function TicketDetailPage() {
             <button
               onClick={() => {
                 if (!showHistory && historyEvents.length === 0) {
-                  fetch(`/api/portal/tickets/${params.id}/history`)
+                  fetch(`/api/v1/tickets/${params.id}/history`)
                     .then(r => r.ok ? r.json() : null)
-                    .then(data => { if (data?.events) setHistoryEvents(data.events) })
+                    .then(reply => { if (reply?.data) setHistoryEvents(reply.data) })
                     .catch(() => {})
                 }
                 setShowHistory(!showHistory)

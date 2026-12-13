@@ -24,13 +24,13 @@ interface BacklogItem {
   priority: string
   review_by: string | null
   converted_ticket_id: string | null
-  abort_reason: string | null
-  abort_notes: string | null
-  aborted_at: string | null
+  drop_reason: string | null
+  drop_notes: string | null
+  dropped_at: string | null
   created_at: string
   updated_at: string
   submitted_by_name: string | null
-  aborted_by_name: string | null
+  dropped_by_name: string | null
   team_name: string | null
   comment_count: number
 }
@@ -61,7 +61,7 @@ const PRIORITY_COLORS: Record<string, string> = {
   low: 'border-l-blue-500',
 }
 
-const ABORT_REASONS = [
+const DROP_REASONS = [
   { value: 'wont_fix', label: "Won't fix" },
   { value: 'duplicate', label: 'Duplicate' },
   { value: 'no_longer_relevant', label: 'No longer relevant' },
@@ -97,14 +97,14 @@ export default function BacklogPage() {
     overdueCount: 0,
   })
   const [loading, setLoading] = useState(true)
-  const [showAborted, setShowAborted] = useState(false)
+  const [showDropped, setShowDropped] = useState(false)
   const [selectedItem, setSelectedItem] = useState<BacklogItem | null>(null)
   const [comments, setComments] = useState<BacklogComment[]>([])
   const [newComment, setNewComment] = useState('')
   const [showNewItemModal, setShowNewItemModal] = useState(false)
-  const [showAbortModal, setShowAbortModal] = useState(false)
-  const [abortingItem, setAbortingItem] = useState<string | null>(null)
-  const [abortData, setAbortData] = useState({ abort_reason: '', abort_notes: '' })
+  const [showDropModal, setShowDropModal] = useState(false)
+  const [droppingItem, setDroppingItem] = useState<string | null>(null)
+  const [dropData, setDropData] = useState({ drop_reason: '', drop_notes: '' })
   const [newItem, setNewItem] = useState({
     title: '',
     description: '',
@@ -118,9 +118,9 @@ export default function BacklogPage() {
 
   const fetchBacklog = async () => {
     try {
-      const response = await fetch('/api/portal/backlog')
+      const response = await fetch('/api/v1/backlog')
       if (response.ok) {
-        const data = await response.json()
+        const data = (await response.json()).data
         setItems(data.items)
         setMetrics(data.metrics)
       }
@@ -134,13 +134,13 @@ export default function BacklogPage() {
   const handleCreateItem = async () => {
     if (!newItem.title.trim()) return
     try {
-      const response = await fetch('/api/portal/backlog', {
+      const response = await fetch('/api/v1/backlog', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newItem),
       })
       if (response.ok) {
-        const item = await response.json()
+        const item = (await response.json()).data
         setItems([item, ...items])
         setNewItem({ title: '', description: '', category: '', priority: 'medium' })
         setShowNewItemModal(false)
@@ -152,21 +152,21 @@ export default function BacklogPage() {
   }
 
   const handleStatusChange = async (itemId: string, newStatus: string) => {
-    if (newStatus === 'aborted') {
-      setAbortingItem(itemId)
-      setAbortData({ abort_reason: '', abort_notes: '' })
-      setShowAbortModal(true)
+    if (newStatus === 'dropped') {
+      setDroppingItem(itemId)
+      setDropData({ drop_reason: '', drop_notes: '' })
+      setShowDropModal(true)
       return
     }
 
     try {
-      const response = await fetch(`/api/portal/backlog/${itemId}`, {
+      const response = await fetch(`/api/v1/backlog/${itemId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       })
       if (response.ok) {
-        const updated = await response.json()
+        const updated = (await response.json()).data
         setItems(items.map(i => i.id === itemId ? { ...i, ...updated } : i))
       }
     } catch (error) {
@@ -174,31 +174,31 @@ export default function BacklogPage() {
     }
   }
 
-  const handleAbort = async () => {
-    if (!abortingItem || !abortData.abort_reason) return
+  const handleDrop = async () => {
+    if (!droppingItem || !dropData.drop_reason) return
     try {
-      const response = await fetch(`/api/portal/backlog/${abortingItem}`, {
+      const response = await fetch(`/api/v1/backlog/${droppingItem}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'aborted', ...abortData }),
+        body: JSON.stringify({ status: 'dropped', ...dropData }),
       })
       if (response.ok) {
-        const updated = await response.json()
-        setItems(items.map(i => i.id === abortingItem ? { ...i, ...updated } : i))
-        setShowAbortModal(false)
-        setAbortingItem(null)
+        const updated = (await response.json()).data
+        setItems(items.map(i => i.id === droppingItem ? { ...i, ...updated } : i))
+        setShowDropModal(false)
+        setDroppingItem(null)
       }
     } catch (error) {
-      console.error('Error aborting item:', error)
+      console.error('Error dropping item:', error)
     }
   }
 
   const handleSelectItem = async (item: BacklogItem) => {
     setSelectedItem(item)
     try {
-      const response = await fetch(`/api/portal/backlog/${item.id}`)
+      const response = await fetch(`/api/v1/backlog/${item.id}`)
       if (response.ok) {
-        const data = await response.json()
+        const data = (await response.json()).data
         setComments(data.comments)
       }
     } catch (error) {
@@ -209,13 +209,13 @@ export default function BacklogPage() {
   const handleAddComment = async () => {
     if (!selectedItem || !newComment.trim()) return
     try {
-      const response = await fetch(`/api/portal/backlog/${selectedItem.id}/comments`, {
+      const response = await fetch(`/api/v1/backlog/${selectedItem.id}/comments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: newComment.trim() }),
       })
       if (response.ok) {
-        const comment = await response.json()
+        const comment = (await response.json()).data
         setComments([...comments, comment])
         setNewComment('')
       }
@@ -224,16 +224,16 @@ export default function BacklogPage() {
     }
   }
 
-  const activeItems = items.filter(i => i.status !== 'aborted')
-  const abortedItems = items.filter(i => i.status === 'aborted')
+  const activeItems = items.filter(i => i.status !== 'dropped')
+  const droppedItems = items.filter(i => i.status === 'dropped')
 
   // Metrics calculations
   const totalActive = activeItems.length
   const convertedCount = parseInt(metrics.byStatus.find(m => m.status === 'converted')?.count || '0')
     + parseInt(metrics.byStatus.find(m => m.status === 'done')?.count || '0')
-  const abortedCount = parseInt(metrics.byStatus.find(m => m.status === 'aborted')?.count || '0')
-  const conversionRate = (convertedCount + abortedCount) > 0
-    ? Math.round((convertedCount / (convertedCount + abortedCount)) * 100)
+  const droppedCount = parseInt(metrics.byStatus.find(m => m.status === 'dropped')?.count || '0')
+  const conversionRate = (convertedCount + droppedCount) > 0
+    ? Math.round((convertedCount / (convertedCount + droppedCount)) * 100)
     : 0
 
   if (loading) {
@@ -254,15 +254,15 @@ export default function BacklogPage() {
         </div>
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setShowAborted(!showAborted)}
+            onClick={() => setShowDropped(!showDropped)}
             className={`flex items-center gap-2 px-3 py-2 text-sm border rounded-lg transition-colors ${
-              showAborted
+              showDropped
                 ? 'bg-red-500/10 border-red-500/30 text-red-400'
                 : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
             }`}
           >
             <FunnelIcon className="h-4 w-4" />
-            Aborted ({abortedItems.length})
+            Dropped ({droppedItems.length})
           </button>
           <button
             onClick={() => setShowNewItemModal(true)}
@@ -291,13 +291,13 @@ export default function BacklogPage() {
           </p>
         </div>
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-4">
-          <p className="text-xs text-slate-500 uppercase tracking-wider">Aborted</p>
-          <p className="text-2xl font-bold text-slate-400 mt-1">{abortedCount}</p>
+          <p className="text-xs text-slate-500 uppercase tracking-wider">Dropped</p>
+          <p className="text-2xl font-bold text-slate-400 mt-1">{droppedCount}</p>
         </div>
       </div>
 
       {/* Kanban Board */}
-      {!showAborted ? (
+      {!showDropped ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {KANBAN_COLUMNS.map((column) => {
             const columnItems = activeItems.filter(i => i.status === column.key)
@@ -360,27 +360,27 @@ export default function BacklogPage() {
           })}
         </div>
       ) : (
-        /* Aborted Items List */
+        /* Dropped Items List */
         <div className="bg-slate-800 rounded-lg border border-slate-700">
           <div className="p-4 border-b border-slate-700">
-            <h2 className="text-lg font-semibold text-slate-100">Aborted Items</h2>
+            <h2 className="text-lg font-semibold text-slate-100">Dropped Items</h2>
           </div>
-          {abortedItems.length === 0 ? (
-            <p className="p-8 text-center text-slate-500">No aborted items</p>
+          {droppedItems.length === 0 ? (
+            <p className="p-8 text-center text-slate-500">No dropped items</p>
           ) : (
             <div className="divide-y divide-slate-700">
-              {abortedItems.map((item) => (
+              {droppedItems.map((item) => (
                 <div key={item.id} className="p-4">
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-medium text-slate-300">{item.title}</p>
                       <p className="text-sm text-slate-500 mt-1">
-                        {item.abort_reason?.replace(/_/g, ' ')}
-                        {item.abort_notes && ` — ${item.abort_notes}`}
+                        {item.drop_reason?.replace(/_/g, ' ')}
+                        {item.drop_notes && ` — ${item.drop_notes}`}
                       </p>
                     </div>
                     <span className="text-xs text-slate-500">
-                      {item.aborted_at && formatRelativeDate(item.aborted_at)}
+                      {item.dropped_at && formatRelativeDate(item.dropped_at)}
                     </span>
                   </div>
                 </div>
@@ -443,7 +443,7 @@ export default function BacklogPage() {
               </div>
 
               {/* Status Actions */}
-              {selectedItem.status !== 'done' && selectedItem.status !== 'aborted' && (
+              {selectedItem.status !== 'done' && selectedItem.status !== 'dropped' && (
                 <div className="flex flex-wrap gap-2 mb-6 p-3 bg-slate-800 rounded-lg">
                   <span className="text-xs text-slate-500 w-full mb-1">Move to:</span>
                   {selectedItem.status !== 'backlog' && (
@@ -470,10 +470,10 @@ export default function BacklogPage() {
                     <ChevronRightIcon className="h-3 w-3" />
                   </Link>
                   <button
-                    onClick={() => handleStatusChange(selectedItem.id, 'aborted')}
+                    onClick={() => handleStatusChange(selectedItem.id, 'dropped')}
                     className="px-3 py-1.5 text-xs bg-red-500/10 text-red-400 rounded hover:bg-red-500/20 transition-colors"
                   >
-                    Abort
+                    Drop
                   </button>
                 </div>
               )}
@@ -597,26 +597,26 @@ export default function BacklogPage() {
         </div>
       )}
 
-      {/* Abort Modal */}
-      {showAbortModal && (
+      {/* Drop Modal */}
+      {showDropModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="bg-slate-800 border border-slate-700 rounded-xl shadow-2xl w-full max-w-md mx-4">
             <div className="p-6 border-b border-slate-700">
-              <h3 className="text-lg font-semibold text-slate-100">Abort Item</h3>
+              <h3 className="text-lg font-semibold text-slate-100">Drop Item</h3>
               <p className="text-sm text-slate-400 mt-1">Why is this being dropped?</p>
             </div>
             <div className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-2">Reason (required)</label>
                 <div className="space-y-2">
-                  {ABORT_REASONS.map((reason) => (
+                  {DROP_REASONS.map((reason) => (
                     <label key={reason.value} className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="radio"
-                        name="abort_reason"
+                        name="drop_reason"
                         value={reason.value}
-                        checked={abortData.abort_reason === reason.value}
-                        onChange={(e) => setAbortData({ ...abortData, abort_reason: e.target.value })}
+                        checked={dropData.drop_reason === reason.value}
+                        onChange={(e) => setDropData({ ...dropData, drop_reason: e.target.value })}
                         className="text-brand-500 focus:ring-brand-500/50"
                       />
                       <span className="text-sm text-slate-300">{reason.label}</span>
@@ -627,8 +627,8 @@ export default function BacklogPage() {
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1">Notes (optional)</label>
                 <textarea
-                  value={abortData.abort_notes}
-                  onChange={(e) => setAbortData({ ...abortData, abort_notes: e.target.value })}
+                  value={dropData.drop_notes}
+                  onChange={(e) => setDropData({ ...dropData, drop_notes: e.target.value })}
                   placeholder="Any additional context..."
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 resize-none"
                   rows={2}
@@ -637,17 +637,17 @@ export default function BacklogPage() {
             </div>
             <div className="p-6 border-t border-slate-700 flex justify-end gap-3">
               <button
-                onClick={() => { setShowAbortModal(false); setAbortingItem(null) }}
+                onClick={() => { setShowDropModal(false); setDroppingItem(null) }}
                 className="px-4 py-2 text-sm text-slate-300 border border-slate-600 rounded-lg hover:bg-slate-700 transition-colors"
               >
                 Cancel
               </button>
               <button
-                onClick={handleAbort}
-                disabled={!abortData.abort_reason}
+                onClick={handleDrop}
+                disabled={!dropData.drop_reason}
                 className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-500 disabled:opacity-50 transition-colors"
               >
-                Abort Item
+                Drop Item
               </button>
             </div>
           </div>

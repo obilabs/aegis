@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { api, apiPage } from '@/lib/api-client'
 import { useEffect, useState } from 'react'
 
 interface Ticket {
@@ -47,14 +48,15 @@ export default function TicketsPage() {
       if (categoryFilter !== 'all') params.set('category', categoryFilter)
       if (searchQuery) params.set('search', searchQuery)
 
-      const res = await fetch(`/api/portal/tickets?${params}`)
-      if (!res.ok) throw new Error('Failed to fetch tickets')
-
-      const data = await res.json()
-      setTickets(data.tickets || [])
-      setStatusCounts(data.statusCounts || {})
-      setCategoryCounts(data.categoryCounts || {})
-      setTotal(data.total || 0)
+      params.set('limit', '50')
+      const [page, counts] = await Promise.all([
+        apiPage<Ticket>(`/api/v1/tickets?${params}`),
+        api<{ total: number; by_status: Record<string, number>; by_category: Record<string, number> }>('/api/v1/tickets/counts'),
+      ])
+      setTickets(page.data)
+      setStatusCounts(counts.by_status)
+      setCategoryCounts(counts.by_category)
+      setTotal(counts.total)
     } catch (error) {
       console.error('Error fetching tickets:', error)
       setTickets([])

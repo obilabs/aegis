@@ -17,8 +17,55 @@ const API = join(ROOT, 'app', 'api')
 /** The Better Auth catch-all. Nothing else lives under app/api/auth. */
 const BETTER_AUTH = 'auth/[...all]'
 
-/** Areas not yet under /api/v1. Remove an entry in the change that moves it. */
-const NOT_YET_MOVED = ['portal', 'settings']
+/**
+ * Areas not yet under /api/v1, one entry per portal area so a part of the
+ * move can take some and leave the rest. Remove an entry in the change that
+ * moves it.
+ */
+const NOT_YET_MOVED = [
+  'portal/activity',
+  'portal/admin',
+  'portal/ai-disclaimer',
+  'portal/applications',
+  'portal/asset-groups',
+  'portal/assets',
+  'portal/banners',
+  'portal/catalog',
+  'portal/categories',
+  'portal/certificates',
+  'portal/companies',
+  'portal/contacts',
+  'portal/credentials',
+  'portal/dashboard',
+  'portal/delegations',
+  'portal/departments',
+  'portal/documents',
+  'portal/domains',
+  'portal/employment-types',
+  'portal/groups',
+  'portal/items',
+  'portal/job-titles',
+  'portal/kb',
+  'portal/license-costs',
+  'portal/locations',
+  'portal/me',
+  'portal/media',
+  'portal/networks',
+  'portal/notes',
+  'portal/notifications',
+  'portal/operations',
+  'portal/people',
+  'portal/permissions',
+  'portal/policies',
+  'portal/providers',
+  'portal/reports',
+  'portal/requests',
+  'portal/search',
+  'portal/settings',
+  'portal/telemetry-consent-banner',
+  'portal/users',
+  'settings',
+]
 
 function routeDirs(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

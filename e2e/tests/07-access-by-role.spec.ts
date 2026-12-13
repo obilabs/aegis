@@ -18,7 +18,7 @@ const ORG_LISTS = [
   '/api/portal/locations',
   '/api/portal/job-titles',
   '/api/portal/reports/ticket-summary',
-  '/api/portal/queue/stats',
+  '/api/v1/queue/stats',
   '/api/portal/policies',
   '/api/settings/roles',
 ]
@@ -99,25 +99,36 @@ test('end user: own tickets and KB only; organization records refused', async ({
   // Someone else's ticket: every sub-route reads as not found.
   const other = mustState('ticketId')
   for (const sub of ['', '/sla', '/tasks', '/links', '/history', '/attachments']) {
-    expect((await r.get(`/api/portal/tickets/${other}${sub}`)).status(), `ticket${sub}`).toBe(404)
+    expect((await r.get(`/api/v1/tickets/${other}${sub}`)).status(), `ticket${sub}`).toBe(404)
   }
   // Own ticket: can read it, but not claim it or edit its tasks.
   const own = mustState('endUserTicketId')
-  expect((await r.get(`/api/portal/tickets/${own}/sla`)).status()).toBe(200)
-  expect((await r.post(`/api/portal/tickets/${own}/claim`, { headers: hdr })).status()).toBe(403)
-  expect((await r.post(`/api/portal/tickets/${own}/tasks`, { headers: hdr, data: { title: 'x' } })).status()).toBe(403)
+  expect((await r.get(`/api/v1/tickets/${own}/sla`)).status()).toBe(200)
+  expect((await r.post(`/api/v1/tickets/${own}/claim`, { headers: hdr })).status()).toBe(403)
+  expect((await r.post(`/api/v1/tickets/${own}/tasks`, { headers: hdr, data: { title: 'x' } })).status()).toBe(403)
 
   // Settings APIs refuse.
   expect((await r.get('/api/settings/users')).status()).toBe(403)
   expect((await r.get('/api/portal/settings/categories')).status()).toBe(403)
 
-  // The versioned API checks a session's role like an API key's scopes: the
-  // end user's role has none of these permissions, and the MTP endpoints take
-  // a pairing key only.
-  for (const path of ['/api/v1/tickets', '/api/v1/contacts', '/api/v1/assets', '/api/v1/mtp/tickets']) {
+  // Tickets: the end user lists and counts only their own (their role's
+  // ticket access, as on the ticket pages) and cannot reassign one.
+  const mine = await r.get('/api/v1/tickets?limit=500')
+  expect(mine.status()).toBe(200)
+  const mineIds = ((await mine.json()).data as Array<{ id: string }>).map((t) => t.id)
+  expect(mineIds).toContain(own)
+  expect(mineIds, "someone else's ticket was listed").not.toContain(other)
+  const counts = await r.get('/api/v1/tickets/counts')
+  expect(counts.status()).toBe(200)
+  expect((await counts.json()).data.total, 'counts include tickets the end user cannot see').toBe(mineIds.length)
+  expect((await r.patch(`/api/v1/tickets/${own}`, { headers: hdr, data: { assigned_to: '' } })).status()).toBe(403)
+
+  // The other integration endpoints check a session's role like an API key's
+  // scopes: the end user's role has none of these permissions, and the MTP
+  // endpoints take a pairing key only.
+  for (const path of ['/api/v1/contacts', '/api/v1/assets', '/api/v1/mtp/tickets']) {
     expect((await r.get(path)).status(), path).toBe(403)
   }
-  expect((await r.post('/api/v1/tickets', { headers: hdr, data: { subject: 'x', description: 'y' } })).status()).toBe(403)
 
   // A restricted folder, its access-control rows and the attachment list of a
   // document inside it are all metadata an end user must not see.
@@ -157,15 +168,15 @@ test('technician: works tickets and records; no settings', async ({ browser }) =
   // ticket access (team). A ticket the end user raises, assigned to nobody,
   // is outside it; the admin sees it.
   const endUser = await browser.newContext({ storageState: authFile('enduser') })
-  const raised = await endUser.request.post('/api/portal/tickets', {
+  const raised = await endUser.request.post('/api/v1/tickets', {
     headers: { origin: ORIGIN },
     data: { subject: `Outside the team ${uniq()}`, description: 'Not assigned to anyone.' },
   })
   expect(raised.status()).toBe(201)
-  const outsideId = (await raised.json()).id as string
+  const outsideId = (await raised.json()).data.id as string
   await endUser.close()
   saveState({ outsideTeamTicketId: outsideId })
-  const v1 = await r.get('/api/v1/tickets?per_page=100')
+  const v1 = await r.get('/api/v1/tickets?limit=500')
   expect(v1.status()).toBe(200)
   const v1Ids = ((await v1.json()).data as Array<{ id: string }>).map((t) => t.id)
   expect(v1Ids, "a ticket outside the technician's team was listed").not.toContain(outsideId)
@@ -184,7 +195,7 @@ test('admin: settings and organization records available', async ({ browser }) =
     expect((await ctx.request.get(path)).status(), path).toBe(200)
   }
   // An administrator's session sees every ticket through the versioned API.
-  const v1 = await ctx.request.get('/api/v1/tickets?per_page=100')
+  const v1 = await ctx.request.get('/api/v1/tickets?limit=500')
   expect(v1.status()).toBe(200)
   const v1Ids = ((await v1.json()).data as Array<{ id: string }>).map((t) => t.id)
   expect(v1Ids).toContain(mustState('outsideTeamTicketId'))

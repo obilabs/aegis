@@ -255,10 +255,9 @@ export default function QueuePage() {
     try {
       const params = new URLSearchParams()
       if (showPaused) params.set('show_paused', 'true')
-      const res = await fetch(`/api/portal/queue?${params}`)
+      const res = await fetch(`/api/v1/queue?${params}`)
       if (res.ok) {
-        const json = await res.json()
-        setData(json)
+        setData((await res.json()).data)
       }
     } catch (error) {
       console.error('Failed to fetch queue:', error)
@@ -284,7 +283,7 @@ export default function QueuePage() {
   async function handleRefresh() {
     setRefreshing(true)
     try {
-      await fetch('/api/portal/queue/refresh', { method: 'POST' })
+      await fetch('/api/v1/queue/refresh', { method: 'POST' })
       // Wait a bit for the sweep to start, then refresh view
       setTimeout(async () => {
         await fetchQueue()

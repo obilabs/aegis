@@ -1,5 +1,7 @@
 'use client'
 
+import { apiAll, errorMessage } from '@/lib/api-client'
+
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
@@ -103,10 +105,7 @@ export default function TicketStatusesPage() {
   useEffect(() => {
     async function fetchStatuses() {
       try {
-        const res = await fetch('/api/portal/ticket-statuses')
-        if (!res.ok) throw new Error(String(res.status))
-        const data = await res.json()
-        setStatuses(data.statuses || [])
+        setStatuses(await apiAll<TicketStatus>('/api/v1/ticket-statuses'))
         setLoadError(null)
       } catch {
         setLoadError('Could not load ticket statuses.')
@@ -128,9 +127,9 @@ export default function TicketStatusesPage() {
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        const fieldErrors = data?.details?.fieldErrors as Record<string, string[]> | undefined
+        const fieldErrors = data?.error?.details?.fieldErrors as Record<string, string[]> | undefined
         const first = fieldErrors && Object.values(fieldErrors)[0]?.[0]
-        setActionError(first || data?.error || `Could not save (${res.status})`)
+        setActionError(first || errorMessage(data, `Could not save (${res.status})`))
         return false
       }
       setReloadKey(k => k + 1)
@@ -142,14 +141,14 @@ export default function TicketStatusesPage() {
   }
 
   const toggleEnabled = (status: TicketStatus) =>
-    send(`/api/portal/ticket-statuses/${status.id}`, 'PATCH', { is_enabled: !status.is_enabled })
+    send(`/api/v1/ticket-statuses/${status.id}`, 'PATCH', { is_enabled: !status.is_enabled })
 
   const setAsDefault = (id: string) =>
-    send(`/api/portal/ticket-statuses/${id}`, 'PATCH', { is_default: true })
+    send(`/api/v1/ticket-statuses/${id}`, 'PATCH', { is_default: true })
 
   const deleteStatus = async (id: string) => {
     setConfirmDeleteId(null)
-    await send(`/api/portal/ticket-statuses/${id}`, 'DELETE')
+    await send(`/api/v1/ticket-statuses/${id}`, 'DELETE')
   }
 
   const closeForm = () => {
@@ -184,8 +183,8 @@ export default function TicketStatusesPage() {
       sla_paused: newStatus.sla_paused ?? newStatus.base_status === 'pending',
     }
     const ok = editingId
-      ? await send(`/api/portal/ticket-statuses/${editingId}`, 'PATCH', fields)
-      : await send('/api/portal/ticket-statuses', 'POST', fields)
+      ? await send(`/api/v1/ticket-statuses/${editingId}`, 'PATCH', fields)
+      : await send('/api/v1/ticket-statuses', 'POST', fields)
     if (ok) closeForm()
   }
 

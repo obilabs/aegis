@@ -237,8 +237,9 @@ KB, AI, admin, features, support, files, health and the OpenAPI document
 alike. One versioned surface, so a later `/api/v2` can be served and tested
 beside it. The only exception is Better Auth at `/api/auth/*` (its catch-all
 handler, nothing else). `lib/api-route-location.test.ts` fails on a route
-anywhere else; its `NOT_YET_MOVED` list (`portal`, `settings`, still being
-moved) only shrinks and is empty when the move is done. No old-path
+anywhere else; its `NOT_YET_MOVED` list (the portal areas still at
+`/api/portal/<area>`, and `settings`) only shrinks and is empty when the move
+is done. No old-path
 redirects or aliases.
 
 | Routes | Auth |
@@ -260,8 +261,9 @@ with `guardRefusal`, which keeps the old `{ error: '<message>' }` only for
 routes not yet moved. `lib/api-v1-replies.test.ts` fails on a bare
 `NextResponse.json` in a v1 route and calls every handler to check the
 shapes; the MTP endpoints keep their own shape (wire contract) and
-`v1/tickets`, `v1/contacts`, `v1/assets` are listed until they move onto
-core shapes. Pages read replies with `lib/api-client.ts` (`api`, `apiPage`,
+`v1/contacts`, `v1/assets` are listed until they move onto core shapes.
+`requireScope` refusals keep the old shape for MTP; a v1 handler on core
+shapes converts them with `asCoreError`. Pages read replies with `lib/api-client.ts` (`api`, `apiPage`,
 `apiAll`, `ApiError`), which returns `data` and throws the error shape.
 
 **Access.** Every handler checks access (`lib/route-guards.test.ts`; the
@@ -272,6 +274,19 @@ only the tickets its role's ticket access allows, and a session never
 reaches `/api/v1/mtp/*`. `lib/v1-session-access.test.ts` calls every v1
 handler as a member and fails if one answers, unless it is public, limited
 to the caller's own rows, or listed there as a member's (with the reason).
+
+**Tickets** are one surface for the portal and integrations
+(`lib/ticket-list.ts`): `GET/POST /api/v1/tickets` and
+`GET /api/v1/tickets/counts` take a session (any account; rows by its role's
+ticket access, so a member sees and raises only their own) or a key holding
+the scope (`checkScope`; a personal key also limited by its owner's ticket
+access, an organization key sees the organization). The rows always go
+through `getTicketAccessFilter`; never a second filter. The rest of
+`/api/v1/tickets/[id]/*`, the queue, backlog, ticket statuses and types, and
+tasks are browser-session handlers: a ticket outside the caller's access is
+404, internal notes stay hidden from end users, reassignment and triage need
+`hasTriage`. A team backlog item ends `done` or `dropped`; dropping needs a
+reason (`drop_reason`, a CHECK on the table and a 400 in the API).
 
 ## Feature Flags (Already Built)
 

@@ -21,11 +21,11 @@ async function createTicketViaUi(page: Page, subject: string, description: strin
     await page.getByTestId('new-ticket-attach-input').setInputFiles(files)
     await expect(page.getByTestId('new-ticket-pending-files')).toContainText(files[0].name)
   }
-  const created = page.waitForResponse((r) => r.url().endsWith('/api/portal/tickets') && r.request().method() === 'POST')
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/v1/tickets') && r.request().method() === 'POST')
   await page.getByRole('button', { name: /Submit Ticket/ }).click()
   const res = await created
   expect(res.status(), await res.text()).toBe(201)
-  const { id } = await res.json()
+  const { id } = (await res.json()).data
   await page.waitForURL(new RegExp(`/portal/tickets/${id}`), { timeout: 45_000 })
   await expect(page.getByRole('heading', { name: subject })).toBeVisible()
   return id as string
@@ -42,7 +42,7 @@ test('an end user raises a ticket and only sees their own tickets', async ({ bro
   await shot(page, '09-enduser-ticket')
 
   // End users do not get to re-status a ticket; the UI must say so, not pretend.
-  const statusRes = await page.request.patch(`/api/portal/tickets/${id}`, {
+  const statusRes = await page.request.patch(`/api/v1/tickets/${id}`, {
     headers: { origin: ORIGIN }, data: { priority: 'critical' },
   })
   expect(statusRes.status()).toBe(403)
@@ -69,7 +69,7 @@ test('a technician raises a ticket (with an attachment) and replies with hostile
   const editor = page.locator('[contenteditable="true"]').first()
   await editor.click()
   await page.keyboard.type('Hello from the technician. Can you try a hard reset?')
-  const sent = page.waitForResponse((r) => r.url().endsWith(`/api/portal/tickets/${id}/replies`) && r.request().method() === 'POST')
+  const sent = page.waitForResponse((r) => r.url().endsWith(`/api/v1/tickets/${id}/replies`) && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Send Reply' }).click()
   expect((await sent).status()).toBe(201)
   // Sending clears the editor. Wait for that first: until it happens the text is
@@ -87,7 +87,7 @@ test('a technician raises a ticket (with an attachment) and replies with hostile
     `<script>window.__xssScript=1;alert(2)</script>` +
     `<a href="javascript:alert(3)">click me</a>` +
     `<svg onload="window.__xssSvg=1"></svg>`
-  const hostile = await page.request.post(`/api/portal/tickets/${id}/replies`, {
+  const hostile = await page.request.post(`/api/v1/tickets/${id}/replies`, {
     headers: { origin: ORIGIN }, data: { content: payload, is_internal: false },
   })
   expect(hostile.status()).toBe(201)
@@ -126,7 +126,7 @@ test('a ~5 MB attachment uploads through nginx and downloads back byte-identical
   const sha = createHash('sha256').update(buffer).digest('hex')
   await page.goto(`/portal/tickets/${id}`)
   await expectPortalRendered(page)
-  const uploaded = page.waitForResponse((r) => r.url().endsWith(`/api/portal/tickets/${id}/attachments`) && r.request().method() === 'POST')
+  const uploaded = page.waitForResponse((r) => r.url().endsWith(`/api/v1/tickets/${id}/attachments`) && r.request().method() === 'POST')
   await page.getByTestId('ticket-attach-input').setInputFiles({ name: 'diagnostics.zip', mimeType: 'application/zip', buffer })
   const up = await uploaded
   expect(up.status(), await up.text()).toBe(201)
@@ -145,8 +145,8 @@ test('a ~5 MB attachment uploads through nginx and downloads back byte-identical
 
   // Someone who cannot see the ticket cannot see or fetch its files.
   const end = await browser.newContext({ storageState: authFile('enduser') })
-  expect((await end.request.get(`/api/portal/tickets/${id}`)).status()).toBe(404)
-  expect((await end.request.get(`/api/portal/tickets/${id}/attachments`)).status()).toBe(404)
+  expect((await end.request.get(`/api/v1/tickets/${id}`)).status()).toBe(404)
+  expect((await end.request.get(`/api/v1/tickets/${id}/attachments`)).status()).toBe(404)
   expect((await end.request.get((await link.getAttribute('href'))!)).status()).toBe(404)
   await end.close()
 
@@ -160,8 +160,8 @@ test('admin assigns the end user ticket to the technician, who works it to close
 
   // Before assignment the ticket is outside a team-scoped technician's view.
   const before = await browser.newContext({ storageState: authFile('tech') })
-  expect((await before.request.get(`/api/portal/tickets/${id}`)).status()).toBe(404)
-  expect((await before.request.patch(`/api/portal/tickets/${id}`, { headers: { origin: ORIGIN }, data: { priority: 'high' } })).status()).toBe(404)
+  expect((await before.request.get(`/api/v1/tickets/${id}`)).status()).toBe(404)
+  expect((await before.request.patch(`/api/v1/tickets/${id}`, { headers: { origin: ORIGIN }, data: { priority: 'high' } })).status()).toBe(404)
   await before.close()
 
   const admin = await browser.newContext({ storageState: authFile('admin') })
@@ -173,7 +173,7 @@ test('admin assigns the end user ticket to the technician, who works it to close
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   const assign = page.locator('label:has-text("Assigned To") + select')
   await assign.selectOption({ label: `${TECH.first} ${TECH.last}` })
-  const saved = page.waitForResponse((r) => r.url().endsWith(`/api/portal/tickets/${id}`) && r.request().method() === 'PATCH')
+  const saved = page.waitForResponse((r) => r.url().endsWith(`/api/v1/tickets/${id}`) && r.request().method() === 'PATCH')
   await page.getByRole('button', { name: 'Save Changes' }).click()
   expect((await saved).status()).toBe(200)
   await expect(page.getByText(`${TECH.first} ${TECH.last}`).first()).toBeVisible()
@@ -189,7 +189,7 @@ test('admin assigns the end user ticket to the technician, who works it to close
 
   async function changeStatus(name: string, resolution?: { cause: string; fix: string }) {
     await tech.getByRole('button', { name: 'Change Status' }).click()
-    const patched = tech.waitForResponse((r) => r.url().endsWith(`/api/portal/tickets/${id}`) && r.request().method() === 'PATCH')
+    const patched = tech.waitForResponse((r) => r.url().endsWith(`/api/v1/tickets/${id}`) && r.request().method() === 'PATCH')
     await tech.getByRole('button', { name, exact: true }).click()
     if (resolution) {
       await tech.getByPlaceholder(/account was locked/).fill(resolution.cause)
@@ -199,7 +199,7 @@ test('admin assigns the end user ticket to the technician, who works it to close
     const res = await patched
     expect(res.status(), `${name}: ${await res.text()}`).toBe(200)
     await expect(tech.getByTestId('ticket-action-error')).toHaveCount(0)
-    const current = await (await tech.request.get(`/api/portal/tickets/${id}`)).json()
+    const current = (await (await tech.request.get(`/api/v1/tickets/${id}`)).json()).data
     expect(current.ticket.status).toBe(name)
     return current.ticket
   }
@@ -218,15 +218,15 @@ test('admin assigns the end user ticket to the technician, who works it to close
   await expect(tech.getByText(/Changed\s+status\s+from/).first()).toBeVisible()
   await shot(tech, '12-ticket-closed-history')
 
-  const history = await (await tech.request.get(`/api/portal/tickets/${id}/history`)).json()
-  const statusChanges = history.events.filter((e: { field_name: string }) => e.field_name === 'status_id')
+  const history = (await (await tech.request.get(`/api/v1/tickets/${id}/history?limit=500`)).json()).data
+  const statusChanges = history.filter((e: { field_name: string }) => e.field_name === 'status_id')
   const targets = statusChanges.map((e: { new_display: string }) => e.new_display)
   expect(targets).toEqual(expect.arrayContaining(['In Progress', 'Resolved', 'Closed']))
-  expect(history.events.some((e: { field_name: string; new_display?: string }) => e.field_name === 'assigned_to' && e.new_display === `${TECH.first} ${TECH.last}`)).toBeTruthy()
+  expect(history.some((e: { field_name: string; new_display?: string }) => e.field_name === 'assigned_to' && e.new_display === `${TECH.first} ${TECH.last}`)).toBeTruthy()
   expect(Number(sql(`SELECT COUNT(*) FROM audit_logs WHERE target_id = '${id}'`))).toBeGreaterThanOrEqual(3)
 
   // Reassignment is still a triage action for a technician.
-  const reassign = await tech.request.patch(`/api/portal/tickets/${id}`, { headers: { origin: ORIGIN }, data: { assigned_to: '' } })
+  const reassign = await tech.request.patch(`/api/v1/tickets/${id}`, { headers: { origin: ORIGIN }, data: { assigned_to: '' } })
   expect(reassign.status()).toBe(403)
 
   expect(w.serverErrors()).toEqual([])
@@ -242,23 +242,23 @@ test('internal notes stay internal', async ({ browser }) => {
   // An admin writes the note on the end user's ticket.
   const admin = await browser.newContext({ storageState: authFile('admin') })
   const note = `internal-only ${uniq()}`
-  const posted = await admin.request.post(`/api/portal/tickets/${id}/replies`, {
+  const posted = await admin.request.post(`/api/v1/tickets/${id}/replies`, {
     headers: { origin: ORIGIN }, data: { content: `<p>${note}</p>`, is_internal: true },
   })
   expect(posted.status()).toBe(201)
 
   const end = await browser.newContext({ storageState: authFile('enduser') })
-  const view = await (await end.request.get(`/api/portal/tickets/${id}`)).json()
+  const view = (await (await end.request.get(`/api/v1/tickets/${id}`)).json()).data
   expect(JSON.stringify(view.replies)).not.toContain(note)
-  const history = await (await end.request.get(`/api/portal/tickets/${id}/history`)).json()
-  expect(history.events.some((e: { is_internal?: boolean }) => e.is_internal)).toBeFalsy()
+  const history = (await (await end.request.get(`/api/v1/tickets/${id}/history?limit=500`)).json()).data
+  expect(history.some((e: { is_internal?: boolean }) => e.is_internal)).toBeFalsy()
   // ...and an end user cannot write one.
-  const own = await end.request.post(`/api/portal/tickets/${id}/replies`, {
+  const own = await end.request.post(`/api/v1/tickets/${id}/replies`, {
     headers: { origin: ORIGIN }, data: { content: 'sneaky internal', is_internal: true },
   })
   expect(own.status()).toBe(403)
   // ...or reply to someone else's ticket.
-  const other = await end.request.post(`/api/portal/tickets/${mustState('ticketId')}/replies`, {
+  const other = await end.request.post(`/api/v1/tickets/${mustState('ticketId')}/replies`, {
     headers: { origin: ORIGIN }, data: { content: 'not mine', is_internal: false },
   })
   expect(other.status()).toBe(404)

@@ -44,7 +44,7 @@ test('data, attachments, secrets and sessions survive a stack restart', async ({
   // CI the first requests after `up` occasionally land before the app has
   // finished warming its database pool, and the page renders "not found" for
   // any failed fetch. Record what came back so a real regression is visible.
-  const ticketUrl = `/api/portal/tickets/${mustState('ticketId')}`
+  const ticketUrl = `/api/v1/tickets/${mustState('ticketId')}`
   const seen: number[] = []
   await expect(async () => {
     const res = await old.request.get(ticketUrl)

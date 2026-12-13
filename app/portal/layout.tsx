@@ -406,10 +406,9 @@ function PortalShell({
 
   const fetchMyTasks = async () => {
     try {
-      const res = await fetch('/api/portal/my-tasks')
+      const res = await fetch('/api/v1/my-tasks')
       if (res.ok) {
-        const data = await res.json()
-        setMyTasks(data.tasks || [])
+        setMyTasks((await res.json()).data || [])
       }
     } catch { /* non-critical */ }
   }
