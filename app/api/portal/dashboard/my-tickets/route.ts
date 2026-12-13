@@ -14,13 +14,11 @@ export async function GET(request: NextRequest) {
   }
 
   const orgId = await getOrgId()
-  // App users.id (UUID) resolved from the session email; session.user.id is the
-  // Better Auth id (not a UUID) and made every My Hub widget fail.
+  // The caller's account id, resolved from the session email.
   const userId = await getUserId(session.user.email).catch(() => null)
   if (!userId) {
     return NextResponse.json({ error: 'No application user for this session' }, { status: 403 })
   }
-  const userEmail = session.user.email
 
   try {
     // Get open tickets for the current user
@@ -43,14 +41,12 @@ export async function GET(request: NextRequest) {
         AND (
           t.created_by = $2
           OR t.assigned_to = $2
-          OR t.contact_id IN (
-            SELECT id FROM contacts WHERE email = $3 AND organization_id = $1
-          )
+          OR t.contact_id = (SELECT person_id FROM accounts WHERE id = $2)
         )
         AND (ts.base_status IS NULL OR ts.base_status != 'closed')
       ORDER BY t.updated_at DESC
       LIMIT 5
-    `, [orgId, userId, userEmail])
+    `, [orgId, userId])
 
     // Also get total open count
     const countResult = await pool.query(`
@@ -61,12 +57,10 @@ export async function GET(request: NextRequest) {
         AND (
           t.created_by = $2
           OR t.assigned_to = $2
-          OR t.contact_id IN (
-            SELECT id FROM contacts WHERE email = $3 AND organization_id = $1
-          )
+          OR t.contact_id = (SELECT person_id FROM accounts WHERE id = $2)
         )
         AND (ts.base_status IS NULL OR ts.base_status != 'closed')
-    `, [orgId, userId, userEmail])
+    `, [orgId, userId])
 
     return NextResponse.json({
       tickets: result.rows.map((t: any) => ({

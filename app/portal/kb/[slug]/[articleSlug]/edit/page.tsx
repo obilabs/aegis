@@ -27,10 +27,7 @@ export default async function EditKBArticlePage({
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session) redirect('/portal/login')
 
-  // Resolve the *application* user id (UUID) from the session email. The
-  // Better Auth session.user.id is a Better Auth identifier (a non-UUID string),
-  // and feeding it into UUID-typed queries (hasPermission, author_id
-  // comparison) throws `invalid input syntax for type uuid`.
+  // The caller's account id, resolved from the session email.
   const userId = await getUserId(session.user.email).catch(() => null)
   if (!userId) redirect('/portal/login')
 

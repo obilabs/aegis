@@ -9,7 +9,13 @@
  *     the role/status of an account that currently has one — requires the
  *     actor to be an admin. The `accounts:write` permission alone is not enough.
  *   - Nobody changes their own role.
+ *   - Only an active owner or admin (the built-in roles) gives or removes a
+ *     role at all; `accounts:write` or a custom role with `admin:full` does
+ *     not. Checked here so the answer is a clean 403, and again by core.
  *   - The last active admin cannot be removed.
+ *
+ * The database (core account_roles) also refuses a grant by anyone but an
+ * active owner or admin, a self-grant and removing the last owner.
  *
  * The decision functions are pure so the policy is unit-tested directly; the
  * routes resolve the facts (is the role admin? is the target admin?) and call
@@ -17,14 +23,14 @@
  */
 
 import { pool } from '@/lib/db'
-import { roleIsAdminSql } from '@/lib/roles'
+import { accountIsAdminSql, roleIsAdminSql } from '@/lib/roles'
 
 /** 403 for a refused grant; 409 for the last-admin conflict. */
 export type GrantDecision = { ok: true } | { ok: false; status: 403 | 409; error: string }
 
 const ALLOW: GrantDecision = { ok: true }
 
-export function decideRoleOnCreate(input: { roleIsAdmin: boolean }): GrantDecision {
+export function decideRoleOnCreate(input: { roleIsAdmin: boolean; actorCanGrant: boolean }): GrantDecision {
   if (input.roleIsAdmin) {
     return {
       ok: false,
@@ -33,12 +39,17 @@ export function decideRoleOnCreate(input: { roleIsAdmin: boolean }): GrantDecisi
         'New accounts cannot be created with an administrator role. Create the account, then have an administrator grant the role.',
     }
   }
+  if (!input.actorCanGrant) return { ok: false, status: 403, error: ONLY_OWNER_OR_ADMIN }
   return ALLOW
 }
+
+const ONLY_OWNER_OR_ADMIN = 'Only an owner or admin gives roles.'
 
 export function decidePrivilegedUpdate(input: {
   actorUserId: string
   actorIsAdmin: boolean
+  /** the actor holds the built-in owner or admin role (core's granters) */
+  actorCanGrant: boolean
   targetUserId: string
   /** role_id is part of this update */
   changesRole: boolean
@@ -66,6 +77,9 @@ export function decidePrivilegedUpdate(input: {
       error: "Only an administrator can change an administrator's role or status.",
     }
   }
+  if (input.changesRole && !input.actorCanGrant) {
+    return { ok: false, status: 403, error: ONLY_OWNER_OR_ADMIN }
+  }
   return ALLOW
 }
 
@@ -79,14 +93,13 @@ export async function lookupRole(
 ): Promise<{ adminAccess: boolean } | null> {
   const res = await pool.query(
     `SELECT ${roleIsAdminSql('r')} AS is_admin
-       FROM user_roles r WHERE r.id = $1 AND r.organization_id = $2`,
+       FROM roles r WHERE r.id = $1 AND r.organization_id = $2`,
     [roleId, orgId],
   )
   if (res.rows.length === 0) return null
   return { adminAccess: res.rows[0].is_admin === true }
 }
 
-/** Does this user currently hold an administrator role (admin:full)? */
 /**
  * Last-admin guard (PRINCIPLES.md: never lock out administration). Refuses an
  * update that would take admin access off the FINAL active administrator, by
@@ -121,11 +134,21 @@ export async function decideLastAdmin(
   }
 }
 
+/** May this account give roles? Core's rule: an active built-in owner or admin. */
+export async function accountCanGrantRoles(accountId: string): Promise<boolean> {
+  const res = await pool.query(
+    `SELECT core_account_is_admin(ac.id, ac.organization_id) AS ok FROM accounts ac WHERE ac.id = $1`,
+    [accountId],
+  )
+  return res.rows[0]?.ok === true
+}
+
+/** Does this account hold an administrator role (admin:full)? */
 export async function userHasAdminRole(userId: string, orgId: string): Promise<boolean> {
   const res = await pool.query(
-    `SELECT ${roleIsAdminSql('ur')} AS is_admin
-       FROM users u LEFT JOIN user_roles ur ON u.role_id = ur.id
-      WHERE u.id = $1 AND u.organization_id = $2`,
+    `SELECT ${accountIsAdminSql('ac.id')} AS is_admin
+       FROM accounts ac
+      WHERE ac.id = $1 AND ac.organization_id = $2`,
     [userId, orgId],
   )
   return res.rows[0]?.is_admin === true

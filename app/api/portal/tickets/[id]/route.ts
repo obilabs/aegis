@@ -46,21 +46,21 @@ export async function GET(
         tc.name as category,
         -- Contact
         c.id as contact_id,
-        c.first_name as contact_first_name,
+        COALESCE(c.preferred_name, c.first_name) as contact_first_name,
         c.last_name as contact_last_name,
         c.email as contact_email,
-        c.phone as contact_phone,
-        c.is_deleted as contact_is_deleted,
+        c.work_phone as contact_phone,
+        (c.deleted_at IS NOT NULL) as contact_is_deleted,
         -- Company
         cl.id as company_id,
         cl.name as company_name,
         -- Assigned user
         u.id as assigned_id,
-        CONCAT(u.first_name, ' ', u.last_name) as assigned_name,
+        u.name as assigned_name,
         u.email as assigned_email,
         -- Creator (who opened the ticket)
         creator.id as creator_id,
-        CONCAT(creator.first_name, ' ', creator.last_name) as creator_name,
+        creator.name as creator_name,
         creator.email as creator_email,
         -- Asset
         a.id as asset_id,
@@ -82,10 +82,10 @@ export async function GET(
       LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
       LEFT JOIN ticket_categories tc ON t.category_id = tc.id
       LEFT JOIN ticket_types tt ON t.type_id = tt.id
-      LEFT JOIN contacts c ON t.contact_id = c.id
+      LEFT JOIN people c ON t.contact_id = c.id
       LEFT JOIN companies cl ON c.company_id = cl.id
-      LEFT JOIN users u ON t.assigned_to = u.id
-      LEFT JOIN users creator ON t.created_by = creator.id
+      LEFT JOIN accounts u ON t.assigned_to = u.id
+      LEFT JOIN accounts creator ON t.created_by = creator.id
       LEFT JOIN assets a ON t.asset_id = a.id
       LEFT JOIN locations l ON t.location_id = l.id
       WHERE t.id = $1 AND t.organization_id = $2 ${access.clause}
@@ -167,11 +167,11 @@ export async function GET(
         tr.is_internal,
         tr.created_at,
         c.id as contact_id,
-        c.first_name as contact_first_name,
+        COALESCE(c.preferred_name, c.first_name) as contact_first_name,
         c.last_name as contact_last_name,
         c.email as contact_email,
         u.id as user_id,
-        CONCAT(u.first_name, ' ', u.last_name) as user_name,
+        u.name as user_name,
         u.email as user_email,
         uc.department_id,
         d.name as department_name,
@@ -187,9 +187,9 @@ export async function GET(
         tr.msp_actor_email,
         ak.name as msp_firm_name
       FROM ticket_replies tr
-      LEFT JOIN contacts c ON tr.contact_id = c.id
-      LEFT JOIN users u ON tr.user_id = u.id
-      LEFT JOIN contacts uc ON u.contact_id = uc.id
+      LEFT JOIN people c ON tr.contact_id = c.id
+      LEFT JOIN accounts u ON tr.user_id = u.id
+      LEFT JOIN people uc ON u.person_id = uc.id
       LEFT JOIN departments d ON uc.department_id = d.id
       LEFT JOIN job_titles jt ON uc.job_title_id = jt.id
       LEFT JOIN companies co ON uc.company_id = co.id
@@ -354,7 +354,7 @@ export async function GET(
         const searchText = row.subject
         // The viewer's own knowledge base access: the same function search and
         // the AI assistant use, so a requester never sees staff-only titles.
-        const viewerContact = await pool.query('SELECT contact_id FROM users WHERE id = $1', [ctx.userId])
+        const viewerContact = await pool.query('SELECT person_id AS contact_id FROM accounts WHERE id = $1', [ctx.userId])
         const articlesResult = await pool.query(
           `SELECT id, title, slug, summary,
                   COALESCE(category_slug, 'general') AS category_slug,
@@ -417,7 +417,7 @@ export async function PATCH(
       canTriage,
       ticketAccess: perms.ticketAccess,
       inScope,
-      changesAssignment: body?.assigned_to !== undefined || body?.assigned_team !== undefined,
+      changesAssignment: body?.assigned_to !== undefined,
     })
     if (!decision.ok) {
       return NextResponse.json({ error: decision.error }, { status: decision.status })
@@ -426,7 +426,7 @@ export async function PATCH(
     // Fetch current ticket values for audit trail diff. Scoped to the caller's
     // organization — a ticket in another org reads as 404 (never leak it).
     const oldTicketResult = await pool.query(
-      `SELECT t.status_id, t.priority, t.category_id, t.assigned_to, t.assigned_team,
+      `SELECT t.status_id, t.priority, t.category_id, t.assigned_to,
               t.subject, t.description, t.type_id, t.request_category,
               t.root_cause, t.resolution_steps, t.resolution_category,
               t.approved_at, t.approved_by, t.resolved_at, t.closed_at,

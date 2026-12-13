@@ -29,11 +29,10 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await pool.query(
-      `UPDATE contacts
-       SET is_deleted = false, deleted_at = NULL, deleted_by_user_id = NULL,
-           deleted_by_provider_id = NULL, deleted_by_name = NULL, delete_reason = NULL,
-           restored_at = NOW(), restored_by_user_id = $3, updated_at = NOW()
-       WHERE id = ANY($1) AND organization_id = $2 AND is_deleted = true
+      `UPDATE people
+       SET deleted_at = NULL, deleted_by = NULL, deleted_reason = NULL,
+           restored_at = NOW(), restored_by = $3
+       WHERE id = ANY($1) AND organization_id = $2 AND deleted_at IS NOT NULL AND erased_at IS NULL
        RETURNING id, first_name, last_name`,
       [parsed.data.ids, orgId, userId]
     )
@@ -48,7 +47,10 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ restored: result.rows.length })
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === '23505') {
+      return NextResponse.json({ error: 'A current contact already has this email address; change theirs first' }, { status: 409 })
+    }
     console.error('Error bulk restoring contacts:', error)
     return NextResponse.json({ error: 'Failed to restore contacts' }, { status: 500 })
   }

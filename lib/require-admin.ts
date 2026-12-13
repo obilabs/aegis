@@ -1,7 +1,7 @@
 /**
  * requireAdmin — route guard for admin-only internal (session-auth) routes.
  *
- * Centralizes the session → ITSM user → `isAdmin` resolution so every
+ * Centralizes the session → account → `isAdmin` resolution so every
  * admin-only mutation gates the same way (audit C1/C2/M1/M2). Returns the
  * resolved `{ userId, orgId }` on success, or a NextResponse (401/403/404)
  * to return directly.
@@ -37,8 +37,8 @@ export async function requireAdmin(
 
   const orgId = await getOrgId()
   const user = await queryOne<{ id: string }>(
-    'SELECT id FROM users WHERE email = $1 AND organization_id = $2 LIMIT 1',
-    [session.user.email, orgId],
+    "SELECT id FROM accounts WHERE id = $1 AND organization_id = $2 AND status = 'active'",
+    [session.user.id, orgId],
   )
   if (!user) {
     return NextResponse.json({ error: 'User not found' }, { status: 404 })

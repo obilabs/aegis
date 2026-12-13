@@ -8,13 +8,14 @@ const pool = new Pool({
 
 export async function GET() {
   try {
-    const userResult = await pool.query('SELECT COUNT(*) as count FROM "user"')
+    const userResult = await pool.query('SELECT COUNT(*) as count FROM accounts')
     const userCount = parseInt(userResult.rows[0].count, 10)
 
-    // Check if an organization exists (wizard creates this)
+    // Has the wizard finished? (The first sign-up creates the organization
+    // with a placeholder name; the wizard completes it.)
     let orgCount = 0
     try {
-      const orgResult = await pool.query('SELECT COUNT(*) as count FROM organizations')
+      const orgResult = await pool.query('SELECT COUNT(*) as count FROM organizations WHERE setup_completed_at IS NOT NULL')
       orgCount = parseInt(orgResult.rows[0].count, 10)
     } catch {
       // Table may not exist yet
@@ -38,7 +39,7 @@ export async function GET() {
       console.error('[setup] status check failed:', error)
       return NextResponse.json({ error: 'Database unavailable' }, { status: 503 })
     }
-    // The users table does not exist yet: a brand-new database, setup is required.
+    // The accounts table does not exist yet: a brand-new database, setup is required.
     return NextResponse.json({
       setupRequired: true,
       wizardRequired: false,

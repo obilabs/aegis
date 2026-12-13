@@ -17,15 +17,15 @@ export async function GET(request: NextRequest) {
 
     const result = await pool.query(`
       SELECT jt.*,
+        NULL::text as department,
         COUNT(jte.id) as entitlement_count,
-        jt.created_by,
-        CONCAT(u.first_name, ' ', u.last_name) as created_by_name
+        u.name as created_by_name
       FROM job_titles jt
       LEFT JOIN job_title_entitlements jte ON jt.id = jte.job_title_id
-      LEFT JOIN users u ON jt.created_by = u.id
+      LEFT JOIN accounts u ON jt.created_by = u.id
       WHERE jt.organization_id = $1
-      GROUP BY jt.id, u.first_name, u.last_name
-      ORDER BY jt.department NULLS LAST, jt.name
+      GROUP BY jt.id, u.name
+      ORDER BY jt.name
     `, [orgId])
 
     return NextResponse.json({ jobTitles: result.rows })
@@ -49,13 +49,12 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await pool.query(`
-      INSERT INTO job_titles (organization_id, name, department, description, created_by)
-      VALUES ($1, $2, $3, $4, $5)
-      RETURNING *
+      INSERT INTO job_titles (organization_id, name, description, created_by)
+      VALUES ($1, $2, $3, $4)
+      RETURNING *, NULL::text AS department
     `, [
       orgId,
       body.name.trim(),
-      body.department?.trim() || null,
       body.description?.trim() || null,
       userId,
     ])

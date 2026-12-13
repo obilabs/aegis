@@ -14,7 +14,7 @@
  *   3. a freshly generated random token, persisted 0600 (in-memory fallback if
  *      the volume is not writable)
  *
- * It is required by the first-user sign-up, /api/setup/set-admin and
+ * It is required by the first-user sign-up and
  * /api/setup/complete, compared in constant time, and destroyed when setup
  * completes. Distinct from `lib/setup-tokens.ts` (per-user set-password links).
  */

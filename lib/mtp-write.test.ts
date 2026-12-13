@@ -44,13 +44,13 @@ function mockClient(opts: { ticket?: typeof TICKET | null; statusOk?: boolean; u
         const t = opts.ticket === undefined ? TICKET : opts.ticket
         return { rows: t ? [t] : [] }
       }
-      if (sql.includes('FROM users') && sql.includes('LOWER(email)')) {
+      if (sql.includes('FROM accounts') && sql.includes('LOWER(email)')) {
         return { rows: [{ id: 'local-user-1' }] }
       }
       if (sql.includes('FROM ticket_statuses')) {
         return { rows: opts.statusOk === false ? [] : [{ id: 's-new' }] }
       }
-      if (sql.includes('FROM users WHERE id')) {
+      if (sql.includes('FROM accounts WHERE id')) {
         return { rows: opts.userOk === false ? [] : [{ id: 'u-new' }] }
       }
       if (sql.includes('INSERT INTO ticket_replies')) {

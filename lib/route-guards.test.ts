@@ -46,7 +46,8 @@ type Reason = string
 /** "route METHOD" -> why no guard is needed. Keep sorted. */
 const ALLOWED: Record<string, Reason> = {
   // ---- public by design ----
-  'auth/[...all] POST': 'Better Auth handler; enforces its own session and admin-plugin rules',
+  'auth/[...all] GET': 'Better Auth handler; enforces its own session rules; refuses the retired /admin/* paths',
+  'auth/[...all] POST': 'Better Auth handler; enforces its own session rules; refuses the retired /admin/* paths',
   'auth/set-password POST': 'one-time set-password token is the credential',
   'auth/signup-status GET': 'login page: whether self-registration is open',
   'files/public/[...key] GET': 'public images embedded in public KB articles (public/ prefix only)',
@@ -201,9 +202,7 @@ describe('API route access checks', () => {
     // skip the access check above without anyone noticing.
     const hidden = routeFiles(API).filter((f) =>
       /export\s+(const|let|var)\s+(\{[^}]*\b(GET|POST|PUT|PATCH|DELETE)\b|(GET|POST|PUT|PATCH|DELETE)\s*=)|export\s*\{[^}]*\b(GET|POST|PUT|PATCH|DELETE)\b/.test(readFileSync(f, 'utf8')))
-    // Better Auth mounts its own handler this way; it is in ALLOWED above with its reason.
-    const exempt = new Set(['auth/[...all]/route.ts'])
-    const names = hidden.map((f) => relative(API, f).split(sep).join('/')).filter((n) => !exempt.has(n))
+    const names = hidden.map((f) => relative(API, f).split(sep).join('/'))
     expect(names, 'write handlers as `export async function METHOD(...)`').toEqual([])
   })
 
@@ -276,7 +275,7 @@ describe('API route access checks', () => {
     // — here the string matched against folder_permissions.role — is allowed,
     // and so is every application-role check.
     const allowed = [
-      '  const access = folderAccess(ctx.perms, session.user.role)',
+      '  const access = folderAccess(ctx.perms, ctx.roleNames)',
       "  if (!allows(ctx.perms, { level: 'staff' })) return forbidden()",
       "  const chat = messages.filter((m) => m.role === 'user')",
       '  const perms = await getUserPermissions(userId)',

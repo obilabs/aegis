@@ -96,7 +96,7 @@ export type MtpWriteResult =
   | MtpWriteFailure
 
 /**
- * Resolve the asserted MSP technician to a local `users` row if one exists.
+ * Resolve the asserted MSP technician to a local account if one exists.
  *
  * Deliberately BEST EFFORT rather than required. The MSP's technician often
  * has no account in the customer's install, and refusing the write in that
@@ -104,7 +104,8 @@ export type MtpWriteResult =
  * Authorship never depends on this: `msp_actor_email` carries the asserted
  * identity unconditionally, so the reply is attributable either way. When the
  * user DOES exist the link is worth having — it makes cascade revocation and
- * the customer's own "who touched this" views resolve to a person.
+ * the customer's own "who touched this" views resolve to a person. A deleted
+ * account never matches.
  */
 async function resolveLocalUser(
   client: PoolClient,
@@ -112,8 +113,9 @@ async function resolveLocalUser(
   email: string,
 ): Promise<string | null> {
   const r = await client.query<{ id: string }>(
-    `SELECT id FROM users
+    `SELECT id FROM accounts
       WHERE organization_id = $1 AND LOWER(email) = LOWER($2)
+        AND status <> 'deleted'
       LIMIT 1`,
     [orgId, email],
   )
@@ -250,19 +252,17 @@ export async function writeTicketUpdate(
     if (input.assigneeUserId !== undefined) {
       if (input.assigneeUserId !== null) {
         const u = await client.query<{ id: string }>(
-          `SELECT id FROM users WHERE id = $1 AND organization_id = $2`,
+          `SELECT id FROM accounts WHERE id = $1 AND organization_id = $2 AND status = 'active'`,
           [input.assigneeUserId, ctx.orgId],
         )
         if (u.rows.length === 0) {
           await client.query('ROLLBACK')
           return { ok: false, reason: 'invalid_assignee' }
         }
-        // NOTE: the spec also wants "an MSP may only assign to its OWN techs",
-        // which needs `users.msp_pairing_key_id` — that column ships in
-        // migration 093 and is NOT in init.sql, so a fresh install would not
-        // have it. Org membership is enforced here; the tighter pairing-scoped
-        // check lands with the init.sql migration consolidation rather than
-        // being written against a column a fresh install lacks.
+        // NOTE: the spec also wants "an MSP may only assign to its OWN techs"
+        // (aegis_account_details.msp_pairing_key_id = this pairing). Only org
+        // membership and an active account are checked here; the tighter
+        // pairing-scoped check is not enforced yet.
       }
       if (ticket.assigned_to !== input.assigneeUserId) {
         await client.query(

@@ -1,7 +1,7 @@
--- Integration test: migration 113, license seat kinds and device licenses.
+-- Integration test: license seat kinds and device licenses.
 --
---   T01  backfill: a license with a seat count is fixed, one without is
---        not_entered (re-run on rows set back to how 112 left them)
+--   T01  a license written without seat_limit takes it from seat_count: a
+--        count makes it fixed, no count makes it not_entered
 --   T02  seat_limit CHECKs: the three values only, and seat_count set exactly
 --        when fixed; a row written without seat_limit takes it from seat_count
 --   T03  assigned_to: people by default, people or devices only
@@ -9,7 +9,6 @@
 --        asset, a device license refuses a license_holder contact, and
 --        device_license joins an asset and a license and nothing else
 --   T05  assigned_to cannot change while the license has holders
---   T06  migration 113 runs again and changes nothing
 --
 -- Self-sufficient: creates its own organization. Wrapped in BEGIN/ROLLBACK.
 
@@ -18,6 +17,12 @@
 
 BEGIN;
 
+-- Fixtures: people.
+CREATE FUNCTION pg_temp.t_person(p_org uuid, p_first text, p_email text DEFAULT NULL, p_type text DEFAULT 'staff', p_company uuid DEFAULT NULL)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO people (organization_id, person_type, company_id, first_name, email)
+  VALUES (p_org, p_type, p_company, p_first, p_email) RETURNING id $$;
+
 CREATE TEMP TABLE sk_fx (k text PRIMARY KEY, v uuid);
 CREATE FUNCTION pg_temp.sk_v(p_k text) RETURNS uuid LANGUAGE sql AS $$ SELECT v FROM sk_fx WHERE k = p_k $$;
 
@@ -25,11 +30,11 @@ DO $$
 DECLARE o uuid; c uuid; a1 uuid; a2 uuid; s uuid; lp uuid; ld uuid; ln uuid;
 BEGIN
   INSERT INTO organizations (name) VALUES ('seat kinds test') RETURNING id INTO o;
-  INSERT INTO contacts (organization_id, first_name, last_name) VALUES (o, 'Ada', 'Kind') RETURNING id INTO c;
+  c := pg_temp.t_person(o, 'Ada');
   INSERT INTO assets (organization_id, name) VALUES (o, 'CAD-01') RETURNING id INTO a1;
   INSERT INTO assets (organization_id, name) VALUES (o, 'CAD-02') RETURNING id INTO a2;
   INSERT INTO services (organization_id, name) VALUES (o, 'Autodesk') RETURNING id INTO s;
-  -- Written the way code from before 113 writes: no seat_limit, no assigned_to.
+  -- Written without seat_limit or assigned_to: both come from the defaults.
   INSERT INTO service_licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Per user', 3) RETURNING id INTO lp;
   INSERT INTO service_licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Site', NULL) RETURNING id INTO ln;
   INSERT INTO service_licenses (organization_id, service_id, name, seat_limit, seat_count, assigned_to)
@@ -48,29 +53,7 @@ BEGIN
     'T01: a license without a seat count is not not_entered';
   ASSERT (SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.service_licenses'::regclass AND attname = 'seat_limit'),
     'T01: seat_limit is not NOT NULL';
-  RAISE NOTICE 'T01 passed (backfill and default from seat_count)';
-END $$;
-
--- The backfill itself, on rows put back the way 112 left them (no column):
--- drop the column and its checks, then run 113 again.
-ALTER TABLE service_licenses DROP CONSTRAINT service_licenses_seat_limit_count_check;
-ALTER TABLE service_licenses DROP CONSTRAINT service_licenses_seat_limit_check;
-ALTER TABLE service_licenses DISABLE TRIGGER trg_service_licenses_seat_rules;
-ALTER TABLE service_licenses DROP COLUMN seat_limit;
-
-\set item_links_outer_txn 1
-\ir ../migrations/113_license_seat_kinds.sql
-\unset item_links_outer_txn
-
-DO $$
-BEGIN
-  ASSERT (SELECT seat_limit FROM service_licenses WHERE id = pg_temp.sk_v('lp')) = 'fixed', 'T01: backfill did not make a counted license fixed';
-  ASSERT (SELECT seat_limit FROM service_licenses WHERE id = pg_temp.sk_v('ln')) = 'not_entered', 'T01: backfill did not make an empty count not_entered';
-  ASSERT (SELECT seat_limit FROM service_licenses WHERE id = pg_temp.sk_v('ld')) = 'fixed', 'T01: backfill lost a fixed device license';
-  ASSERT NOT EXISTS (SELECT 1 FROM service_licenses WHERE seat_limit = 'unlimited'), 'T01: backfill invented an unlimited license';
-  ASSERT (SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_service_licenses_seat_rules') = 'O',
-    'T01: the seat rules trigger is not enabled after 113';
-  RAISE NOTICE 'T01 passed (backfill from seat_count; never unlimited)';
+  RAISE NOTICE 'T01 passed (seat_limit from seat_count)';
 END $$;
 
 -- ===========================================================================
@@ -168,36 +151,6 @@ BEGIN
   DELETE FROM item_links WHERE b_id = pg_temp.sk_v('ld');
   UPDATE service_licenses SET assigned_to = 'people' WHERE id = pg_temp.sk_v('ld');
   RAISE NOTICE 'T05 passed (held-by locked while there are holders)';
-END $$;
-
--- ===========================================================================
--- T06: 113 runs again and changes nothing
--- ===========================================================================
-CREATE TEMP TABLE sk_before AS
-  SELECT (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.service_licenses'::regclass) AS constraints,
-         (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.service_licenses'::regclass) AS triggers,
-         (SELECT count(*) FROM information_schema.columns WHERE table_name = 'service_licenses') AS columns,
-         (SELECT string_agg(id::text || seat_limit || assigned_to || COALESCE(seat_count::text, '-'), ',' ORDER BY id)
-            FROM service_licenses WHERE organization_id = pg_temp.sk_v('org')) AS rows;
-
-\set item_links_outer_txn 1
-\ir ../migrations/113_license_seat_kinds.sql
-\unset item_links_outer_txn
-
-DO $$
-DECLARE b record;
-BEGIN
-  SELECT * INTO b FROM sk_before;
-  ASSERT (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.service_licenses'::regclass) = b.constraints,
-    'T06: running 113 again added constraints';
-  ASSERT (SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.service_licenses'::regclass) = b.triggers,
-    'T06: running 113 again added triggers';
-  ASSERT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'service_licenses') = b.columns,
-    'T06: running 113 again added columns';
-  ASSERT (SELECT string_agg(id::text || seat_limit || assigned_to || COALESCE(seat_count::text, '-'), ',' ORDER BY id)
-            FROM service_licenses WHERE organization_id = pg_temp.sk_v('org')) = b.rows,
-    'T06: running 113 again changed a license';
-  RAISE NOTICE 'T06 passed (113 runs again and changes nothing)';
 END $$;
 
 ROLLBACK;

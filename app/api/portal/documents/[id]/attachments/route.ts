@@ -23,7 +23,7 @@ export async function GET(
   // Verify the document exists, belongs to the org, and is in a folder the
   // caller may read (the shared predicate in lib/folder-access, as used by the
   // document read and the attachment download). Inaccessible → 404.
-  const access = folderAccess(ctx.perms, session.user.role)
+  const access = folderAccess(ctx.perms, ctx.roleNames)
   const folder = folderAccessFilter(access, 3, { folderId: 'd.folder_id', nullable: true })
   const doc = await queryOne(
     `SELECT d.id FROM documents d
@@ -38,9 +38,9 @@ export async function GET(
   try {
     const attachments = await query(
       `SELECT da.id, da.file_name, da.file_type, da.file_size, da.created_at,
-        COALESCE(u.first_name || ' ' || u.last_name, u.email) AS uploaded_by_name
+        COALESCE(u.name, u.email) AS uploaded_by_name
        FROM document_attachments da
-       LEFT JOIN users u ON da.uploaded_by = u.id
+       LEFT JOIN accounts u ON da.uploaded_by = u.id
        WHERE da.document_id = $1 AND da.organization_id = $2
        ORDER BY da.created_at DESC`,
       [id, orgId]

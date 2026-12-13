@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
         t.sla_resolution_due_at, t.sla_resolved_at,
         u.name AS assigned_to_name
        FROM tickets t
-       LEFT JOIN "user" u ON t.assigned_to::text = u.id
+       LEFT JOIN accounts u ON u.id = t.assigned_to
        WHERE t.organization_id = $1
          AND t.sla_breached = true
          AND t.created_at >= $2 AND t.created_at <= ($3::date + interval '1 day')

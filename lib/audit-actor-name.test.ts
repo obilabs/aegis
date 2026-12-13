@@ -28,7 +28,7 @@ describe('logAuditOnClient actor name', () => {
     })
     const { sql, params } = calls[0]
     expect(sql).toMatch(
-      /COALESCE\(\$3::text, \(SELECT au\.name FROM "user" au WHERE lower\(au\.email\) = lower\(\$4::text\) LIMIT 1\), \$4::text\)/,
+      /COALESCE\(\$3::text, \(SELECT ac\.name FROM accounts ac WHERE lower\(ac\.email\) = lower\(\$4::text\) ORDER BY \(ac\.status = 'deleted'\) LIMIT 1\), \$4::text\)/,
     )
     expect(params[2]).toBeNull()
     expect(params[3]).toBe('sam@example.test')

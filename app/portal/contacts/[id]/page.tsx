@@ -11,6 +11,8 @@ interface ContactDetail {
   id: string
   first_name: string
   last_name: string
+  preferred_name?: string | null
+  pronouns?: string | null
   email: string
   phone?: string
   mobile?: string
@@ -72,6 +74,8 @@ export default function ContactDetailPage() {
   // Edit form state
   const [editFirstName, setEditFirstName] = useState('')
   const [editLastName, setEditLastName] = useState('')
+  const [editPreferredName, setEditPreferredName] = useState('')
+  const [editPronouns, setEditPronouns] = useState('')
   const [editEmail, setEditEmail] = useState('')
   const [editPhone, setEditPhone] = useState('')
   const [editMobile, setEditMobile] = useState('')
@@ -84,7 +88,6 @@ export default function ContactDetailPage() {
   const [editNotes, setEditNotes] = useState('')
   const [editIsPrimary, setEditIsPrimary] = useState(false)
   const [editIsVip, setEditIsVip] = useState(false)
-  const [editPortalAccess, setEditPortalAccess] = useState(false)
 
   // Lookups for edit mode
   const [departments, setDepartments] = useState<LookupItem[]>([])
@@ -136,6 +139,8 @@ export default function ContactDetailPage() {
     if (!contact) return
     setEditFirstName(contact.first_name)
     setEditLastName(contact.last_name)
+    setEditPreferredName(contact.preferred_name || '')
+    setEditPronouns(contact.pronouns || '')
     setEditEmail(contact.email || '')
     setEditPhone(contact.phone || '')
     setEditMobile(contact.mobile || '')
@@ -148,7 +153,6 @@ export default function ContactDetailPage() {
     setEditNotes(contact.notes || '')
     setEditIsPrimary(contact.is_primary)
     setEditIsVip(contact.is_vip)
-    setEditPortalAccess(contact.has_portal_access)
     fetchLookups()
     setEditing(true)
     setSaveMsg('')
@@ -181,6 +185,8 @@ export default function ContactDetailPage() {
         body: JSON.stringify({
           first_name: editFirstName,
           last_name: editLastName,
+          preferred_name: editPreferredName.trim() || null,
+          pronouns: editPronouns.trim() || null,
           email: editEmail || null,
           phone: editPhone || null,
           mobile: editMobile || null,
@@ -193,7 +199,6 @@ export default function ContactDetailPage() {
           notes: editNotes || null,
           is_primary: editIsPrimary,
           is_vip: editIsVip,
-          has_portal_access: editPortalAccess,
         }),
       })
 
@@ -287,15 +292,18 @@ export default function ContactDetailPage() {
 
             <div className="h-16 w-16 rounded-full bg-gradient-to-br from-brand-400 to-cyan-500 flex items-center justify-center flex-shrink-0">
               <span className="text-xl font-bold text-white">
-                {contact.first_name[0]}{contact.last_name[0]}
+                {(contact.preferred_name || contact.first_name || '')[0]}{(contact.last_name || '')[0]}
               </span>
             </div>
 
             <div>
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-2xl font-bold text-white">
-                  {contact.first_name} {contact.last_name}
+                  {contact.preferred_name || contact.first_name} {contact.last_name}
                 </h1>
+                {contact.pronouns && (
+                  <span className="text-sm text-slate-400">({contact.pronouns})</span>
+                )}
                 <span className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getContactTypeColor(contact.contact_type)}`}>
                   {contact.contact_type}
                 </span>
@@ -307,7 +315,6 @@ export default function ContactDetailPage() {
                 )}
               </div>
 
-              {contact.title && <p className="text-slate-400 mt-1">{contact.title}</p>}
               {contact.job_title_name && <p className="text-slate-400 mt-1">{contact.job_title_name}</p>}
 
               <div className="flex items-center gap-4 mt-2 text-sm flex-wrap">
@@ -434,6 +441,21 @@ export default function ContactDetailPage() {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1">Preferred Name</label>
+              <input type="text" maxLength={100} value={editPreferredName} onChange={(e) => setEditPreferredName(e.target.value)}
+                placeholder="The name they go by (optional)"
+                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1">Pronouns</label>
+              <input type="text" maxLength={40} value={editPronouns} onChange={(e) => setEditPronouns(e.target.value)}
+                placeholder="e.g. she/her (optional)"
+                className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500" />
+            </div>
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-slate-300 mb-1">Email</label>
             <input type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)}
@@ -501,11 +523,6 @@ export default function ContactDetailPage() {
                 className="rounded border-slate-600 bg-slate-800 text-brand-500 focus:ring-brand-500/30" />
               <span className="text-sm text-slate-300">VIP</span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={editPortalAccess} onChange={(e) => setEditPortalAccess(e.target.checked)}
-                className="rounded border-slate-600 bg-slate-800 text-brand-500 focus:ring-brand-500/30" />
-              <span className="text-sm text-slate-300">Portal Access</span>
-            </label>
           </div>
 
           <div>
@@ -532,7 +549,7 @@ export default function ContactDetailPage() {
                 {contact.contact_type === 'employee' && (
                   <div><p className="text-slate-500">Manager</p>
                     {contact.reports_to_id
-                      ? <Link href={`/portal/contacts/${contact.reports_to_id}`} className="text-brand-400 hover:text-brand-300">{contact.manager_name}{contact.manager_is_former ? ' (former)' : ''}</Link>
+                      ? <Link href={`/portal/contacts/${contact.reports_to_id}`} className="text-brand-400 hover:text-brand-300">{contact.manager_name}</Link>
                       : <p className="text-slate-200">{'\u2014'}</p>}
                   </div>
                 )}
@@ -542,7 +559,8 @@ export default function ContactDetailPage() {
                     <Link href={`/portal/companies/${contact.company_id}`} className="text-brand-400 hover:text-brand-300">{contact.company_name}</Link>
                   </div>
                 )}
-                {contact.title && <div><p className="text-slate-500">Title</p><p className="text-slate-200">{contact.title}</p></div>}
+                {contact.preferred_name && <div><p className="text-slate-500">Legal name</p><p className="text-slate-200">{contact.first_name} {contact.last_name}</p></div>}
+                {contact.pronouns && <div><p className="text-slate-500">Pronouns</p><p className="text-slate-200">{contact.pronouns}</p></div>}
               </div>
               {contact.notes && (
                 <div className="mt-4 pt-4 border-t border-slate-800">

@@ -1,11 +1,11 @@
 /**
  * Self-service revoke for personal API keys.
  *
- * DELETE /api/portal/me/api-keys/[id] — revoke (is_active=false) a
+ * DELETE /api/portal/me/api-keys/[id] — revoke (revoked_at set) a
  * personal key owned by THIS user.
  *
  * Ownership is enforced by the WHERE clause: key_type='personal' AND
- * key_owner_user_id = currentUser. A user trying to revoke someone
+ * account_id = currentUser. A user trying to revoke someone
  * else's key (or an org-owned admin-issued key) gets 404 — we don't
  * disclose the existence of keys outside their scope.
  */
@@ -32,12 +32,15 @@ export async function DELETE(
 
     const row = await queryOne(
       `UPDATE api_keys
-          SET is_active = false
+          SET revoked_at = COALESCE(revoked_at, NOW()),
+              revoked_by = CASE WHEN revoked_at IS NULL THEN $3::uuid ELSE revoked_by END,
+              revoked_reason = CASE WHEN revoked_at IS NULL THEN 'revoked by its owner'
+                                    ELSE revoked_reason END
         WHERE id = $1
           AND organization_id = $2
           AND key_type = 'personal'
-          AND key_owner_user_id = $3
-        RETURNING id, name, is_active`,
+          AND account_id = $3
+        RETURNING id, name, (revoked_at IS NULL) AS is_active`,
       [id, orgId, userId],
     )
 

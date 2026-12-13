@@ -12,6 +12,8 @@ const updateSchema = z.object({
   description: z.string().max(1000).optional().nullable(),
   /** Who heads the department: a current contact of this organization, or null. */
   head_contact_id: z.string().uuid().optional().nullable(),
+  /** The department's cost center, or null. */
+  cost_center_id: z.string().uuid().optional().nullable(),
 })
 
 export async function PATCH(
@@ -68,15 +70,30 @@ export async function PATCH(
     if (parsed.data.head_contact_id !== undefined) {
       if (parsed.data.head_contact_id !== null) {
         const head = await pool.query(
-          `SELECT 1 FROM contacts WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+          `SELECT 1 FROM people WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
           [parsed.data.head_contact_id, orgId]
         )
         if (head.rows.length === 0) {
           return NextResponse.json({ error: 'Choose a current person as the head' }, { status: 400 })
         }
       }
-      updates.push(`head_contact_id = $${paramIndex}`)
+      updates.push(`head_id = $${paramIndex}`)
       values.push(parsed.data.head_contact_id)
+      paramIndex++
+    }
+
+    if (parsed.data.cost_center_id !== undefined) {
+      if (parsed.data.cost_center_id !== null) {
+        const cc = await pool.query(
+          `SELECT 1 FROM cost_centers WHERE id = $1 AND organization_id = $2 AND is_active`,
+          [parsed.data.cost_center_id, orgId]
+        )
+        if (cc.rows.length === 0) {
+          return NextResponse.json({ error: 'Choose an active cost center' }, { status: 400 })
+        }
+      }
+      updates.push(`cost_center_id = $${paramIndex}`)
+      values.push(parsed.data.cost_center_id)
       paramIndex++
     }
 

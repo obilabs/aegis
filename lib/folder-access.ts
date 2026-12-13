@@ -7,11 +7,9 @@
  * detail, the attachment list and download, and the folder list and detail) —
  * a copy that drifts is a disclosure. Unit-tested in folder-access.test.ts.
  *
- * Admin is decided from the application role (the caller's UserPermissions,
- * i.e. users.role_id -> user_roles), not from the Better Auth session role, so
- * an administrator granted the role after setup passes too. The role string
- * matched against `folder_permissions.role` is still the session role, because
- * that is what the folder-permissions editor writes.
+ * Admin is decided from the caller's permissions (UserPermissions, from all
+ * the roles the account holds). `folder_permissions.role` holds a role name;
+ * a restricted folder is readable when any role the account holds is named.
  */
 import { allows } from '@/lib/access-policy'
 import type { UserPermissions } from '@/lib/permissions'
@@ -21,16 +19,16 @@ export interface FolderAccess {
   isAdmin: boolean
   /** Staff: admin, or a role that works tickets beyond its own. */
   isStaff: boolean
-  /** Role matched against folder_permissions.role. */
-  role: string
+  /** Names of the roles the account holds, matched against folder_permissions.role. */
+  roles: string[]
 }
 
 /** The caller's folder access, from their application permissions. */
-export function folderAccess(perms: UserPermissions, sessionRole?: string | null): FolderAccess {
+export function folderAccess(perms: UserPermissions, roleNames: readonly string[]): FolderAccess {
   return {
     isAdmin: allows(perms, { level: 'admin' }),
     isStaff: allows(perms, { level: 'staff' }),
-    role: sessionRole || 'user',
+    roles: [...roleNames],
   }
 }
 
@@ -57,15 +55,15 @@ export function folderAccessFilter(
   access: FolderAccess,
   firstParamIndex: number,
   target: FolderTarget,
-): { clause: string; params: string[] } {
+): { clause: string; params: unknown[] } {
   if (access.isAdmin) return { clause: '', params: [] }
   const { folderId, isRestricted = 'f.is_restricted', nullable = false } = target
   const clause = `AND (
         ${nullable ? `${folderId} IS NULL\n        OR ` : ''}${isRestricted} = false
         OR EXISTS (
           SELECT 1 FROM folder_permissions fp
-          WHERE fp.folder_id = ${folderId} AND fp.role = $${firstParamIndex}
+          WHERE fp.folder_id = ${folderId} AND fp.role = ANY ($${firstParamIndex}::text[])
         )
       )`
-  return { clause, params: [access.role] }
+  return { clause, params: [access.roles] }
 }

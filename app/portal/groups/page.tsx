@@ -57,16 +57,15 @@ type DetailTab = 'rules' | 'members'
 // Constants
 // ---------------------------------------------------------------------------
 
+// Columns of the people table (evaluate_dynamic_group reads them by name).
 const USER_FIELDS = [
-  { value: 'department', label: 'Department' },
-  { value: 'department_id_new', label: 'Department ID' },
+  { value: 'department_id', label: 'Department ID' },
   { value: 'location_id', label: 'Location' },
-  { value: 'job_title', label: 'Job Title' },
   { value: 'job_title_id', label: 'Job Title ID' },
-  { value: 'contact_type', label: 'Contact Type' },
+  { value: 'employment_type_id', label: 'Employment Type ID' },
+  { value: 'company_id', label: 'Company ID' },
+  { value: 'person_type', label: 'Person Type (staff or contact)' },
   { value: 'email', label: 'Email' },
-  { value: 'is_vip', label: 'Is VIP' },
-  { value: 'is_technical', label: 'Is Technical' },
   { value: 'reports_to_id', label: 'Reports To' },
 ]
 

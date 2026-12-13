@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
 
     const orgId = await getOrgId()
     const org = await queryOne<{ portal_guidance_enabled: boolean }>(
-      'SELECT COALESCE(portal_guidance_enabled, true) as portal_guidance_enabled FROM organizations WHERE id = $1',
+      'SELECT portal_guidance_enabled FROM aegis_organization_details WHERE organization_id = $1',
       [orgId]
     )
 
@@ -43,7 +43,11 @@ export async function PATCH(request: NextRequest) {
 
     if (typeof body.portal_guidance_enabled === 'boolean') {
       await queryOne(
-        'UPDATE organizations SET portal_guidance_enabled = $1 WHERE id = $2 RETURNING id',
+        `INSERT INTO aegis_organization_details (organization_id, portal_guidance_enabled)
+         VALUES ($2, $1)
+         ON CONFLICT (organization_id) DO UPDATE
+            SET portal_guidance_enabled = EXCLUDED.portal_guidance_enabled, updated_at = NOW()
+         RETURNING organization_id`,
         [body.portal_guidance_enabled, orgId]
       )
     }

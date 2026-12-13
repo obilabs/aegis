@@ -70,10 +70,10 @@ export default function PurgeContactDialog({
                   </div>
                   <div>
                     <Dialog.Title className="text-lg font-semibold text-white">
-                      Permanently Delete {isBulk ? contactName : `${contactName}?`}
+                      Erase {isBulk ? contactName : `${contactName}?`}
                     </Dialog.Title>
                     <p className="text-sm text-red-400 mt-1">
-                      This action cannot be undone. All data will be permanently removed.
+                      This cannot be undone. Their personal details are removed for good.
                     </p>
                   </div>
                 </div>
@@ -82,13 +82,15 @@ export default function PurgeContactDialog({
                   <p className="text-sm text-slate-300">
                     {isBulk ? (
                       <>
-                        You are about to permanently delete <span className="font-semibold text-white">{contactName}</span>.
-                        This will remove all associated data that is not linked to other records.
+                        You are about to erase <span className="font-semibold text-white">{contactName}</span>.
+                        Each person's name, email and other personal details are removed and their account is closed.
+                        Tickets, requests and other history stay, showing an erased person.
                       </>
                     ) : (
                       <>
-                        This will permanently delete <span className="font-semibold text-white">{contactName}</span> and
-                        remove all associated data that is not linked to other records.
+                        This erases <span className="font-semibold text-white">{contactName}</span>: their name, email and
+                        other personal details are removed and their account is closed. Tickets, requests and other
+                        history stay, showing an erased person.
                       </>
                     )}
                   </p>
@@ -124,7 +126,7 @@ export default function PurgeContactDialog({
                     disabled={!isConfirmed || processing}
                     className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-500 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {processing ? 'Deleting...' : 'Permanently Delete'}
+                    {processing ? 'Erasing...' : 'Erase'}
                   </button>
                 </div>
               </Dialog.Panel>

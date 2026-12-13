@@ -22,12 +22,12 @@ export async function GET(
     const itemResult = await pool.query(`
       SELECT
         b.*,
-        CONCAT(su.first_name, ' ', su.last_name) as submitted_by_name,
-        CONCAT(au.first_name, ' ', au.last_name) as aborted_by_name,
+        su.name as submitted_by_name,
+        au.name as aborted_by_name,
         t.name as team_name
       FROM team_backlog_items b
-      LEFT JOIN users su ON b.submitted_by = su.id
-      LEFT JOIN users au ON b.aborted_by = au.id
+      LEFT JOIN accounts su ON b.submitted_by = su.id
+      LEFT JOIN accounts au ON b.aborted_by = au.id
       LEFT JOIN teams t ON b.team_id = t.id
       WHERE b.id = $1 AND b.organization_id = $2
     `, [id, orgId])
@@ -41,9 +41,9 @@ export async function GET(
         bc.id,
         bc.content,
         bc.created_at,
-        CONCAT(u.first_name, ' ', u.last_name) as user_name
+        u.name as user_name
       FROM backlog_comments bc
-      LEFT JOIN users u ON bc.user_id = u.id
+      LEFT JOIN accounts u ON bc.user_id = u.id
       WHERE bc.backlog_item_id = $1
       ORDER BY bc.created_at ASC
     `, [id])

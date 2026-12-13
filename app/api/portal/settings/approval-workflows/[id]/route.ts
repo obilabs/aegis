@@ -21,9 +21,9 @@ export async function GET(
     const orgId = await getOrgId()
 
     const workflowResult = await pool.query(`
-      SELECT aw.*, CONCAT(u.first_name, ' ', u.last_name) as escalation_to_name
+      SELECT aw.*, u.name as escalation_to_name
       FROM approval_workflows aw
-      LEFT JOIN users u ON aw.escalation_to = u.id
+      LEFT JOIN accounts u ON aw.escalation_to = u.id
       WHERE aw.id = $1 AND aw.organization_id = $2
     `, [id, orgId])
 
@@ -32,9 +32,9 @@ export async function GET(
     }
 
     const stepsResult = await pool.query(`
-      SELECT s.*, CONCAT(u.first_name, ' ', u.last_name) as approver_name
+      SELECT s.*, u.name as approver_name
       FROM approval_workflow_steps s
-      LEFT JOIN users u ON s.approver_id = u.id
+      LEFT JOIN accounts u ON s.approver_id = u.id
       WHERE s.workflow_id = $1
       ORDER BY s.step_order ASC
     `, [id])

@@ -41,15 +41,15 @@ export async function GET(request: NextRequest) {
           t.priority, t.source, t.created_at, t.updated_at, t.resolved_at,
           ts.name as status, ts.base_status,
           tc.name as category,
-          CONCAT(c.first_name, ' ', c.last_name) as requester_name,
+          CASE WHEN c.id IS NOT NULL THEN person_display_name(c) END as requester_name,
           c.email as requester_email,
-          CONCAT(u.first_name, ' ', u.last_name) as assignee_name,
+          u.name as assignee_name,
           u.email as assignee_email
         FROM tickets t
         LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
         LEFT JOIN ticket_categories tc ON t.category_id = tc.id
-        LEFT JOIN contacts c ON t.contact_id = c.id
-        LEFT JOIN users u ON t.assigned_to = u.id
+        LEFT JOIN people c ON t.contact_id = c.id
+        LEFT JOIN accounts u ON t.assigned_to = u.id
         WHERE ${where}
         ORDER BY t.created_at DESC
         LIMIT $${idx++} OFFSET $${idx++}
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
     let contactId = null
     if (requester_email) {
       const contactResult = await pool.query(
-        'SELECT id FROM contacts WHERE organization_id = $1 AND email = $2',
+        'SELECT id FROM people WHERE organization_id = $1 AND email = $2 AND deleted_at IS NULL LIMIT 1',
         [ctx.orgId, requester_email]
       )
       contactId = contactResult.rows[0]?.id || null

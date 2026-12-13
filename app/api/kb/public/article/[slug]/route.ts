@@ -67,10 +67,10 @@ export async function GET(
         a.requires_acknowledgment,
         a.content_version,
         a.author_id,
-        COALESCE(u.first_name || ' ' || u.last_name, '') as author_name
+        COALESCE(u.name, '') as author_name
       FROM kb_articles a
       LEFT JOIN kb_categories c ON a.category_id = c.id
-      LEFT JOIN users u ON a.author_id = u.id
+      LEFT JOIN accounts u ON a.author_id = u.id
       WHERE a.organization_id = $1
         AND a.slug = $2
         AND a.status = 'published'
@@ -94,7 +94,7 @@ export async function GET(
     if (session) {
       userId = await getUserId(session.user.email).catch(() => null)
       const userResult = await pool.query(
-        'SELECT contact_id FROM users WHERE id = $1',
+        'SELECT person_id AS contact_id FROM accounts WHERE id = $1',
         [userId]
       )
       contactId = userResult.rows[0]?.contact_id || null

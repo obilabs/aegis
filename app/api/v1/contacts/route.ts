@@ -1,5 +1,6 @@
 import { requireScope } from '@/lib/require-scope'
 import { pool } from '@/lib/db'
+import { contactTypeIsSql, contactTypeSql } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -18,13 +19,13 @@ export async function GET(request: NextRequest) {
     const conditions: string[] = ['c.organization_id = $1']
 
     if (!includeDeleted) {
-      conditions.push('c.is_deleted = false')
+      conditions.push('c.deleted_at IS NULL')
     }
     const values: (string | number)[] = [ctx.orgId]
     let idx = 2
 
     if (type) {
-      conditions.push(`c.contact_type = $${idx++}`)
+      conditions.push(contactTypeIsSql('c', `$${idx++}`))
       values.push(type)
     }
     if (search) {
@@ -38,18 +39,22 @@ export async function GET(request: NextRequest) {
     const [contactsResult, countResult] = await Promise.all([
       pool.query(`
         SELECT
-          c.id, c.first_name, c.last_name, c.email, c.phone,
-          c.contact_type, c.job_title, c.department_legacy as department,
-          c.is_active, c.is_deleted, c.deleted_at, c.created_at, c.updated_at,
+          c.id, c.first_name, c.last_name, c.email, c.work_phone AS phone,
+          ${contactTypeSql('c', 'cl')} AS contact_type,
+          jt.name AS job_title, dep.name AS department,
+          (c.deleted_at IS NULL) AS is_active, (c.deleted_at IS NOT NULL) AS is_deleted,
+          c.deleted_at, c.created_at, c.updated_at,
           cl.name as company_name
-        FROM contacts c
+        FROM people c
         LEFT JOIN companies cl ON c.company_id = cl.id
+        LEFT JOIN job_titles jt ON jt.id = c.job_title_id
+        LEFT JOIN departments dep ON dep.id = c.department_id
         WHERE ${where}
         ORDER BY c.last_name ASC, c.first_name ASC
         LIMIT $${idx++} OFFSET $${idx++}
       `, [...values, perPage, offset]),
       pool.query(`
-        SELECT COUNT(*)::int as total FROM contacts c WHERE ${where}
+        SELECT COUNT(*)::int as total FROM people c WHERE ${where}
       `, values),
     ])
 

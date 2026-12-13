@@ -25,11 +25,11 @@ export async function GET(request: NextRequest) {
         ct.is_active,
         ct.created_at,
         tc.name as category_name,
-        CONCAT(u.first_name, ' ', u.last_name) as created_by_name,
+        u.name as created_by_name,
         (SELECT COUNT(*) FROM checklist_template_items cti WHERE cti.template_id = ct.id) as item_count
       FROM checklist_templates ct
       LEFT JOIN ticket_categories tc ON ct.category_id = tc.id
-      LEFT JOIN users u ON ct.created_by = u.id
+      LEFT JOIN accounts u ON ct.created_by = u.id
       WHERE ct.organization_id = $1
         ${activeOnly ? 'AND ct.is_active = true' : ''}
       ORDER BY ct.name ASC

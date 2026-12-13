@@ -10,7 +10,7 @@ import { portalCategoryTree } from '@/lib/kb-category-browse-db'
  */
 async function getUserContactId(userId: string): Promise<string | null> {
   const result = await pool.query(
-    'SELECT contact_id FROM users WHERE id = $1',
+    'SELECT person_id AS contact_id FROM accounts WHERE id = $1',
     [userId]
   )
   return result.rows[0]?.contact_id || null

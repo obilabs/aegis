@@ -37,13 +37,13 @@ export async function GET(request: NextRequest) {
         t.created_at,
         t.approved_at,
         CONCAT(req.first_name, ' ', req.last_name) as requester,
-        COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) as department,
-        CONCAT(asgn.first_name, ' ', asgn.last_name) as assigned_to
+        (SELECT d.name FROM departments d WHERE d.id = req.department_id) as department,
+        asgn.name as assigned_to
       FROM tickets t
       LEFT JOIN ticket_types tt ON t.type_id = tt.id
       LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
-      LEFT JOIN contacts req ON t.contact_id = req.id
-      LEFT JOIN users asgn ON t.assigned_to = asgn.id
+      LEFT JOIN people req ON t.contact_id = req.id
+      LEFT JOIN accounts asgn ON t.assigned_to = asgn.id
       WHERE t.organization_id = $1
         AND t.is_deleted = false
         AND (
@@ -89,9 +89,9 @@ export async function GET(request: NextRequest) {
         CONCAT(c.first_name, ' ', c.last_name) as requester_name
       FROM service_requests sr
       JOIN catalog_items ci ON sr.catalog_item_id = ci.id
-      LEFT JOIN contacts c ON sr.requester_id = c.id
+      LEFT JOIN people c ON sr.requester_id = c.id
       WHERE sr.organization_id = $1
-        AND ($2::boolean OR sr.requester_id = (SELECT contact_id FROM users WHERE id = $3))
+        AND ($2::boolean OR sr.requester_id = (SELECT person_id FROM accounts WHERE id = $3))
       ORDER BY sr.created_at DESC
     `, [orgId, isStaff, guard.userId])
 
@@ -129,10 +129,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Catalog item not found' }, { status: 404 })
     }
 
-    // The requester is the current user's contact (service_requests.requester_id
-    // refers to contacts, migration 110). Every account has one since 110.
+    // The requester is the current account's person (service_requests.requester_id
+    // refers to people). Every account belongs to a person.
     const contactResult = await pool.query(
-      `SELECT contact_id FROM users WHERE id = $1 AND organization_id = $2`,
+      `SELECT person_id AS contact_id FROM accounts WHERE id = $1 AND organization_id = $2`,
       [ctx.userId, orgId]
     )
     const requesterId = contactResult.rows[0]?.contact_id || null

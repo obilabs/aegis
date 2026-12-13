@@ -1,138 +1,61 @@
-# Aegis ITSM - Database Schema
+# Aegis - Database Schema
 
-## Quick Start
+A fresh install is built in two steps, in this order:
+
+1. **The core SQL** from `@obilabs/core` (`node_modules/@obilabs/core/sql/core`):
+   organizations, people, accounts, roles, role_permissions, account_roles,
+   companies, departments, job titles, locations, API keys, the Better Auth
+   tables (`auth_*`, `two_factor`, `passkeys`) and the person-erasure
+   function. `scripts/apply-core.mjs` applies it and records each file as
+   `core/NNN` in `schema_migrations`.
+2. **`database/init.sql`**: everything Aegis adds (tickets, assets, KB,
+   services, ...) and its side tables keyed to the core rows
+   (`aegis_person_details`, `aegis_account_details`,
+   `aegis_account_preferences`, `aegis_organization_details`,
+   `aegis_role_settings`, `aegis_api_key_details`, ...).
+
+`docker-entrypoint.sh` does both on an empty database; nothing is run by
+hand. The CI `check-core` job fails if `init.sql` changes, drops or replaces
+anything the core owns.
 
 ```bash
-# Initialize database (first run only)
-psql -U postgres -d aegis -f init.sql
+# By hand (what the entrypoint does)
+psql -c 'CREATE EXTENSION IF NOT EXISTS vector'
+DATABASE_URL=... node scripts/apply-core.mjs
+psql -v ON_ERROR_STOP=1 -f database/init.sql
 ```
 
-## Schema Overview
+## Rules
 
-| Metric | Value |
-|--------|-------|
-| Total Tables | 145 |
-| Total Lines | 6,399 |
-| File Size | 224KB |
+- **Single organization.** One organization per installation.
+- **References never orphan.** Every foreign key to organizations, people,
+  accounts or companies is `ON DELETE RESTRICT` (or NO ACTION).
+  `database/tests/restrict-and-roles.integration.test.sql` fails on any other.
+- **Deleting a person is a soft delete** (`people.deleted_at`). Erasing their
+  personal data is `aegis_erase_person(person, erased_by)`: it refuses a legal
+  hold, clears the Aegis-only rows about the person and then calls core's
+  `erase_person`, which anonymises the person, closes their account and
+  writes the audit row. History (tickets, approvals, ...) keeps pointing at
+  the anonymised person.
+- **Roles** are core's `roles` / `role_permissions` / `account_roles`; a
+  role's ticket access (own / team / all) is `aegis_role_settings`. Core's
+  triggers decide who may grant a role.
 
-## Sections
+## Regenerating init.sql
 
-| # | Section | Description |
-|---|---------|-------------|
-| 1 | Core | Organizations, users, roles, settings, audit log |
-| 2 | Tickets | Tickets, comments, attachments, history |
-| 3 | Contacts | Contacts, locations, contact types |
-| 4 | Assets | Assets, software, hardware tracking |
-| 5 | Documents | Document management, folders, versions |
-| 6 | Credentials | Secure credential storage (encrypted) |
-| 7 | Network | Networks, subnets, IP addresses, racks |
-| 8 | Services | Services, vendors, SLAs |
-| 9 | AI Settings | AI providers, models, presets |
-| 10 | Alerts & Incidents | Alert rules, correlation, incidents |
-| 11 | User Assignments | Asset assignments, offboarding workflows |
-| 12 | Service Catalog | Request items, approvals, fulfillment |
-| 13 | User Groups | Groups, delegation, manager permissions |
-| 14 | Ticket Workflows | Status mapping, types, approval rules |
-| 15 | Accessory Analytics | Model tracking, loss patterns, return rates |
-| 16 | Knowledge Base | KB articles, MCP tools, search |
-| 17 | AI Support Chat | User/admin chat, ticket creation, handoff |
-| 18 | DNS Monitoring | DNS change detection, alerts requiring tickets |
-| 19 | SSL Certificates | Certificate tracking, expiry alerts |
-| 20 | Notifications | In-app notifications, email queue |
-| 21 | Recurring Tickets | Scheduled tickets, maintenance schedules |
-| 22 | Projects | Project management, tasks, milestones |
+Build a database with the core SQL and the current `init.sql`, make the
+change there, then:
 
-## Key Design Decisions
-
-### Single-Tenant Architecture
-- One organization per installation
-- Organization owns all their data
-- No multi-tenant features (that's Aegis MTP)
-
-### Contact Types
-```sql
-contact_type: 'employee' | 'customer' | 'vendor' | 'partner'
-```
-- **Employees**: Internal IT support
-- **Customers**: External product support (no billing in Aegis)
-- **Vendors**: Third-party providers
-- **Partners**: Business partners
-
-### Ticket Sources
-```sql
-source: 'web' | 'email' | 'phone' | 'chat' | 'api' | 'recurring' | 'alert'
-```
-
-### Status Mapping
-All ticket statuses map to three core states for workflow rules:
-```sql
-mapped_state: 'open' | 'pending' | 'closed'
-```
-
-### DNS Alerts
-DNS change alerts **require ticket linkage** before resolution:
-```sql
--- Cannot resolve without a ticket
-SELECT resolve_dns_alert(alert_id, ticket_id, user_id);
-```
-
-## Files
-
-```
-database/
-├── README.md           # This file
-├── init.sql            # Complete schema (run once)
-└── migrations/         # Individual migrations (reference)
-    ├── 001_core.sql
-    ├── 002_tickets.sql
-    ├── ...
-    └── 022_projects.sql
-```
-
-## Usage
-
-### First Installation
 ```bash
-createdb aegis
-psql -U postgres -d aegis -f database/init.sql
+pg_dump --schema-only --no-owner --no-privileges --exclude-schema=pgboss <db> \
+  | node scripts/build-init-sql.mjs
 ```
 
-### Development
-For development, you can run individual migrations:
-```bash
-psql -U postgres -d aegis -f database/migrations/001_core.sql
-# etc...
-```
+The script replaces the dump section of `init.sql` and leaves out every
+object the core SQL creates. Always `--exclude-schema=pgboss`: pg-boss
+creates its own schema at runtime.
 
-## Extensions Required
+## Tests
 
-```sql
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
-```
-
-## Entity Relationships
-
-```
-Organization
-├── Users (IT staff)
-├── Contacts (employees, customers, vendors)
-│   └── Tickets
-│       ├── Comments
-│       ├── Attachments
-│       └── Time Entries
-├── Assets
-│   ├── Hardware
-│   ├── Software
-│   └── Accessories
-├── Documents
-├── Services
-├── Knowledge Base
-├── Projects
-│   ├── Milestones
-│   └── Tasks
-└── Settings
-    ├── AI Providers
-    ├── SMTP Config
-    └── Notifications
-```
+`database/tests/*.integration.test.sql` run against a fresh install in the CI
+`database` job. Each runs inside a transaction that is rolled back.

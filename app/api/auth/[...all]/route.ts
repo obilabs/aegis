@@ -24,11 +24,29 @@ import { getUserId } from '@/lib/org'
 
 const handler = toNextJsHandler(auth)
 
-export const GET = handler.GET
+/**
+ * Better Auth's admin plugin is not installed: roles are given in Settings >
+ * Users by an owner or admin, and blocking is the account status. Its paths
+ * (/api/auth/admin/*) are refused outright rather than looking missing, so
+ * an old client gets a clear answer.
+ */
+function refuseRetiredAdminApi(pathname: string): Response | null {
+  if (!/^\/api\/auth\/admin(\/|$)/.test(pathname)) return null
+  return Response.json(
+    { error: 'Roles are given in Settings > Users by an owner or admin.' },
+    { status: 403 },
+  )
+}
+
+export async function GET(request: Request) {
+  return refuseRetiredAdminApi(new URL(request.url).pathname) ?? handler.GET(request)
+}
 
 export async function POST(request: Request) {
   const url = new URL(request.url)
   const path = url.pathname
+  const retired = refuseRetiredAdminApi(path)
+  if (retired) return retired
 
   // Capture session info BEFORE Better Auth deletes it (sign-out only).
   let signOutSession: { userId: string; email: string } | null = null

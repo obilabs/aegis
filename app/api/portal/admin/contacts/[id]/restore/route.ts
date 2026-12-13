@@ -22,11 +22,10 @@ export async function POST(
     }
 
     const result = await pool.query(
-      `UPDATE contacts
-       SET is_deleted = false, deleted_at = NULL, deleted_by_user_id = NULL,
-           deleted_by_provider_id = NULL, deleted_by_name = NULL, delete_reason = NULL,
-           restored_at = NOW(), restored_by_user_id = $3, updated_at = NOW()
-       WHERE id = $1 AND organization_id = $2 AND is_deleted = true
+      `UPDATE people
+       SET deleted_at = NULL, deleted_by = NULL, deleted_reason = NULL,
+           restored_at = NOW(), restored_by = $3
+       WHERE id = $1 AND organization_id = $2 AND deleted_at IS NOT NULL AND erased_at IS NULL
        RETURNING id, first_name, last_name, email`,
       [id, orgId, userId]
     )
@@ -44,7 +43,10 @@ export async function POST(
     })
 
     return NextResponse.json({ contact })
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === '23505') {
+      return NextResponse.json({ error: 'A current contact already has this email address; change theirs first' }, { status: 409 })
+    }
     console.error('Error restoring contact:', error)
     return NextResponse.json({ error: 'Failed to restore contact' }, { status: 500 })
   }

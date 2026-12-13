@@ -37,11 +37,11 @@ export async function GET(request: NextRequest) {
       `SELECT
         d.id, d.scope, d.reason, d.starts_at, d.ends_at,
         d.is_active, d.created_at,
-        CONCAT(dr.first_name, ' ', dr.last_name) as delegator_name,
-        CONCAT(de.first_name, ' ', de.last_name) as delegate_name
+        dr.name as delegator_name,
+        de.name as delegate_name
       FROM user_delegations d
-      JOIN users dr ON d.delegator_id = dr.id
-      JOIN users de ON d.delegate_id = de.id
+      JOIN accounts dr ON d.delegator_id = dr.id
+      JOIN accounts de ON d.delegate_id = de.id
       WHERE d.organization_id = $1
         AND d.is_active = true
         AND d.ends_at > NOW()

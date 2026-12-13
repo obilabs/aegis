@@ -21,9 +21,9 @@ const mine = (over: Partial<NewStandIn> = {}): NewStandIn => ({
 
 function db(opts: { dee?: Record<string, unknown> | null; overlap?: boolean; endMatches?: boolean } = {}) {
   client.query.mockImplementation(async (sql: string) => {
-    if (sql.includes('FROM users u WHERE u.organization_id')) {
-      const rows = [{ id: ME, status: 'active', disabled_at: null, name: 'Me' }]
-      if (opts.dee !== null) rows.push({ id: DEE, status: 'active', disabled_at: null, name: 'Dee', ...opts.dee } as never)
+    if (sql.includes('FROM accounts u WHERE u.organization_id')) {
+      const rows = [{ id: ME, status: 'active', name: 'Me' }]
+      if (opts.dee !== null) rows.push({ id: DEE, status: 'active', name: 'Dee', ...opts.dee } as never)
       return { rows, rowCount: rows.length }
     }
     if (sql.includes('FROM delegation_transfers dt') && sql.includes('dt.starts_at < $4')) {
@@ -56,9 +56,9 @@ describe('choosing my own stand-in', () => {
     expect(await createStandIn(mine({ delegateId: ME }))).toMatchObject({ ok: false, error: 'You cannot be your own stand-in' })
   })
   it('refuses a stand-in who is not an active user', async () => {
-    db({ dee: { status: 'inactive' } })
+    db({ dee: { status: 'invited' } })
     expect(await createStandIn(mine())).toMatchObject({ ok: false, error: 'The stand-in must be an active user' })
-    db({ dee: { disabled_at: new Date() } })
+    db({ dee: { status: 'suspended' } })
     expect(await createStandIn(mine())).toMatchObject({ ok: false, error: 'The stand-in must be an active user' })
     db({ dee: null })
     expect(await createStandIn(mine())).toMatchObject({ ok: false, error: 'The stand-in must be an active user' })

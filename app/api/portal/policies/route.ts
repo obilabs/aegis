@@ -70,8 +70,8 @@ export async function GET(request: NextRequest) {
                AND (ka.acknowledgment_required_by IS NOT NULL OR ka.acknowledgment_days IS NOT NULL)
             THEN (
               SELECT COUNT(*)::int
-                FROM users u
-                LEFT JOIN contacts c ON c.id = u.contact_id
+                FROM accounts u
+                LEFT JOIN people c ON c.id = u.person_id
                WHERE kb_article_owes(ka.id, u.id) = true
                  AND NOT EXISTS (
                    SELECT 1 FROM kb_article_acknowledgments ack

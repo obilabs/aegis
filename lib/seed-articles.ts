@@ -24,7 +24,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
       'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
       'aegis-request-approvals', 'aegis-services-licenses', 'aegis-license-costs', 'aegis-people-roles-settings',
-      'two-factor-and-passkeys',
+      'two-factor-and-passkeys', 'aegis-api-key-types',
     ],
   },
   {
@@ -126,7 +126,17 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // permissions; ticket access as a role setting): `aegis-roles-permissions`
 // rewritten, `aegis-request-approvals` names tickets:write for IT; `aegis-feature-flags`
 // uses the core maturities (stable, preview, experimental).
-export const CONTENT_VERSION = 34
+// Bumped to 35 (2026-12-13): people, accounts and roles on @obilabs/core.
+// `aegis-roles-permissions` (who may grant roles, triage follows ticket
+// access, a new self-signed-up account has no role), `contact-permanent-deletion`
+// (erasing anonymises the person in place), `aegis-contacts-users` (preferred
+// name and pronouns, account status), `aegis-request-approvals` and
+// `aegis-services-licenses` (IT = administrators and All-tickets roles),
+// `aegis-api-key-types` added (personal, service, vendor, MTP pairing).
+// Bumped to 36 (2026-12-13): a self-signed-up account gets the member role;
+// an address at one of the organization's domains makes a staff person, any
+// other (open signup only) a contact with no company. `aegis-roles-permissions`.
+export const CONTENT_VERSION = 36
 
 interface SystemArticle {
   slug: string
@@ -229,7 +239,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Contacts</h3>
 <p>A contact is a person record. Every person in the system &mdash; employees, customers, vendor representatives, partners &mdash; is stored as a contact. Contacts have:</p>
 <ul>
-<li>Name, email, phone</li>
+<li>Name, email, phone, and optionally a <strong>preferred name</strong> (shown instead of the first name everywhere) and <strong>pronouns</strong></li>
 <li>A <strong>contact type</strong>: employee, customer, vendor, or partner</li>
 <li>Optional links to a company, department, job title, location, and manager</li>
 </ul>
@@ -246,7 +256,8 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 </table>
 
 <h3>Users</h3>
-<p>A user is a login account. Creating a user account links it to an existing contact record. The user inherits the contact's name, email, and organizational context. Users are assigned a role that controls their permissions.</p>
+<p>A user is a login account. Every user account belongs to a contact record and takes its name from it. Users are assigned a role that controls their permissions (see <a href="/portal/kb/aegis-roles-permissions">Roles &amp; Permissions</a>).</p>
+<p>A new account is <strong>invited</strong> until the person sets a password, then <strong>active</strong>. <strong>Suspending</strong> an account signs the person out everywhere and stops them signing in; their contact and history stay. Deleting or erasing the person closes the account (see <a href="/portal/kb/contact-permanent-deletion">What erasing a person actually removes</a>).</p>
 
 <h3>When to Create a User Account</h3>
 <ul>
@@ -262,7 +273,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-onboarding">Onboarding &amp; Offboarding</a></li>
 <li><a href="/portal/kb/aegis-roles-permissions">Roles &amp; Permissions</a></li>
 </ul>`,
-    contentPlain: `Understanding Contacts and Users. Aegis separates the concept of a person (contact) from a login account (user). Not everyone who appears in your system needs to log in. Contacts: a contact is a person record with name, email, phone, contact type (employee, customer, vendor, partner), and optional links to company, department, job title, location, and manager. The Four Contact Types: Employee - works for your organization, has department and job title. Customer - at a client company, can submit tickets. Vendor - at a supplier, limited access. Partner - at a partner organization. Users: a user is a login account linked to a contact record, assigned a role that controls permissions. When to Create a User Account: Always for IT staff and admins. Usually for employees submitting tickets. Sometimes for customer contacts needing self-service. Rarely for vendor contacts.`,
+    contentPlain: `Understanding Contacts and Users. Aegis separates the concept of a person (contact) from a login account (user). Not everyone who appears in your system needs to log in. Contacts: a contact is a person record with name, email, phone, contact type (employee, customer, vendor, partner), and optional links to company, department, job title, location, and manager. The Four Contact Types: Employee - works for your organization, has department and job title. Customer - at a client company, can submit tickets. Vendor - at a supplier, limited access. Partner - at a partner organization. Users: a user is a login account linked to a contact record, assigned a role that controls permissions. When to Create a User Account: Always for IT staff and admins. Usually for employees submitting tickets. Sometimes for customer contacts needing self-service. Rarely for vendor contacts. Contacts may have a preferred name, shown instead of the first name, and pronouns. Every account belongs to a contact and takes its name from it. A new account is invited until the person sets a password, then active; suspending signs the person out everywhere and stops sign-in, keeping their contact and history.`,
   },
   {
     slug: 'aegis-companies',
@@ -389,7 +400,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
     title: 'Roles & Permissions',
     summary: 'The roles Aegis starts with, what a permission is, and the ticket access setting.',
     content: `<h2>Roles &amp; Permissions</h2>
-<p>Every account in Aegis has one role. A role is two things: a list of <strong>permissions</strong> (what the person may do) and a <strong>ticket access</strong> setting (which tickets they see). Both are set in <em>Settings &gt; Roles &amp; Permissions</em>.</p>
+<p>Every account in Aegis has a role. A role is two things: a list of <strong>permissions</strong> (what the person may do) and a <strong>ticket access</strong> setting (which tickets they see). Both are set in <em>Settings &gt; Roles &amp; Permissions</em>.</p>
 
 <h3>The roles you start with</h3>
 <p>Setup creates these roles. The first five are built in: Aegis sets their permissions, and they cannot be renamed, deleted or changed. The person who ran setup is the <strong>owner</strong>.</p>
@@ -408,17 +419,24 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>Permissions</h3>
 <p>A permission is a name in the form <code>thing:verb</code>, for example <code>tickets:write</code> (create and update tickets) or <code>credentials:read</code> (view and reveal stored credentials). The same names are used for roles and for API key scopes, so a personal API key can never hold more than its owner's role. The roles screen shows each permission with a plain description. The ones a role can be given:</p>
 <ul>
-<li><code>tickets:write</code>, <code>tickets:delete</code> &mdash; work the queue: assign, triage and edit any ticket.</li>
+<li><code>tickets:write</code>, <code>tickets:delete</code> &mdash; create, update and delete tickets the role can see.</li>
 <li><code>kb:write</code>, <code>kb:delete</code> &mdash; write and manage knowledge base articles.</li>
 <li><code>people:write</code>, <code>people:delete</code> &mdash; contacts. <code>accounts:read</code>, <code>accounts:write</code> &mdash; sign-in accounts. <code>groups:write</code>, <code>groups:delete</code>, <code>departments:write</code>, <code>departments:delete</code>.</li>
 <li><code>credentials:read</code>, <code>credentials:write</code>, <code>credentials:delete</code> &mdash; the credential vault.</li>
 <li><code>licenses:read</code> &mdash; everyone's license costs. <code>documents:write</code> &mdash; folder access. <code>reports:read</code> &mdash; reports. <code>audit:read</code> &mdash; the activity log.</li>
 <li><code>settings:read</code>, <code>settings:write</code> &mdash; view and change settings and feature flags.</li>
 </ul>
-<p>The <strong>Administrator</strong> switch gives a role <code>admin:full</code>, which includes every permission. Only an administrator can give a role administrator access or put an administrator role on an account, and nobody changes their own role.</p>
+<p>The <strong>Administrator</strong> switch gives a role <code>admin:full</code>, which includes every permission.</p>
+
+<h3>Who can give someone a role</h3>
+<p>Only an <strong>owner</strong> or an <strong>admin</strong> (the built-in roles) gives an account a role or takes one away, only an owner makes someone else an owner, and nobody changes their own role. The organization always keeps at least one owner. A custom role with the Administrator switch has every permission but does not give roles. These rules are enforced by the database, not just by the screens, so an API call or a script cannot get round them.</p>
+<h3>Signing up</h3>
+<p>Whether people can create their own account is set by the signup rules: <em>closed</em> (invite only), <em>domain-gated</em> (only addresses at domains opened in Settings &gt; Domains) or <em>open</em>. An account someone creates for themselves gets the built-in <strong>member</strong> role and nothing more: their own tickets and requests, the knowledge base and the AI assistant. Every other role, admin included, is only ever given by an owner or admin, and the database refuses any other role given at signup.</p>
+<p>The email address decides what kind of person they are. An address at one of the organization's domains (Settings &gt; Domains) makes them <strong>staff</strong>. Any other address, which only open signup lets in, makes them a <strong>contact with no company</strong>, a guest; an administrator can place them in a company later. Closed signup refuses everyone who was not invited.</p>
 
 <h3>Ticket access is a setting, not a permission</h3>
 <p><em>Own</em> sees only tickets the person raised or is assigned to; <em>Team</em> adds their team's tickets; <em>All</em> sees every ticket. A role with Team or All ticket access counts as staff: staff see internal knowledge base articles and the staff screens.</p>
+<p><strong>Triage</strong> (assigning tickets to anyone, working the request queue as IT) belongs to administrators and to roles with <em>All</em> ticket access. If an account holds more than one role, the widest ticket access wins.</p>
 
 <h3>Custom roles</h3>
 <p>Create a role for any other mix, for example "Department Lead" (team tickets and <code>reports:read</code>). A custom role can be renamed, changed, and deleted once no account has it.</p>
@@ -428,8 +446,9 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><a href="/portal/kb/aegis-contacts-users">Understanding Contacts &amp; Users</a></li>
 <li><a href="/portal/kb/aegis-ticket-types">Ticket Types &amp; Workflows</a></li>
 <li><a href="/portal/kb/aegis-license-costs">Who Sees License Costs</a></li>
+<li><a href="/portal/kb/aegis-api-key-types">API Key Types</a></li>
 </ul>`,
-    contentPlain: `Roles and Permissions. Every account in Aegis has one role: a list of permissions (what the person may do) and a ticket access setting (which tickets they see), set in Settings, Roles and Permissions. The roles you start with: owner (the person who set up Aegis, full access, all tickets), admin (full access, all tickets; granted by an existing administrator after the account is created), technician (team tickets; tickets, knowledge base, assets, people and the credential vault), reader (own tickets; reads, changes nothing), member (own tickets; their own tickets and requests, the knowledge base and the AI assistant). These five are built in: Aegis sets their permissions and they cannot be renamed, deleted or changed. HR is an ordinary role that starts with no permissions; give it View licenses and everyone's license costs (licenses:read). Permissions are named thing:verb, for example tickets:write or credentials:read; the same names are API key scopes, so a personal key never holds more than its owner's role. The Administrator switch gives admin:full, which includes every permission; only an administrator grants administrator access, and nobody changes their own role. Ticket access is a setting, not a permission: own, team or all. Team or all counts as staff, who see internal articles and staff screens. Custom roles can be created, changed and deleted once no account has them.`,
+    contentPlain: `Roles and Permissions. Every account in Aegis has a role: a list of permissions (what the person may do) and a ticket access setting (which tickets they see), set in Settings, Roles and Permissions. The roles you start with: owner (the person who set up Aegis, full access, all tickets), admin (full access, all tickets; granted by an existing administrator after the account is created), technician (team tickets; tickets, knowledge base, assets, people and the credential vault), reader (own tickets; reads, changes nothing), member (own tickets; their own tickets and requests, the knowledge base and the AI assistant). These five are built in: Aegis sets their permissions and they cannot be renamed, deleted or changed. HR is an ordinary role that starts with no permissions; give it View licenses and everyone's license costs (licenses:read). Permissions are named thing:verb, for example tickets:write or credentials:read; the same names are API key scopes, so a personal key never holds more than its owner's role. The Administrator switch gives admin:full, which includes every permission. Who can give someone a role: only an owner or admin (the built-in roles) gives or removes a role, only an owner makes someone an owner, nobody changes their own role, and the organization always keeps an owner; a custom role with the Administrator switch does not give roles. The database enforces this, so an API call or script cannot get round it. Signing up: closed signup is invite only; domain-gated lets in addresses at domains opened in Settings, Domains; open lets anyone in. A self-signed-up account gets the built-in member role and nothing more; every other role, admin included, is only given by an owner or admin. An address at one of the organization's domains makes a staff person; any other address (open signup only) makes a contact with no company, a guest. Ticket access is a setting, not a permission: own, team or all. Team or all counts as staff, who see internal articles and staff screens. Triage (assigning tickets to anyone, working requests as IT) belongs to administrators and roles with All ticket access; with several roles the widest ticket access wins. Custom roles can be created, changed and deleted once no account has them.`,
   },
   {
     slug: 'aegis-feature-flags',
@@ -1687,40 +1706,59 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
     contentPlain: `Letting your MSP reply to tickets. If you paired this installation with an external IT provider (MSP), you can let their technicians reply to, re-status, and assign your tickets without sharing a login. You grant it and can take it back: write access is a scope on the pairing key called tickets:write, chosen when you issue the key in Settings > API Keys (MTP pairing key type). Without it the MSP can read only, and every write is refused server-side, not just hidden in their UI. With it they can comment, change status, and assign. You can remove just the write scope and leave the pairing in place. Every action names a specific human: the pairing key identifies the firm and is never sufficient alone; each write must carry the email of the specific technician, supplied by their portal from that person's signed-in session, so it cannot be typed or forged. Writes without it are rejected. Public replies vs internal notes: a public reply is part of the conversation and the requester sees it; an internal note is staff-only and the requester never sees it. Which one must be stated explicitly on every write - there is no default. One MSP's internal notes are hidden from any other paired MSP unless you opt them into sharing. Where to look afterwards: replies appear in the ticket thread attributed to the technician; status and assignment changes appear in ticket history with the acting technician; every write is recorded in the audit log. All written in the same transaction as the change, so a change cannot exist without its audit trail. What an MSP still cannot do: reassign outside your organization, delete tickets or replies, change routing directly (escalation only), or act at all after you revoke the pairing, which also disables accounts they provisioned. Turning it off: remove tickets:write to stop writes while keeping reporting; revoke the key to end the relationship, cascading to credentials and accounts issued underneath it.`,
   },
   {
+    slug: 'aegis-api-key-types',
+    title: 'API Key Types',
+    summary: 'Personal, service, vendor and MTP pairing keys: who each acts as and what each call must carry.',
+    content: `<h2>API Key Types</h2>
+<p>Scripts and other systems reach Aegis through the <code>/api/v1</code> API with an API key. Keys are created in <em>Settings &gt; API Keys</em> (and personal keys in <em>My Account</em>). Each key has a <strong>type</strong>, which says who the key acts as, and <strong>scopes</strong>, which are the same permission names roles use (for example <code>tickets:read</code>).</p>
+<table>
+<thead><tr><th>Type</th><th>Acts as</th><th>What each call must carry</th></tr></thead>
+<tbody>
+<tr><td><strong>Personal</strong></td><td>The person who created it. Its scopes can never exceed that person's role, and it stops working when their account is suspended or closed.</td><td>Just the key.</td></tr>
+<tr><td><strong>Service</strong></td><td>Your organization: a script or integration you run. Created by an administrator.</td><td>Just the key.</td></tr>
+<tr><td><strong>Vendor</strong></td><td>An outside firm, such as a tool your IT provider runs.</td><td>Reads need just the key. Every change must also name the ticket it is for and the person at the firm making it (<code>X-Aegis-Action-Ticket</code> and <code>X-Aegis-Acting-User-Email</code>), so the audit log says who did what.</td></tr>
+<tr><td><strong>Aegis MTP pairing</strong></td><td>Your IT provider's Aegis MTP, paired with this installation.</td><td>As for a vendor key, plus the one-time pairing: the key must be paired within 15 minutes of being issued and can be paired only once.</td></tr>
+</tbody>
+</table>
+<p>Revoking a key takes effect on its next call. Revoking an MTP pairing key can also revoke everything issued under it (see <a href="/portal/kb/msp-write-access-to-your-tickets">Letting your MSP reply to tickets</a>).</p>
+<h3>Related Articles</h3>
+<ul>
+<li><a href="/portal/kb/aegis-roles-permissions">Roles &amp; Permissions</a></li>
+<li><a href="/portal/kb/aegis-msp-pairing-visibility">MSP pairing</a></li>
+</ul>`,
+    contentPlain: `API Key Types. Scripts and other systems reach Aegis through the /api/v1 API with an API key, created in Settings, API Keys (personal keys in My Account). Each key has a type (who it acts as) and scopes (the same permission names roles use). Personal: acts as the person who created it; scopes never exceed their role; stops working when their account is suspended or closed; just the key. Service: acts as your organization for a script or integration; created by an administrator; just the key. Vendor: an outside firm; reads need just the key; every change must also name the ticket and the person at the firm making it (X-Aegis-Action-Ticket and X-Aegis-Acting-User-Email) so the audit log says who did what. Aegis MTP pairing: your IT provider's Aegis MTP; as for vendor, plus the one-time pairing within 15 minutes of issue, once only. Revoking a key takes effect on its next call; revoking an MTP pairing key can also revoke everything issued under it.`,
+  },
+  {
     slug: 'contact-permanent-deletion',
-    title: 'What permanent deletion of a contact actually removes',
+    title: 'What erasing a person actually removes',
     // 'internal': this is the article an admin reads while answering an
     // erasure request, and the one they hand their auditor. End users do not
     // reach this surface.
     visibility: 'internal',
     summary:
-      'What a permanent delete destroys, what it keeps with the person removed from it, what still blocks it, and where the record of the deletion lives afterwards.',
-    content: `<h2>What permanent deletion of a contact actually removes</h2>
-<p>Deleting a contact in Aegis happens in two stages. A <strong>soft delete</strong> marks the person as deleted and hides them from active lists; everything is still there and it can be undone. A <strong>permanent delete</strong> (a purge) destroys the contact record itself and cannot be undone. Only a soft-deleted contact can be purged, and only an admin can do it.</p>
+      'What erasing a person removes, what it keeps with the person anonymised, what blocks it, and where the record of the erasure lives afterwards.',
+    content: `<h2>What erasing a person actually removes</h2>
+<p>Deleting a person (a contact or a staff member) in Aegis happens in two stages. A <strong>delete</strong> marks the person as deleted and hides them from active lists; everything is still there and it can be undone (<em>People &gt; Trash</em>). <strong>Erasing</strong> removes their personal data and cannot be undone. Only a deleted person can be erased, only an owner or admin can do it, and nobody erases themselves.</p>
 
-<h3>The three things a purge can do with a linked record</h3>
-<p>Dozens of tables point at a contact, and they do not all mean the same thing, so a purge does not treat them the same way.</p>
+<h3>What happens to the person</h3>
+<p>The person's record stays, <strong>anonymised</strong>: their name, email, phone, photo and other personal details are removed and it shows as a former person. Their sign-in account is closed and its sessions and roles are removed. Keeping an anonymous record, instead of destroying it, is what lets history stay whole: a ticket still has a requester, an approval still has an approver, they just no longer say who it was.</p>
+
+<h3>The three things erasure does with a linked record</h3>
 <ul>
-<li><strong>Removed with the person.</strong> Rows that mean nothing without them: group and team memberships, tags, credential links, file attachments, email preferences, service ownerships, KB permissions. A membership of nobody is not history, it is residue, and residue is exactly what an erasure request is asking you to remove.</li>
-<li><strong>Kept, with the person removed from it.</strong> Records of things that actually happened and that outlive whoever was involved: tickets and their history, assets and their assignments, projects, AI chat transcripts, access requests, asset requests, offboarding requests. The record stays and its link to the person is cleared.</li>
-<li><strong>Refused.</strong> A contact under <strong>legal hold</strong> cannot be purged at all, by an admin or by the retention schedule. That is the deliberate switch for "this person's records must be kept" &mdash; a litigation hold, a regulatory retention period, an open investigation. Nothing else refuses a purge.</li>
+<li><strong>Removed.</strong> Rows that mean nothing without the person: team and group memberships, knowledge base contributor and permission entries, links from the person to other items, Aegis's extra details about them (tags, VIP flag), their notifications, notes, tasks and preferences.</li>
+<li><strong>Kept, pointing at the anonymised person.</strong> Records of things that actually happened: tickets and their history, requests and approvals, assets and their assignments, license seats, AI chat transcripts. What survives is the decision, not the person: what was requested, who approved it, when it was fulfilled.</li>
+<li><strong>Refused.</strong> A person under <strong>legal hold</strong> cannot be erased at all. That is the deliberate switch for "this person's records must be kept": a litigation hold, a regulatory retention period, an open investigation.</li>
 </ul>
 
-<h3>"Kept, with the person removed" is not the same as a blank field</h3>
-<p>On the three request types &mdash; access requests, asset requests and offboarding requests &mdash; the record also carries the <em>date its link was erased</em>. So a request whose requester is blank is never ambiguous: either it was always blank, or it says when that person was erased from it. An auditor asking "what happened to this person's data" gets a date rather than a shrug.</p>
-<p>What survives on such a record is the decision, not the person: what was requested, who approved it, when it was fulfilled, and for an offboarding, the termination dates and the equipment that was retrieved. That is deliberate. Destroying the approval chain for a laptop because the person who asked for it has left would remove the asset's provenance, which nobody asked you to erase.</p>
+<h3>Where the record of the erasure lives</h3>
+<p>Every erasure appends a <code>person.erase</code> entry to the audit log, inside the same database transaction as the erasure. If the entry cannot be written the erasure does not happen, and you get an error saying nothing was erased rather than a success you cannot verify. The entry names who asked and when; it does not copy the erased person's details. Earlier audit entries (for example the one recording when the person was created) are append-only and hash-chained, so they keep what they recorded; they are governed by your audit retention policy, not by the erasure.</p>
 
-<h3>Where the record of the deletion lives</h3>
-<p>Every purge appends a <code>person.erase</code> entry to the audit log, inside the same database transaction as the deletion. That means the two cannot disagree: if the entry cannot be written the deletion does not happen, and you get an error saying nothing was deleted rather than a success you cannot verify.</p>
-<p>The entry names the admin who asked, their IP, the contact, and a count of what went with them &mdash; how many linked rows were destroyed, and how many records were kept with the person removed. The audit log is append-only and hash-chained, so this entry cannot later be edited or quietly dropped.</p>
-<p>Note that the audit entry necessarily retains some identifying detail about the purged contact (their name and email), because a deletion record that cannot say who was deleted is not a deletion record. That entry is governed by your audit retention policy, not by the purge.</p>
+<h3>If an erasure fails</h3>
+<p>Nothing is partly erased: each person is erased in one transaction. When you erase several people at once, Aegis checks them all first (deleted, no legal hold) and then erases them one by one; if one fails, the ones before it stay erased and the message says which one stopped it.</p>
 
-<h3>If a purge fails</h3>
-<p>Nothing is partially deleted. The whole operation is one transaction &mdash; a bulk purge of fifty contacts either removes all fifty and records all fifty, or removes none. An error message saying nothing was deleted means exactly that.</p>
-
-<h3>Automatic purges</h3>
-<p>If you have set a retention policy to <em>auto purge</em>, the same rules apply on a schedule, with the same audit entry written in the same transaction. The actor is recorded as the system rather than a person, because no human asked for that particular deletion &mdash; the policy did.</p>`,
-    contentPlain: `What permanent deletion of a contact actually removes. Deleting a contact happens in two stages. A soft delete marks the person deleted and hides them from active lists; everything is still there and it can be undone. A permanent delete (a purge) destroys the contact record and cannot be undone. Only a soft-deleted contact can be purged, and only an admin can do it. The three things a purge can do with a linked record: Removed with the person - rows that mean nothing without them: group and team memberships, tags, credential links, file attachments, email preferences, service ownerships, KB permissions. A membership of nobody is not history, it is residue, and residue is what an erasure request asks you to remove. Kept, with the person removed from it - records of things that happened and outlive whoever was involved: tickets and their history, assets and assignments, projects, AI chat transcripts, access requests, asset requests, offboarding requests. The record stays and its link to the person is cleared. Refused - a contact under legal hold cannot be purged at all, by an admin or by the retention schedule. That is the deliberate switch for "this person's records must be kept": litigation hold, regulatory retention, open investigation. Nothing else refuses a purge. "Kept, with the person removed" is not a blank field: on access requests, asset requests and offboarding requests the record also carries the date its link was erased, so a blank requester is never ambiguous - either it was always blank, or it says when that person was erased from it. What survives is the decision, not the person: what was requested, who approved it, when it was fulfilled, and for an offboarding the termination dates and the equipment retrieved. Destroying the approval chain for a laptop because the person who asked has left would remove the asset's provenance, which nobody asked you to erase. Where the record of the deletion lives: every purge appends a person.erase entry to the audit log inside the same transaction as the deletion, so the two cannot disagree - if the entry cannot be written the deletion does not happen and you get an error saying nothing was deleted. The entry names the admin who asked, their IP, the contact, and counts of what went with them: linked rows destroyed, and records kept with the person removed. The audit log is append-only and hash-chained. The audit entry necessarily retains the purged contact's name and email, because a deletion record that cannot say who was deleted is not a deletion record; it is governed by your audit retention policy, not by the purge. If a purge fails nothing is partially deleted: the whole operation is one transaction, so a bulk purge of fifty contacts removes and records all fifty or none. Automatic purges: a retention policy set to auto purge applies the same rules on a schedule with the same audit entry in the same transaction, with the actor recorded as the system rather than a person, because no human asked for that deletion - the policy did.`,
+<h3>Retention policies</h3>
+<p>Retention policies never erase people; an erasure is always a person's decision.</p>`,
+    contentPlain: `What erasing a person actually removes. Deleting a person (contact or staff) happens in two stages. A delete marks the person deleted and hides them from active lists; it can be undone from People, Trash. Erasing removes their personal data and cannot be undone. Only a deleted person can be erased, only an owner or admin can do it, and nobody erases themselves. The person's record stays, anonymised: name, email, phone, photo and other personal details are removed and it shows as a former person; their sign-in account is closed with its sessions and roles removed. Keeping an anonymous record lets history stay whole: a ticket still has a requester, it no longer says who. Removed: team and group memberships, knowledge base contributor and permission entries, links from the person to other items, Aegis's extra details (tags, VIP), their notifications, notes, tasks and preferences. Kept, pointing at the anonymised person: tickets and history, requests and approvals, assets and assignments, license seats, AI chat transcripts. Refused: a person under legal hold cannot be erased (litigation hold, regulatory retention, open investigation). Every erasure appends a person.erase entry to the audit log in the same transaction; if it cannot be written nothing is erased. The entry names who asked and when and does not copy the erased person's details. Earlier audit entries are append-only and hash-chained and keep what they recorded, governed by your audit retention policy, not by the erasure. Each person is erased in one transaction; erasing several checks them all first, then erases one by one, and the message names the one that stopped it. Retention policies never erase people.`,
   },
   {
     slug: 'aegis-kb-import-bookstack',
@@ -1935,7 +1973,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <li><strong>The requester's manager.</strong> The manager is the <em>Manager</em> on the requester's contact (<em>Contacts</em>, edit an employee). A person cannot be their own manager, and a reporting loop (Ada reports to Mia, who reports to Ada) is refused.</li>
 <li><strong>The service owner</strong> (the default). The owner is in the service's <em>People</em> panel. A catalog item can have an owner of its own (<em>Settings &gt; Service Catalog &gt; Edit</em>), who then decides that item instead.</li>
 <li><strong>The manager, then the service owner.</strong> The owner is asked only after the manager approves. Nobody approves the same request twice: if the person who decided the manager step (the manager, their stand-in, or IT) is also the owner, the owner step is skipped.</li>
-<li><strong>IT.</strong> An administrator or a role with the <code>tickets:write</code> permission (technician by default) approves.</li>
+<li><strong>IT.</strong> An administrator or a role with <em>All</em> ticket access approves.</li>
 </ul>
 <p>A service can instead <em>Use the organization default</em>. The default is set at the top of <em>Settings &gt; Services</em>, under <em>Who approves requests</em>; it starts as the service owner.</p>
 <p>A catalog item follows its application's service unless you choose otherwise: <em>Who approves</em> in <em>Settings &gt; Service Catalog &gt; Edit</em> is <em>Use the service's setting</em> by default, or one of the same five choices for that item alone (for example <em>No approval</em> for a mouse). A catalog item with no application uses the organization default. One setting per thing: there is no separate approval tick box.</p>
@@ -2014,7 +2052,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 
 <h3>Requests and seats</h3>
 <p>People request an application from the service catalog; the request form and the request page name the application and its service. When the person already holds a license of that service, the form and the request page say so, for example <em>"Ada Lovelace already holds Business Basic on Microsoft 365."</em> It is a warning, not a block: the person may need a different license, or may not know they already have access. The requester, the approver and IT all see it.</p>
-<p>Once the request is approved, IT (administrators and roles with the tickets:write permission) opens the request page and uses <strong>Give a seat</strong>: choose one of the service's active licenses held by people, each showing its seats (for example <em>2 of 10 free</em>), and give it. The seat is added to the license's holders, recorded in the activity log with who gave it and for which request, and the request shows which license it got. The fulfilment ticket links to the request page.</p>
+<p>Once the request is approved, IT (administrators and roles with All ticket access) opens the request page and uses <strong>Give a seat</strong>: choose one of the service's active licenses held by people, each showing its seats (for example <em>2 of 10 free</em>), and give it. The seat is added to the license's holders, recorded in the activity log with who gave it and for which request, and the request shows which license it got. The fulfilment ticket links to the request page.</p>
 <ul>
 <li>When the chosen license has no seat free, Aegis asks first: <em>"No seats free on Business Basic. Giving one means you need to buy a seat."</em> You can still give it, because you may already have bought the seat; the license is then marked as having more holders than seats until the count is updated.</li>
 <li>A person never holds two seats of the same license; Aegis refuses the second one.</li>

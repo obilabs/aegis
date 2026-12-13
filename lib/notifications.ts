@@ -69,7 +69,7 @@ export async function emailNotifications(list: readonly NewNotification[]): Prom
     if (!(await isEmailConfigured(list[0].orgId))) return
     const { queueEmail } = await import('@/lib/email-queue')
     const users = await pool.query(
-      `SELECT id, email FROM users WHERE id = ANY($1::uuid[]) AND status = 'active' AND disabled_at IS NULL`,
+      `SELECT id, email FROM accounts WHERE id = ANY($1::uuid[]) AND status = 'active'`,
       [uniqueRecipients(list.map(n => n.userId))],
     )
     const emailOf = new Map<string, string>(users.rows.map(r => [r.id, r.email]))

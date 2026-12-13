@@ -93,7 +93,7 @@ export async function isEmailConfigured(orgId?: string): Promise<boolean> {
  */
 export async function getOrgId(): Promise<string | null> {
   if (cachedOrgId) return cachedOrgId
-  const row = await queryOne<{ id: string }>('SELECT id FROM organizations LIMIT 1')
+  const row = await queryOne<{ id: string }>('SELECT id FROM organizations ORDER BY created_at LIMIT 1')
   cachedOrgId = row?.id ?? null
   return cachedOrgId
 }
@@ -125,8 +125,12 @@ export async function getEmailSettings(orgId: string): Promise<EmailSettings | n
     last_send_error_message: string | null
   }>(
     `SELECT organization_id, provider, config_envelope, from_address, from_name, reply_to,
-            last_test_at, last_test_status, last_test_error_message,
-            last_send_at, last_send_status, last_send_error_message
+            last_test_at,
+            CASE last_test_outcome WHEN 'failure' THEN 'failed' ELSE last_test_outcome END AS last_test_status,
+            last_test_error AS last_test_error_message,
+            last_send_at,
+            CASE last_send_outcome WHEN 'failure' THEN 'failed' ELSE last_send_outcome END AS last_send_status,
+            last_send_error AS last_send_error_message
        FROM email_settings
       WHERE organization_id = $1`,
     [orgId],
@@ -307,8 +311,8 @@ export async function recordEmailAttempt(attempt: AttemptInput): Promise<void> {
   await pool.query(
     `UPDATE email_settings
         SET last_send_at = NOW(),
-            last_send_status = $2,
-            last_send_error_message = $3,
+            last_send_outcome = CASE WHEN $2 = 'success' THEN 'success' ELSE 'failure' END,
+            last_send_error = $3,
             updated_at = NOW()
       WHERE organization_id = $1`,
     [attempt.organizationId, attempt.status, attempt.errorMessage ?? null],
@@ -328,8 +332,8 @@ export async function recordTestAttempt(opts: {
   await pool.query(
     `UPDATE email_settings
         SET last_test_at = NOW(),
-            last_test_status = $2,
-            last_test_error_message = $3,
+            last_test_outcome = CASE WHEN $2 = 'success' THEN 'success' ELSE 'failure' END,
+            last_test_error = $3,
             updated_at = NOW()
       WHERE organization_id = $1`,
     [opts.organizationId, opts.status, opts.errorMessage ?? null],

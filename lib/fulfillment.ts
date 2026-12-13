@@ -24,7 +24,7 @@ export async function createFulfillmentTicket(requestId: string, orgId: string):
         ${ROUTING_COLUMNS}
       FROM service_requests sr
       JOIN catalog_items ci ON sr.catalog_item_id = ci.id
-      LEFT JOIN contacts c ON sr.requester_id = c.id
+      LEFT JOIN people c ON sr.requester_id = c.id
       ${ROUTING_JOIN}
       WHERE sr.id = $1 AND sr.organization_id = $2
     `, [requestId, orgId])

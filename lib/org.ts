@@ -28,40 +28,31 @@ export async function getOrgId(): Promise<string> {
   return cachedOrgId!
 }
 
-// Cache: Better Auth email → users.id (application UUID)
-const userIdCache = new Map<string, string>()
-
 /**
- * Map a Better Auth session user to the application `users` table UUID.
- *
- * Better Auth stores users in its own `"user"` table (text IDs).
- * The application `users` table has separate UUID IDs with FK constraints.
- * This helper resolves the mapping via email lookup.
+ * The account id for an email in this organization (deleted accounts never
+ * match). The session already carries the account id (Better Auth's user
+ * model is `accounts`); this is for callers that only have an email.
  */
-export async function getUserId(sessionEmail: string): Promise<string> {
-  const cached = userIdCache.get(sessionEmail)
-  if (cached) return cached
-
+export async function getUserId(email: string): Promise<string> {
   const orgId = await getOrgId()
   const result = await pool.query(
-    'SELECT id FROM users WHERE organization_id = $1 AND email = $2 LIMIT 1',
-    [orgId, sessionEmail]
+    `SELECT id FROM accounts
+      WHERE organization_id = $1 AND lower(email) = lower($2) AND status <> 'deleted'
+      LIMIT 1`,
+    [orgId, email]
   )
-
   if (result.rows.length === 0) {
-    throw new Error(`No application user found for ${sessionEmail}. Contact an administrator.`)
+    throw new Error(`No account found for ${email}. Contact an administrator.`)
   }
-
-  const userId = result.rows[0].id as string
-  userIdCache.set(sessionEmail, userId)
-  return userId
+  return result.rows[0].id as string
 }
 
 /**
  * Authenticate a request and resolve all identity context in one call.
  *
- * Returns the Better Auth session, the Aegis application user UUID,
- * and the organization ID — or null if the request is not authenticated.
+ * Returns the Better Auth session, the account id (session.user.id: Better
+ * Auth's user model is the core `accounts` table) and the organization id,
+ * or null if the request is not authenticated.
  */
 export async function getAuthContext(request: Request): Promise<{
   session: Session
@@ -72,7 +63,7 @@ export async function getAuthContext(request: Request): Promise<{
   if (!session) return null
 
   const orgId = await getOrgId()
-  const userId = await getUserId(session.user.email)
+  const userId = session.user.id
 
   return { session, userId, orgId }
 }

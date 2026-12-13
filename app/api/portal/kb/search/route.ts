@@ -13,7 +13,7 @@ const CATEGORY_PAGE_LIMIT = 500
  */
 async function getUserContactId(userId: string): Promise<string | null> {
   const result = await pool.query(
-    'SELECT contact_id FROM users WHERE id = $1',
+    'SELECT person_id AS contact_id FROM accounts WHERE id = $1',
     [userId]
   )
   return result.rows[0]?.contact_id || null
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
 
       // Get org industry for policy filtering
       const orgResult = await pool.query(
-        "SELECT settings->>'industry' as industry FROM organizations WHERE id = $1",
+        "SELECT settings->>'industry' as industry FROM aegis_organization_details WHERE organization_id = $1",
         [orgId]
       )
 

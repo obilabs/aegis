@@ -47,40 +47,77 @@ function roleOf(userId: string): Role | undefined {
   return u?.role_id ? db.roles.get(u.role_id) : undefined
 }
 
+let pendingCreates: unknown[][] = []
+let pendingRoles: Array<[string, string | null]> = []
+
+/**
+ * In-memory stand-in for the database, including core's grant rules on
+ * account_roles: only an active owner/admin grants a role, never to
+ * themselves (the database raises, as core does).
+ */
 async function fakeQuery(sql: string, params: unknown[] = []) {
-  const s = sql.replace(/\s+/g, ' ')
-  if (/FROM user_roles r WHERE r.id = \$1 AND r.organization_id = \$2/.test(s)) {
+  const s = sql.replace(/\s+/g, ' ').trim()
+  if (s === 'BEGIN') { pendingCreates = []; pendingRoles = []; return { rows: [] } }
+  if (s === 'COMMIT') {
+    db.createdUsers.push(...pendingCreates)
+    for (const [id, role] of pendingRoles) { const u = db.users.get(id); if (u) u.role_id = role }
+    return { rows: [] }
+  }
+  if (s === 'ROLLBACK') { pendingCreates = []; pendingRoles = []; return { rows: [] } }
+  if (/FROM roles r WHERE r.id = \$1 AND r.organization_id = \$2/.test(s)) {
     const r = db.roles.get(params[0] as string)
     return { rows: r ? [{ is_admin: r.admin }] : [] }
   }
-  if (/FROM users u LEFT JOIN user_roles ur ON u.role_id = ur.id WHERE u.id = \$1/.test(s)) {
+  if (/AS is_admin(, ac.status)? FROM accounts ac WHERE ac.id = \$1/.test(s)) {
     const u = db.users.get(params[0] as string)
-    return { rows: u ? [{ is_admin: roleOf(params[0] as string)?.admin ?? null, status: u.status }] : [] }
+    return { rows: u ? [{ is_admin: roleOf(params[0] as string)?.admin ?? false, status: u.status }] : [] }
+  }
+  if (/^SELECT core_account_is_admin\(ac.id, ac.organization_id\) AS ok/.test(s)) {
+    return { rows: [{ ok: roleOf(params[0] as string)?.admin ?? false }] }
   }
   if (/COUNT\(\*\)::int AS n/.test(s)) {
     const n = [...db.users.entries()].filter(([id, u]) => u.status === 'active' && roleOf(id)?.admin).length
     return { rows: [{ n }] }
   }
-  if (/SELECT role_id, status, contact_id FROM users/.test(s)) {
+  if (/^SELECT ac.status, ac.person_id AS contact_id/.test(s)) {
     const u = db.users.get(params[0] as string)
     return { rows: u ? [{ role_id: u.role_id, status: u.status, contact_id: u.contact_id }] : [] }
   }
-  if (/^ ?UPDATE users SET/.test(s)) {
-    const id = params[params.length - 2] as string
-    const u = db.users.get(id)
-    if (!u) return { rows: [] }
-    const sets = s.slice(s.indexOf('SET') + 3, s.indexOf('WHERE')).split(',').map((x) => x.trim())
-    sets.forEach((set) => {
-      const m = set.match(/^(\w+) = \$(\d+)$/)
-      if (m) (u as Record<string, unknown>)[m[1]] = params[Number(m[2]) - 1]
-    })
-    return { rows: [{ id, ...u }] }
+  if (/^UPDATE accounts SET status = 'suspended'/.test(s)) {
+    db.users.get(params[0] as string)!.status = 'suspended'
+    return { rows: [] }
   }
-  if (/SELECT id FROM users WHERE email = \$1/.test(s)) return { rows: [] }
-  if (/INSERT INTO contacts/.test(s)) return { rows: [{ id: 'contact-1' }] }
-  if (/INSERT INTO users/.test(s)) {
-    db.createdUsers.push(params)
-    return { rows: [{ id: 'new-user', email: params[1], role_id: params[4] }] }
+  if (/^UPDATE accounts SET status = 'active'/.test(s)) {
+    db.users.get(params[0] as string)!.status = 'active'
+    return { rows: [] }
+  }
+  if (/^INSERT INTO account_roles/.test(s)) {
+    const [account, roles, grantedBy] = params as [string, string[], string]
+    if (roles.length === 0) return { rowCount: 0, rows: [] }
+    if (grantedBy === account) throw Object.assign(new Error('self grant'), { code: '23514', constraint: 'account_roles_not_self_granted' })
+    if (!roleOf(grantedBy)?.admin) {
+      // Core raises insufficient_privilege (42501), as account_roles_check_grant does.
+      throw Object.assign(new Error('only an active owner or admin grants roles'), { code: '42501' })
+    }
+    pendingRoles.push([account, roles[0]])
+    return { rowCount: 1, rows: [] }
+  }
+  if (/^DELETE FROM account_roles/.test(s)) {
+    const [account, roles] = params as [string, string[]]
+    if (roles.length === 0) pendingRoles.push([account, null])
+    return { rows: [] }
+  }
+  if (/^SELECT ac.id, ac.email, p.first_name/.test(s)) {
+    const id = params[0] as string
+    const u = db.users.get(id)
+    return { rows: u ? [{ id, ...u }] : [] }
+  }
+  if (/SELECT id FROM accounts WHERE lower\(email\)/.test(s)) return { rows: [] }
+  if (/^SELECT person_id FROM accounts WHERE id = \$1/.test(s)) return { rows: [{ person_id: 'contact-1' }] }
+  if (/INSERT INTO people/.test(s)) return { rows: [{ id: 'contact-1' }] }
+  if (/INSERT INTO accounts/.test(s)) {
+    pendingCreates.push(params)
+    return { rows: [{ id: 'new-user', email: params[2], contact_id: params[1], status: 'invited' }] }
   }
   return { rows: [] }
 }
@@ -93,7 +130,6 @@ vi.mock('@/lib/db', () => ({
   query: vi.fn(),
   queryOne: vi.fn(),
 }))
-vi.mock('@/lib/auth', () => ({ auth: { api: { getSession: async () => ({ user: { id: 'ba', email: 'x' } }) } } }))
 vi.mock('@/lib/org', () => ({
   getOrgId: async () => ORG,
   getAuthContext: async () => ({ userId: actor, orgId: ORG, session: { user: { email: db.users.get(actor)?.email } } }),
@@ -108,6 +144,10 @@ vi.mock('@/lib/permissions', () => ({
 vi.mock('@/lib/audit', () => ({
   logAudit: (e: { action: string }) => audit.push(e),
   getClientIp: () => null,
+}))
+vi.mock('@/lib/services', () => ({
+  releaseSeatsAtOffboarding: async () => [],
+  releasedSeatsMessage: () => null,
 }))
 vi.mock('@/lib/setup-tokens', () => ({
   mintToken: async () => ({ url: 'http://x/set-password', expiresAt: new Date().toISOString() }),
@@ -159,10 +199,18 @@ describe('account creation never carries an admin role', () => {
     expect(res.status).toBe(400)
   })
 
-  it('still creates accounts with a non-admin role', async () => {
-    actor = MANAGER
+  it('an admin creates accounts with a non-admin role', async () => {
     const res = await create({ role_id: TECH_ROLE })
     expect(res.status).toBe(201)
+    expect(db.createdUsers).toHaveLength(1)
+  })
+
+  it('accounts:write creates an account without a role; a role needs an owner or admin', async () => {
+    actor = MANAGER
+    expect((await create({})).status).toBe(201)
+    expect(db.createdUsers).toHaveLength(1)
+    const res = await create({ role_id: TECH_ROLE })
+    expect(res.status).toBe(403)
     expect(db.createdUsers).toHaveLength(1)
   })
 })
@@ -205,13 +253,21 @@ describe('admin role is only granted by an admin', () => {
     expect(db.users.get(ADMIN)!.role_id).toBe(ADMIN_ROLE)
   })
 
-  it('accounts:write can still assign non-admin roles to non-admins', async () => {
+  it('only an owner or admin grants any role (core); accounts:write alone does not', async () => {
     const other = '20000000-0000-4000-8000-000000000009'
     db.users.set(other, { email: 'o@example.com', role_id: null, status: 'active', contact_id: null })
     actor = MANAGER
-    const res = await patch(other, { role_id: TECH_ROLE })
-    expect(res.status).toBe(200)
+    expect((await patch(other, { role_id: TECH_ROLE })).status).toBe(403)
+    expect(db.users.get(other)!.role_id).toBeNull()
+    actor = ADMIN
+    expect((await patch(other, { role_id: TECH_ROLE })).status).toBe(200)
     expect(db.users.get(other)!.role_id).toBe(TECH_ROLE)
+  })
+
+  it('accounts:write can still suspend a non-admin', async () => {
+    actor = MANAGER
+    expect((await patch(TECH, { status: 'suspended' })).status).toBe(200)
+    expect(db.users.get(TECH)!.status).toBe('suspended')
   })
 
   it('the last active admin cannot be removed', async () => {

@@ -10,8 +10,13 @@
  * Which tickets a role sees (its own, its team's or all) is not a permission.
  * It is a role setting, `ticket_access`.
  *
- * Stored today in `user_roles.permissions` (jsonb) as
+ * Stored on the core tables: a role's permissions are `role_permissions` rows,
+ * its ticket access is `aegis_role_settings.ticket_access`, and an account
+ * holds roles through `account_roles` (lib/role-store.ts writes them). An
+ * account's permissions are the union of its roles'; its ticket access is the
+ * widest. In TypeScript a role reads as
  *   { "permissions": ["tickets:read", ...], "ticket_access": "own" | "team" | "all" }
+ * which roleShapeSql() and accountRoleShapeSql() build in SQL.
  */
 import { z } from 'zod'
 import { AEGIS_PERMISSIONS, hasPermission as grants, isPermission, permissionList, type AegisPermission } from '@obilabs/core'
@@ -69,10 +74,31 @@ export function permits(perms: Pick<UserPermissions, 'permissions'>, permission:
 }
 
 /**
- * SQL: is this user_roles row an administrator role? `alias` is the user_roles
- * alias in the query. The one place the stored shape is read in SQL.
+ * SQL: the role row `alias` (a `roles` alias) as the stored shape
+ * { permissions, ticket_access }, for parseRolePermissions().
  */
-export const roleIsAdminSql = (alias: string) => `((${alias}.permissions -> 'permissions') ? 'admin:full')`
+export const roleShapeSql = (alias: string) =>
+  `jsonb_build_object(
+     'permissions', COALESCE((SELECT jsonb_agg(rp.permission ORDER BY rp.permission)
+                                FROM role_permissions rp WHERE rp.role_id = ${alias}.id), '[]'::jsonb),
+     'ticket_access', COALESCE((SELECT s.ticket_access FROM aegis_role_settings s
+                                 WHERE s.role_id = ${alias}.id), 'own'))`
+
+/**
+ * SQL: an account's permissions from all its roles, in the same shape.
+ * `account` is a SQL expression for the account id (`$1`, `ac.id`).
+ */
+export const accountRoleShapeSql = (account: string) =>
+  `jsonb_build_object('permissions', to_jsonb(aegis_account_permissions(${account})),
+                      'ticket_access', aegis_account_ticket_access(${account}))`
+
+/** SQL: is the role row `alias` an administrator role (holds admin:full)? */
+export const roleIsAdminSql = (alias: string) =>
+  `EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = ${alias}.id AND rp.permission = 'admin:full')`
+
+/** SQL: is the account an administrator (one of its roles holds admin:full)? */
+export const accountIsAdminSql = (account: string) =>
+  `('admin:full' = ANY (aegis_account_permissions(${account})))`
 
 /**
  * Triage: see the whole ticket pool, classify and reassign tickets, close in
@@ -84,13 +110,22 @@ export function canTriage(perms: Pick<UserPermissions, 'adminAccess' | 'ticketAc
   return perms.adminAccess || perms.ticketAccess === 'all'
 }
 
-/** SQL twin of canTriage for a user_roles row. */
+/** SQL twin of canTriage for a role row (`roles` alias). */
 export const roleCanTriageSql = (alias: string) =>
-  `(${roleIsAdminSql(alias)} OR (${alias}.permissions ->> 'ticket_access') = 'all')`
+  `(${roleIsAdminSql(alias)} OR EXISTS (SELECT 1 FROM aegis_role_settings s
+                                        WHERE s.role_id = ${alias}.id AND s.ticket_access = 'all'))`
 
-/** SQL: does this user_roles row grant the permission? (`admin:full` grants all.) */
+/** SQL twin of canTriage for an account (database function aegis_account_can_triage). */
+export const accountCanTriageSql = (account: string) => `aegis_account_can_triage(${account})`
+
+/** SQL: does the role row grant the permission? (`admin:full` grants all.) */
 export const roleGrantsSql = (alias: string, permission: AegisPermission) =>
-  `((${alias}.permissions -> 'permissions') ?| array['admin:full', '${permission}'])`
+  `EXISTS (SELECT 1 FROM role_permissions rp
+            WHERE rp.role_id = ${alias}.id AND rp.permission IN ('admin:full', '${permission}'))`
+
+/** SQL: does the account hold the permission through any role? */
+export const accountGrantsSql = (account: string, permission: AegisPermission) =>
+  `(aegis_account_permissions(${account}) && ARRAY['admin:full', '${permission}']::text[])`
 
 /**
  * The permissions Aegis checks today, in the order the roles screen lists them.
@@ -137,8 +172,10 @@ export interface RoleDefinition extends RolePermissions {
 /**
  * The roles an organization starts with: core's five built-in roles (owner,
  * admin, technician, reader, member) and HR, an ordinary role an admin may
- * change or delete. Setup (app/api/setup/complete) is the only place that
- * creates them. The person who runs setup is the owner.
+ * change or delete. Core creates the five built-in role rows with the
+ * organization; lib/role-store.ts syncBuiltInRoles() gives them these
+ * permissions at setup and at every startup (built-ins are not editable).
+ * HR is created by setup only. The person who runs setup is the owner.
  */
 export const STARTING_ROLES: readonly RoleDefinition[] = [
   {

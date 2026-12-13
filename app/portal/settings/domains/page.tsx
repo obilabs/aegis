@@ -19,7 +19,6 @@ interface OrganizationDomain {
   id: string
   domain: string
   domain_type: 'internal' | 'trusted' | 'customer'
-  auto_contact_type: string
   is_verified: boolean
   is_primary: boolean
   allow_self_registration: boolean
@@ -62,7 +61,6 @@ export default function DomainsSettingsPage() {
   const [formData, setFormData] = useState({
     domain: '',
     domain_type: 'internal' as 'internal' | 'trusted' | 'customer',
-    auto_contact_type: 'employee',
     description: '',
     allow_self_registration: true,
     require_email_verification: false,
@@ -132,7 +130,6 @@ export default function DomainsSettingsPage() {
     setFormData({
       domain: '',
       domain_type: 'internal',
-      auto_contact_type: 'employee',
       description: '',
       allow_self_registration: true,
       require_email_verification: false,
@@ -145,7 +142,6 @@ export default function DomainsSettingsPage() {
     setFormData({
       domain: domain.domain,
       domain_type: domain.domain_type,
-      auto_contact_type: domain.auto_contact_type,
       description: domain.description || '',
       allow_self_registration: domain.allow_self_registration,
       require_email_verification: domain.require_email_verification,
@@ -226,7 +222,6 @@ export default function DomainsSettingsPage() {
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">Domain</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">Type</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">Auto-Assign</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">Settings</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-slate-400 uppercase">Status</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-slate-400 uppercase">Actions</th>
@@ -262,9 +257,6 @@ export default function DomainsSettingsPage() {
                         <TypeIcon className={`h-4 w-4 text-${typeConfig.color}-400`} />
                         <span className={`text-${typeConfig.color}-400`}>{typeConfig.label}</span>
                       </div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <span className="text-slate-300 capitalize">{domain.auto_contact_type}</span>
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-2 text-xs">
@@ -376,22 +368,9 @@ export default function DomainsSettingsPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-300 mb-2">
-                  Auto-assign Contact Type
-                </label>
-                <select
-                  value={formData.auto_contact_type}
-                  onChange={(e) => setFormData({ ...formData, auto_contact_type: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:ring-2 focus:ring-brand-500"
-                >
-                  <option value="employee">Employee</option>
-                  <option value="contractor">Contractor</option>
-                  <option value="vendor">Vendor</option>
-                  <option value="customer">Customer</option>
-                  <option value="partner">Partner</option>
-                </select>
-              </div>
+              <p className="text-xs text-slate-500">
+                People who sign up with an address at this domain become staff with the member role.
+              </p>
 
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-2">

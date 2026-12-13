@@ -25,7 +25,7 @@
  *      non-bypassable, by design).
  *
  * Uses the same scrypt hashing as Better Auth so the seeded password
- * works for sign-in. Idempotent — skips if any users already exist.
+ * works for sign-in. Idempotent — skips if any account already exists.
  */
 
 import { scrypt, randomBytes, randomUUID } from 'node:crypto';
@@ -74,41 +74,60 @@ async function main() {
   const pool = new pg.Pool({ connectionString: DATABASE_URL });
 
   try {
-    // Check if any users exist
-    const { rows } = await pool.query('SELECT COUNT(*) as count FROM "user"');
+    // Only on a database with no account yet.
+    const { rows } = await pool.query('SELECT COUNT(*) as count FROM accounts');
     const userCount = parseInt(rows[0].count, 10);
 
     if (userCount > 0) {
-      console.log(`  Users already exist (${userCount}), skipping admin seed.`);
+      console.log(`  Accounts already exist (${userCount}), skipping admin seed.`);
       return;
     }
 
     // Hash the password using scrypt (same as Better Auth)
     const hashedPassword = await hashPassword(ADMIN_PASSWORD);
+    const [firstName, ...rest] = ADMIN_NAME.trim().split(/\s+/);
+    const lastName = rest.join(' ') || null;
 
-    // Generate proper UUIDs (required by PostgreSQL UUID columns)
-    const userId = randomUUID();
-    const accountId = randomUUID();
-
-    // Insert admin user
-    await pool.query(
-      `INSERT INTO "user" (id, email, name, role, "emailVerified", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, 'admin', true, NOW(), NOW())`,
-      [userId, ADMIN_EMAIL, ADMIN_NAME]
-    );
-
-    // Insert credential account
-    await pool.query(
-      `INSERT INTO "account" (id, "userId", "accountId", "providerId", password, "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, 'credential', $4, NOW(), NOW())`,
-      [accountId, userId, userId, hashedPassword]
-    );
+    // The same rows a first-run sign-up makes (lib/new-account.ts): the
+    // organization (named by the setup wizard), the person, an active
+    // account and its password. The wizard makes this account the owner.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      let org = await client.query('SELECT id FROM organizations ORDER BY created_at LIMIT 1');
+      if (!org.rows[0]) {
+        org = await client.query(`INSERT INTO organizations (name) VALUES ('Aegis') RETURNING id`);
+      }
+      const orgId = org.rows[0].id;
+      const person = await client.query(
+        `INSERT INTO people (organization_id, person_type, first_name, last_name, email)
+         VALUES ($1, 'staff', $2, $3, $4) RETURNING id`,
+        [orgId, firstName || 'Admin', lastName, ADMIN_EMAIL]
+      );
+      const accountId = randomUUID();
+      await client.query(
+        `INSERT INTO accounts (id, organization_id, person_id, email, email_verified, status)
+         VALUES ($1, $2, $3, $4, true, 'active')`,
+        [accountId, orgId, person.rows[0].id, ADMIN_EMAIL]
+      );
+      await client.query(
+        `INSERT INTO auth_accounts (id, account_id, provider_id, provider_account_id, password)
+         VALUES ($1, $2, 'credential', $2::text, $3)`,
+        [randomUUID(), accountId, hashedPassword]
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
 
     console.log(`  Admin created: ${ADMIN_EMAIL}`);
   } catch (err) {
     // Table might not exist yet on very first run — not fatal
     if (err.code === '42P01') {
-      console.log('  Auth tables not ready yet, skipping admin seed.');
+      console.log('  Account tables not ready yet, skipping admin seed.');
     } else {
       console.error('  Admin seed error:', err.message);
     }

@@ -22,7 +22,8 @@ import type { PoolClient } from 'pg'
 import { pool } from '@/lib/db'
 import { logAuditOnClient } from '@/lib/audit'
 import type { UserPermissions } from '@/lib/permissions'
-import { roleCanTriageSql } from '@/lib/roles'
+import { accountCanTriageSql } from '@/lib/roles'
+import { personNameSql } from '@/lib/people-sql'
 import { addNotifications, emailNotifications, type NewNotification } from '@/lib/notifications'
 import {
   ROUTING_COLUMNS,
@@ -50,8 +51,8 @@ import { costLabel, type BillingPeriod } from '@/lib/services-display'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_REASON = 2000
 
-/** A user's display name, for a users alias. */
-const userName = (a: string) => `COALESCE(NULLIF(btrim(concat_ws(' ', ${a}.first_name, ${a}.last_name)), ''), ${a}.email)`
+/** An account's display name, for an accounts alias. */
+const userName = (a: string) => `COALESCE(NULLIF(btrim(${a}.name), ''), ${a}.email)`
 
 export interface RequestActor {
   userId: string
@@ -71,27 +72,23 @@ const REQUEST_SELECT = `
   SELECT sr.id, sr.request_number, sr.status, sr.requester_id, sr.organization_id,
          sr.approval_chain AS sr_approval_chain,
          ci.name AS item_name,
-         (SELECT au.contact_id FROM users au WHERE au.id = $3::uuid) AS actor_contact_id,
-         COALESCE(NULLIF(btrim(concat_ws(' ', rc.first_name, rc.last_name)), ''), rc.email) AS requester_name,
-         (SELECT u.id FROM users u
-           WHERE u.contact_id = sr.requester_id AND u.organization_id = sr.organization_id
-           ORDER BY u.created_at, u.id LIMIT 1) AS requester_user_id,
+         (SELECT au.person_id FROM accounts au WHERE au.id = $3::uuid) AS actor_contact_id,
+         ${personNameSql('rc')} AS requester_name,
+         (SELECT ra.id FROM accounts ra
+           WHERE ra.person_id = sr.requester_id AND ra.organization_id = sr.organization_id) AS requester_user_id,
          rc.reports_to_id AS manager_contact_id,
          mgr.user_id AS manager_user_id,
          mgr.name AS manager_name,
          ${ROUTING_COLUMNS}
     FROM service_requests sr
     JOIN catalog_items ci ON ci.id = sr.catalog_item_id
-    LEFT JOIN contacts rc ON rc.id = sr.requester_id
+    LEFT JOIN people rc ON rc.id = sr.requester_id
     LEFT JOIN LATERAL (
-      SELECT u.id AS user_id,
-             COALESCE(NULLIF(btrim(concat_ws(' ', mc.first_name, mc.last_name)), ''), mc.email) AS name
-        FROM contacts mc
-        JOIN users u ON u.contact_id = mc.id AND u.organization_id = sr.organization_id
-                    AND u.status = 'active' AND u.disabled_at IS NULL
-       WHERE mc.id = rc.reports_to_id AND COALESCE(mc.is_deleted, false) = false
-       ORDER BY u.created_at, u.id
-       LIMIT 1
+      SELECT ma.id AS user_id, ${personNameSql('mc')} AS name
+        FROM people mc
+        JOIN accounts ma ON ma.person_id = mc.id AND ma.organization_id = sr.organization_id
+                        AND ma.status = 'active'
+       WHERE mc.id = rc.reports_to_id AND mc.deleted_at IS NULL
     ) mgr ON true
     ${ROUTING_JOIN}
    WHERE sr.id = $1 AND sr.organization_id = $2`
@@ -112,7 +109,7 @@ export interface RequestRow {
   [key: string]: unknown
 }
 
-/** One request, with `actorUserId`'s contact (actor_contact_id) to tell whether it is their own. */
+/** One request, with `actorUserId`'s person (actor_contact_id) to tell whether it is their own. */
 async function loadRequest(db: Db, orgId: string, requestId: string, lock: boolean, actorUserId: string | null): Promise<RequestRow | null> {
   const res = await db.query(`${REQUEST_SELECT}${lock ? ' FOR UPDATE OF sr' : ''}`, [requestId, orgId, actorUserId])
   return (res.rows[0] as RequestRow) ?? null
@@ -179,9 +176,9 @@ export async function listSteps(db: Db, requestId: string): Promise<StepRow[]> {
             ra.decided_by, ${userName('d')} AS decided_by_name,
             ra.delegated_from, ${userName('f')} AS delegated_from_name, ra.created_at
        FROM request_approvals ra
-       LEFT JOIN users a ON a.id = ra.approver_id
-       LEFT JOIN users d ON d.id = ra.decided_by
-       LEFT JOIN users f ON f.id = ra.delegated_from
+       LEFT JOIN accounts a ON a.id = ra.approver_id
+       LEFT JOIN accounts d ON d.id = ra.decided_by
+       LEFT JOIN accounts f ON f.id = ra.delegated_from
       WHERE ra.request_id = $1
       ORDER BY ra.created_at, ra.step_order NULLS FIRST, ra.id`,
     [requestId],
@@ -192,10 +189,10 @@ export async function listSteps(db: Db, requestId: string): Promise<StepRow[]> {
 /** The approver's stand-in right now (Settings > Delegation), or null. */
 export async function activeStandIn(db: Db, orgId: string, approverUserId: string): Promise<{ userId: string; contactId: string | null; name: string } | null> {
   const res = await db.query(
-    `SELECT dt.delegate_id AS user_id, u.contact_id, ${userName('u')} AS name
+    `SELECT dt.delegate_id AS user_id, u.person_id AS contact_id, ${userName('u')} AS name
        FROM delegation_transfers dt
-       JOIN users u ON u.id = dt.delegate_id AND u.organization_id = dt.organization_id
-                   AND u.status = 'active' AND u.disabled_at IS NULL
+       JOIN accounts u ON u.id = dt.delegate_id AND u.organization_id = dt.organization_id
+                      AND u.status = 'active'
       WHERE dt.organization_id = $1 AND dt.delegator_id = $2 AND ${STAND_IN_ACTIVE}
       ORDER BY dt.starts_at DESC, dt.created_at DESC
       LIMIT 1`,
@@ -219,14 +216,13 @@ export async function standsInFor(db: Db, orgId: string, userId: string, approve
 
 /**
  * Everyone who decides an IT step of this request: active administrators
- * and roles that may triage, except the requester (any account of their contact).
+ * and roles that may triage, except the requester (the account of the requesting person).
  */
 async function itUserIds(db: Db, orgId: string, requester: Person): Promise<string[]> {
   const res = await db.query(
-    `SELECT u.id, u.contact_id FROM users u
-       JOIN user_roles r ON r.id = u.role_id
-      WHERE u.organization_id = $1 AND u.status = 'active' AND u.disabled_at IS NULL
-        AND ${roleCanTriageSql('r')}`,
+    `SELECT ac.id, ac.person_id AS contact_id FROM accounts ac
+      WHERE ac.organization_id = $1 AND ac.status = 'active'
+        AND ${accountCanTriageSql('ac.id')}`,
     [orgId],
   )
   return res.rows
@@ -296,7 +292,7 @@ export type SubmitResult =
   | { ok: false; status: number; error: string }
 
 /**
- * Create a service request for the requester's contact and start its first
+ * Create a service request for the requesting person and start its first
  * step. With no approval (the catalog item needs none, or the chain is none)
  * it is approved at once; the caller then creates the fulfilment ticket.
  */
@@ -367,7 +363,7 @@ async function waitingStep(db: Db, requestId: string, lock: boolean): Promise<St
   const res = await db.query(
     `SELECT ra.id, ra.step_order, ra.approver_kind, ra.approver_id, ${userName('a')} AS approver_name, ra.route_reason
        FROM request_approvals ra
-       LEFT JOIN users a ON a.id = ra.approver_id
+       LEFT JOIN accounts a ON a.id = ra.approver_id
       WHERE ra.request_id = $1 AND ra.decision IS NULL
       ${lock ? 'FOR UPDATE OF ra' : ''}`,
     [requestId],
@@ -727,13 +723,13 @@ export async function waitingRequests(actor: RequestActor) {
             sr.form_responses, sr.justification, sr.submitted_at, sr.total_cost,
             ci.name AS item_name, ci.slug AS item_slug, ci.icon AS item_icon,
             (sr.approval_chain IS DISTINCT FROM 'none') AS requires_approval, ci.request_form, sr.requester_id,
-            CONCAT(req.first_name, ' ', req.last_name) AS requester_name,
+            ${personNameSql('req')} AS requester_name,
             req.email AS requester_email,
-            COALESCE((SELECT d.name FROM departments d WHERE d.id = req.department_id), req.department_legacy) AS requester_department,
-            req.title AS requester_title,
-            (SELECT u.id FROM users u WHERE u.contact_id = sr.requester_id AND u.organization_id = sr.organization_id
-              ORDER BY u.created_at, u.id LIMIT 1) AS requester_user_id,
-            (SELECT me.contact_id FROM users me WHERE me.id = $2) AS actor_contact_id,
+            (SELECT d.name FROM departments d WHERE d.id = req.department_id) AS requester_department,
+            (SELECT jt.name FROM job_titles jt WHERE jt.id = req.job_title_id) AS requester_title,
+            (SELECT ra2.id FROM accounts ra2 WHERE ra2.person_id = sr.requester_id
+                AND ra2.organization_id = sr.organization_id) AS requester_user_id,
+            (SELECT me.person_id FROM accounts me WHERE me.id = $2) AS actor_contact_id,
             ra.step_order, ra.approver_kind, ra.approver_id, ${userName('au')} AS approver_name, ra.route_reason,
             EXISTS (SELECT 1 FROM delegation_transfers dt
                      WHERE dt.organization_id = sr.organization_id AND dt.delegator_id = ra.approver_id
@@ -742,8 +738,8 @@ export async function waitingRequests(actor: RequestActor) {
        FROM service_requests sr
        JOIN catalog_items ci ON sr.catalog_item_id = ci.id
        JOIN request_approvals ra ON ra.request_id = sr.id AND ra.decision IS NULL
-       LEFT JOIN users au ON au.id = ra.approver_id
-       LEFT JOIN contacts req ON sr.requester_id = req.id
+       LEFT JOIN accounts au ON au.id = ra.approver_id
+       LEFT JOIN people req ON sr.requester_id = req.id
        LEFT JOIN applications rr_app ON rr_app.id = ci.application_id AND rr_app.organization_id = ci.organization_id
        LEFT JOIN services rr_svc ON rr_svc.id = rr_app.service_id AND rr_svc.organization_id = ci.organization_id
       WHERE sr.organization_id = $1 AND sr.status = 'pending_approval'

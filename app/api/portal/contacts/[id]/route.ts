@@ -4,15 +4,27 @@ import { getAuthContext } from '@/lib/org'
 import { hasPermission } from '@/lib/permissions'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
+import { personNameSql, personTypeFor } from '@/lib/people-sql'
+import {
+  CONTACT_SELECT,
+  checkReportsTo,
+  jobTitleIdForName,
+  reportsToRefusal,
+  saveContactDetails,
+} from '@/lib/people-directory'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 
 const updateContactSchema = z.object({
   first_name: z.string().min(1).max(100).optional(),
   last_name: z.string().min(1).max(100).optional(),
+  /** The name they go by, shown instead of the first name. */
+  preferred_name: z.string().max(100).optional().nullable(),
+  pronouns: z.string().max(40).optional().nullable(),
   email: z.string().email().optional().nullable(),
   phone: z.string().max(50).optional().nullable(),
   mobile: z.string().max(50).optional().nullable(),
+  /** A job title by name (found, or added to the organization's job titles). job_title_id wins. */
   title: z.string().max(200).optional().nullable(),
   contact_type: z.enum(['employee', 'customer', 'vendor', 'partner']).optional(),
   company_id: z.string().uuid().optional().nullable(),
@@ -23,7 +35,6 @@ const updateContactSchema = z.object({
   reports_to_id: z.string().uuid().optional().nullable(),
   is_primary: z.boolean().optional(),
   is_vip: z.boolean().optional(),
-  has_portal_access: z.boolean().optional(),
   notes: z.string().optional().nullable(),
 })
 
@@ -45,24 +56,17 @@ export async function GET(
     const result = await pool.query(`
       SELECT
         c.*,
-        cl.name as company_name,
-        d.name as department_name,
-        jt.name as job_title_name,
-        l.name as location_name,
-        COALESCE(NULLIF(btrim(concat_ws(' ', mgr.first_name, mgr.last_name)), ''), mgr.email) as manager_name,
-        COALESCE(mgr.is_deleted, false) as manager_is_former,
+        -- Says "(deleted)" itself for a manager who has left.
+        CASE WHEN mgr.id IS NULL THEN NULL ELSE ${personNameSql('mgr')} END as manager_name,
+        COALESCE(mgr.deleted_at IS NOT NULL, false) as manager_is_former,
         u.id as user_id,
         u.email as user_email,
-        ur.name as user_role
-      FROM contacts c
-      LEFT JOIN companies cl ON c.company_id = cl.id
-      LEFT JOIN departments d ON c.department_id = d.id
-      LEFT JOIN job_titles jt ON c.job_title_id = jt.id
-      LEFT JOIN locations l ON c.location_id = l.id
-      LEFT JOIN contacts mgr ON mgr.id = c.reports_to_id AND mgr.organization_id = c.organization_id
-      LEFT JOIN users u ON u.contact_id = c.id
-      LEFT JOIN user_roles ur ON ur.id = u.role_id AND ur.organization_id = c.organization_id
-      WHERE c.id = $1 AND c.organization_id = $2 AND c.is_deleted = false
+        (SELECT string_agg(r.name, ', ' ORDER BY r.name)
+           FROM account_roles ar JOIN roles r ON r.id = ar.role_id
+          WHERE ar.account_id = u.id AND r.organization_id = c.organization_id) as user_role
+      FROM (${CONTACT_SELECT} WHERE p.id = $1 AND p.organization_id = $2 AND p.deleted_at IS NULL) c
+      LEFT JOIN people mgr ON mgr.id = c.reports_to_id AND mgr.organization_id = c.organization_id
+      LEFT JOIN accounts u ON u.person_id = c.id AND u.status <> 'deleted'
     `, [id, orgId])
 
     if (result.rows.length === 0) {
@@ -104,97 +108,105 @@ export async function PATCH(
     }
 
     const data = parsed.data
+    const personType = data.contact_type ? personTypeFor(data.contact_type) : undefined
 
-    // A manager is a current contact of the organization, not the person
-    // themselves, and not someone who (directly or not) reports to them.
-    // These checks give a friendly answer; the rule itself is the database
-    // trigger contacts_reports_to_check (migration 115), which also holds
-    // when two changes race.
-    if (data.reports_to_id) {
-      if (data.reports_to_id === id) {
-        return NextResponse.json({ error: 'A person cannot be their own manager' }, { status: 400 })
-      }
-      const chain = await pool.query(
-        `WITH RECURSIVE up AS (
-           SELECT c.id, c.reports_to_id, 1 AS depth FROM contacts c
-            WHERE c.id = $1 AND c.organization_id = $2 AND c.is_deleted = false
-           UNION ALL
-           SELECT c.id, c.reports_to_id, up.depth + 1 FROM contacts c JOIN up ON c.id = up.reports_to_id
-            WHERE c.organization_id = $2 AND up.depth < 50
-         )
-         SELECT (SELECT count(*) FROM up WHERE depth = 1)::int AS found,
-                EXISTS (SELECT 1 FROM up WHERE id = $3) AS loops`,
-        [data.reports_to_id, orgId, id],
+    const client = await pool.connect()
+    let contact: any
+    try {
+      await client.query('BEGIN')
+
+      const current = await client.query(
+        `SELECT person_type FROM people
+          WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+        [id, orgId],
       )
-      if (chain.rows[0].found === 0) {
-        return NextResponse.json({ error: 'Manager not found' }, { status: 400 })
+      if (current.rows.length === 0) {
+        await client.query('ROLLBACK')
+        return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
       }
-      if (chain.rows[0].loops) {
-        return NextResponse.json({ error: 'That person reports to this one, so they cannot be their manager' }, { status: 400 })
+      const staff = (personType ?? current.rows[0].person_type) === 'staff'
+
+      // A manager is a current person of the organization, not the person
+      // themselves, and not someone who (directly or not) reports to them.
+      // The database checks it, in this transaction, before the write.
+      if (data.reports_to_id !== undefined) {
+        await checkReportsTo(client, id, orgId, data.reports_to_id)
       }
-    }
 
-    const updates: string[] = []
-    const values: any[] = []
-    let paramIndex = 1
+      const jobTitleId = data.job_title_id !== undefined
+        ? data.job_title_id
+        : data.title !== undefined
+          ? await jobTitleIdForName(client, orgId, data.title, userId)
+          : undefined
 
-    const fields: Record<string, any> = {
-      first_name: data.first_name?.trim(),
-      last_name: data.last_name?.trim(),
-      email: data.email?.trim(),
-      phone: data.phone?.trim(),
-      mobile: data.mobile?.trim(),
-      title: data.title?.trim(),
-      contact_type: data.contact_type,
-      company_id: data.company_id,
-      location_id: data.location_id,
-      department_id: data.department_id,
-      job_title_id: data.job_title_id,
-      reports_to_id: data.reports_to_id,
-      is_primary: data.is_primary,
-      is_vip: data.is_vip,
-      has_portal_access: data.has_portal_access,
-      notes: data.notes?.trim(),
-    }
-
-    for (const [key, value] of Object.entries(fields)) {
-      if (value !== undefined) {
-        updates.push(`${key} = $${paramIndex++}`)
-        values.push(value ?? null)
+      const fields: Record<string, any> = {
+        first_name: data.first_name?.trim(),
+        last_name: data.last_name?.trim(),
+        preferred_name: data.preferred_name === undefined ? undefined : data.preferred_name?.trim() || null,
+        pronouns: data.pronouns === undefined ? undefined : data.pronouns?.trim() || null,
+        email: data.email === undefined ? undefined : data.email?.trim() || null,
+        work_phone: data.phone === undefined ? undefined : data.phone?.trim() || null,
+        mobile_phone: data.mobile === undefined ? undefined : data.mobile?.trim() || null,
+        person_type: personType,
+        // A staff person belongs to the organization, not a company.
+        company_id: staff
+          ? (personType === 'staff' || data.company_id !== undefined ? null : undefined)
+          : data.company_id,
+        location_id: data.location_id,
+        department_id: data.department_id,
+        job_title_id: jobTitleId,
+        reports_to_id: data.reports_to_id,
+        notes: data.notes === undefined ? undefined : data.notes?.trim() || null,
       }
+
+      const updates: string[] = []
+      const values: any[] = []
+      let paramIndex = 1
+      for (const [key, value] of Object.entries(fields)) {
+        if (value !== undefined) {
+          updates.push(`${key} = $${paramIndex++}`)
+          values.push(value ?? null)
+        }
+      }
+
+      const hasFlags = data.is_primary !== undefined || data.is_vip !== undefined
+      if (updates.length === 0 && !hasFlags) {
+        await client.query('ROLLBACK')
+        return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
+      }
+
+      if (updates.length > 0) {
+        values.push(id, orgId)
+        await client.query(
+          `UPDATE people SET ${updates.join(', ')}
+           WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}`,
+          values
+        )
+      }
+      await saveContactDetails(client, id, { is_primary: data.is_primary, is_vip: data.is_vip })
+
+      contact = (await client.query(`${CONTACT_SELECT} WHERE p.id = $1`, [id])).rows[0]
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
     }
 
-    if (updates.length === 0) {
-      return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
-    }
-
-    updates.push(`updated_at = NOW()`)
-    values.push(id, orgId)
-
-    const result = await pool.query(
-      `UPDATE contacts SET ${updates.join(', ')}
-       WHERE id = $${paramIndex++} AND organization_id = $${paramIndex} AND is_deleted = false
-       RETURNING *`,
-      values
-    )
-
-    if (result.rows.length === 0) {
-      return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
-    }
-
-    const contact = result.rows[0]
     logAudit({
       orgId, userId, action: 'person.update', actionCategory: 'update',
       entityType: 'contacts', entityId: id,
-      entityName: `${contact.first_name} ${contact.last_name}`,
+      entityName: `${contact.first_name ?? ''} ${contact.last_name ?? ''}`.trim(),
       newValues: parsed.data,
       actorIp: getClientIp(request.headers),
     })
 
     return NextResponse.json(contact)
   } catch (error: any) {
-    if (error?.code === '23514' && error?.constraint === 'contacts_reports_to_check') {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+    const refused = reportsToRefusal(error)
+    if (refused) {
+      return NextResponse.json({ error: refused }, { status: 400 })
     }
     if (error?.code === '23505') {
       return NextResponse.json({ error: 'A contact with this email already exists' }, { status: 409 })
@@ -232,18 +244,18 @@ export async function DELETE(
       // No body is fine — delete_reason is optional
     }
 
-    // The contact and the seats they held go together: their license_holder
-    // links are given back in the same transaction (lib/services.ts).
+    // A soft delete: the person stays, history names them "(deleted)", and an
+    // admin can restore or erase them from the trash. The seats they held go
+    // back in the same transaction (lib/services.ts).
     const actorIp = getClientIp(request.headers)
     const client = await pool.connect()
     let released: HeldSeat[]
     try {
       await client.query('BEGIN')
       const result = await client.query(
-        `UPDATE contacts
-         SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $3,
-             delete_reason = $4, updated_at = NOW()
-         WHERE id = $1 AND organization_id = $2 AND is_deleted = false
+        `UPDATE people
+         SET deleted_at = NOW(), deleted_by = $3, deleted_reason = $4
+         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
          RETURNING id`,
         [id, orgId, userId, deleteReason]
       )

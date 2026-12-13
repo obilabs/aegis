@@ -88,31 +88,42 @@ local build along with everything else; omit it in the inner loop.
 
 ## Database
 
-- **Fresh install:** `psql -f database/init.sql` — COMPLETE on its own
-  (141 tables, every migration through 116 folded in, rebuilt 2026-12-12). It
-  also pre-populates `schema_migrations`, so the entrypoint's migration loop
-  correctly skips everything on a fresh database. It re-applies the audit_log
-  ACL from migration 099 after the dump (the dump is `--no-privileges`).
+- **Fresh install: the `@obilabs/core` SQL first, then `database/init.sql`.**
+  The entrypoint runs `apply-core.mjs` (`scripts/apply-core.mjs`, records
+  `core/NNN` in `schema_migrations`) and then `init.sql`; see
+  `database/README.md`. `init.sql` is COMPLETE on its own: every old
+  migration is folded in and `database/migrations/` is empty. Nothing from
+  before the core move is carried over (no data-move code, no legacy copies);
+  a database from an earlier build is refused at start.
 
-  Verified, not assumed: a database built from this file was diffed against one
-  built from the previous init.sql + every migration through 116. Identical
-  schema dumps (ACL included) and seed rows, the only textual differences being
-  Postgres re-normalising `CHECK ... ANY (ARRAY[...])` (inline vs ALTER TABLE
-  form; both enforce identically) and pg_dump's random restrict-nonce line.
+  **People and accounts are core's tables.** `people` (staff and contacts),
+  `accounts` (a person's sign-in; the Better Auth user), `roles` /
+  `role_permissions` / `account_roles`, `companies`, `departments`,
+  `job_titles`, `employment_types`, `locations` (country > region > city >
+  site), `organizations`, `api_keys`, and Better Auth's `auth_sessions`,
+  `auth_accounts`, `auth_verifications`, `two_factor`, `passkeys`. Columns
+  only Aegis needs live in side tables keyed to the core row:
+  `aegis_person_details`, `aegis_account_details`,
+  `aegis_account_preferences`, `aegis_organization_details` (instance id,
+  telemetry tier, settings), `aegis_role_settings` (ticket access),
+  `aegis_api_key_details`, `aegis_person_embeddings`. Never add a column or
+  trigger to a core table: the CI `check-core` job fails.
 
-  **No unused tables.** Migration 116 dropped the tables no application code
-  used (most came from the early bulk schema loads) and every
-  `*_legacy_backup` copy: nothing before v1.0.0 is carried over. Do not add a
-  table without the code that uses it, and do not keep a safety copy of a
-  table a migration retires.
+  **Regenerating init.sql:** build a database (core SQL + current init.sql),
+  change it, then `pg_dump --schema-only --no-owner --no-privileges
+  --exclude-schema=pgboss <db> | node scripts/build-init-sql.mjs`. The
+  script drops every core object from the dump. Always
+  `--exclude-schema=pgboss`: pg-boss creates its own schema at runtime.
+  DDL appended after the dump must be schema-qualified (`public.x`).
 
-  **Regenerating it: always `--exclude-schema=pgboss`.** pg-boss creates its own
-  schema at runtime and baking it in caused the drift fixed in 376907d — a
-  naive `pg_dump` puts it straight back. Any DDL appended AFTER the dump must be
-  schema-qualified (`public.x`), because pg_dump ends by resetting search_path
-  to ''.
-- **Migrations:** `database/migrations/` (incremental SQL files, applied by docker-entrypoint.sh)
-- **Better Auth tables:** `npm run db:migrate` (auth tables only, via @better-auth/cli)
+  **No unused tables.** Do not add a table without the code that uses it,
+  and do not keep a safety copy of a table a change retires.
+- **Migrations:** `database/migrations/` (empty today; applied by
+  docker-entrypoint.sh after init.sql). Before v1.0.0, prefer changing
+  init.sql.
+- **Better Auth** uses core's tables (model and field mapping in
+  `lib/auth.ts`). There is no `db:migrate`; never run the Better Auth CLI
+  against this database.
 
 ```typescript
 import { pool, query, queryOne } from '@/lib/db';
@@ -125,8 +136,11 @@ ticket, ...) is one row in `item_links`, stored once in canonical order and read
 from both sides. Read and write it ONLY through `lib/item-links.ts`
 (`addLink`, `removeLinks`, `listLinks`, `countLinkedItems`); the order lives
 there and in the table's CHECK. Triggers refuse a link across organizations or
-client companies, remove a hard-deleted item's links, and audit every add and
-remove (pass `actor` so the audit row names the person). Do not add a new
+client companies and audit every add and remove (pass `actor` so the audit row
+names the person). A hard-deleted Aegis item's links are removed by a trigger
+on that item's table; core tables carry no Aegis trigger, so hard-deleting a
+location calls `removeAllLinksOf()` in the same transaction, and erasing a
+person (`aegis_erase_person`) removes their 'contact' ends. Do not add a new
 per-pair join table. Design: `docs/design/related-items.md`. Migration 108 moved
 `asset_tickets` in too; a ticket's assets (ticket page, MTP `related_assets`) are
 read through `lib/ticket-links.ts`.
@@ -146,7 +160,7 @@ Migration 110 adds the `catalog_item` type and the `catalog_item_owner` role
 on the service since 111. Migration 115 splits it: `services.approval_chain`
 (who approves: `none` / `manager` / `service_owner` / `manager_then_owner` /
 `it`; NULL = the organization default in
-`organizations.settings.request_approval_chain`, default `service_owner`) and
+`aegis_organization_details.settings.request_approval_chain`, default `service_owner`) and
 `services.request_handling` (who fulfils: `it_fulfils` / `owner_fulfils`).
 `catalog_items.approval_chain` (same values; NULL = its service's, or the
 organization default without an application) replaced
@@ -168,10 +182,11 @@ per request); never re-resolve a waiting step. Submit, decide and cancel go
 only through `lib/request-decisions.ts`, which audits each and writes
 notifications (`lib/notifications.ts`: only the person whose step it is, plus
 the requester's outcomes; email after commit, never failing the request).
-Every user account has a contact (setup creates it; 110 backfilled), and
-`service_requests.requester_id` is a contact.
-`contacts.reports_to_id` is guarded by the trigger `contacts_reports_to_check`
-(115): no self, no loop, a current contact of the same organization.
+Every account has a person (`accounts.person_id`), and
+`service_requests.requester_id` is a person.
+`people.reports_to_id` is checked by `checkReportsTo()`
+(`lib/people-directory.ts`, calling `aegis_check_reports_to`): no self, no
+loop, a current person of the same organization.
 
 Migration 111 is the **services model**: Vendor (`companies`) > `services`
 (cloud / internal, vendor, `request_handling`, login URL) > `applications`
@@ -197,7 +212,7 @@ asset must call `releaseDeviceSeatsOfAssets()` in the same transaction;
 `lib/device-seat-release-guard.test.ts` enforces it.
 
 **Which people roles are tracked** (Settings > People roles) is stored once, in
-`organizations.settings.people_roles_tracked`; a missing key means all.
+`aegis_organization_details.settings.people_roles_tracked`; a missing key means all.
 `license_holder` is always tracked. Read it only through
 `lib/people-role-settings.ts` (`trackedRoles`, `getTrackedRoles`, and
 `roleTrackedSql` for queries such as `ROUTING_JOIN` and the owner lists). An
@@ -250,19 +265,34 @@ Chat types: `user_support`, `admin_support`, `general`
 
 ## People Model
 
-**Contacts** are universal person records. **Users** are contacts with login capability (linked via `users.contact_id`).
+**People** (core `people`) are every person record: `person_type` is
+`staff` (employees) or `contact` (customers, vendors, partners; only a
+contact has a `company_id`). An **account** (core `accounts`) is a person's
+sign-in; its `name` is copied from the person. Preferred name and pronouns
+are on the person; display a person with `person_display_name(p)` /
+`personNameSql`.
 
-| Contact Type | Required FKs | Can Login | Can Submit Tickets |
-|---|---|---|---|
-| `employee` | `department_id`, `job_title_id` | Yes (user account) | Yes |
-| `customer` | `company_id` | Optional (portal) | Yes |
-| `vendor` | `company_id` | Optional (portal) | No |
-| `partner` | `company_id` | Optional (portal) | Optional |
+The API keeps its old `contact_type` vocabulary (`lib/people-sql.ts`):
+`employee` = staff; `customer`, `vendor`, `partner` = a contact whose
+company's `company_type` says which.
 
-**Companies** (renamed from `clients`) hold all organization types. API enum
-(`app/api/portal/companies/route.ts`): `internal`, `client`, `customer`, `vendor`,
-`partner`, `prospect` — no `lead`. The column itself is unconstrained varchar
-defaulting to `client`, so the API enum IS the vocabulary. The `vendors` table was merged into `companies`.
+**Companies** hold every outside organization: `client`, `customer`,
+`vendor`, `partner`, `prospect` (API enum in `lib/people-sql.ts`). The
+organization itself is not a company (there is no `internal` company).
+
+**Deleting** a person is a soft delete (`deleted_at`). **Erasing** their
+personal data goes only through `lib/person-erasure.ts` →
+`aegis_erase_person()`: refuses a legal hold, clears the Aegis-only rows
+about the person, then core's `erase_person` anonymises them, closes their
+account and writes the audit row. History keeps pointing at the
+anonymised person. `lib/person-erasure.test.ts` fails if a new table
+references people without being listed as kept or cleared.
+
+**Account status** is core's: `invited`, `active`, `suspended` (with
+`suspended_at` and a reason), `locked`, `deleted`. Only `active` signs in
+(`lib/account-status.ts`); suspending deletes the account's sessions.
+Blocking replaces Better Auth's admin plugin, which is gone (no
+impersonation).
 
 Customers CAN submit tickets. No invoicing -- export time entries for external billing.
 
@@ -271,10 +301,7 @@ Customers CAN submit tickets. No invoicing -- export time entries for external b
 External MSPs running Aegis MTP poll this client via `/api/v1/mtp/*`
 with a bearer key issued from the unified `/portal/settings/api-keys` page
 (key type "Aegis MTP pairing"). There is no `/portal/settings/integrations/mtp`.
-Storage backend (after migration 092): `api_keys` table with
-`key_type = 'aegis-mtp-pairing'`. Pre-migration this lived in
-`mtp_pairings`; that table was dropped (its snapshot copy went in
-migration 116).
+Storage: core's `api_keys` table with `key_type = 'mtp_pairing'`.
 
 Two security gates protect the key:
 
@@ -334,7 +361,7 @@ can already write.. Two rules that differ from the list endpoint:
 **Wire format:** pairing keys use the standard `aegis_*` prefix —
 same format as every other API key. The `key_type` column on
 api_keys is what distinguishes a pairing key from a personal /
-mtp-polling / delegated-write key. There is no separate prefix
+service / vendor key. There is no separate prefix
 namespace.
 
 **For agents:** when modifying anything in `lib/mtp-pairings.ts`,
@@ -367,8 +394,10 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 
 | File | Purpose |
 |------|---------|
-| `lib/auth.ts` | Better Auth config (email, Google SSO, 2FA, admin, bearer, email OTP) — API keys are CUSTOM, see `lib/api-keys.ts` / `lib/api-auth.ts` |
-| `lib/roles.ts` | Roles: `STARTING_ROLES` (core built-in roles + HR, seeded only by setup), stored shape `{ permissions, ticket_access }`, `permits()`, `roleIsAdminSql()`. Client-safe (no DB) |
+| `lib/auth.ts` | Better Auth config on core's tables (email, Google SSO, 2FA, passkeys, bearer, email OTP; no admin plugin). New accounts go through `lib/new-account.ts`. API keys are CUSTOM, see `lib/api-keys.ts` / `lib/api-auth.ts` |
+| `lib/roles.ts` | Roles: `STARTING_ROLES` (core built-in roles + HR), shape `{ permissions, ticket_access }`, `permits()`, `canTriage()`, the SQL helpers (`roleShapeSql`, `accountIsAdminSql`, `accountCanTriageSql`). Client-safe (no DB) |
+| `lib/role-store.ts` | Every write to roles and grants: `saveRolePermissions`, `syncBuiltInRoles` (setup and every startup), `grantBootstrapOwner`, `grantSignupMember`, `setAccountRoles` |
+| `lib/person-erasure.ts` | Erasing a person (`aegis_erase_person`) and its refusals |
 | `lib/permissions.ts` | RBAC checks against the database: `hasPermission(userId, 'thing:verb')`, ticket access levels |
 | `lib/sla.ts` | SLA clock computation (read-only, works with DB trigger) |
 | `lib/db.ts` | Pool + query helpers (`pool`, `query`, `queryOne`) |
@@ -378,7 +407,7 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 | `lib/email-settings.ts` | Email provider config (encrypted), `sendViaConfiguredProvider`, audit |
 | `lib/support-prompt.ts` | AI support prompt templates |
 | `lib/api-auth.ts` | External request validation (Bearer + session); returns `ApiAuthContext` with `keyType` + `permissions: AegisPermission[]` |
-| `lib/require-scope.ts` | THE chokepoint for every `/api/v1/*` handler; enforces core's `hasPermission()` AND delegated-write header validation |
+| `lib/require-scope.ts` | THE chokepoint for every `/api/v1/*` handler; enforces core's `hasPermission()` AND the actor headers for vendor and MTP pairing keys |
 | `lib/api-key-scopes.ts` | `userMaxScopes()`, `personalKeysForUser()`, `intersectScopes()`; `PERSONAL_KEY_QUOTA=5` |
 | `components/ui/Button.tsx` | THE button primitive. Variants: primary / secondary / danger / ghost. `whitespace-nowrap` + `flex-shrink-0` baked in — text can't wrap. |
 | `components/ui/Modal.tsx` | THE modal primitive. Top-anchored scroll pattern baked in (no `items-center` escape hatch — that's the cut-off bug). Sub-components: `Modal.Header` / `Modal.Body` / `Modal.Footer`. |
@@ -481,14 +510,17 @@ hide the footer entirely on air-gapped installs.
 
 ## API keys — typed + scoped (added 2026-06-05)
 
-Every `api_keys` row has a `key_type` discriminator:
+Every `api_keys` row (core table) has a `key_type`:
 
 | Type | Owner | Audit contract |
 |------|-------|----------------|
-| `personal` | `key_owner_user_id` (set) | Bearer key auths the user; scopes capped by `userMaxScopes()` at issuance |
-| `mtp-polling` | org-owned (`key_owner_user_id IS NULL`) | Bearer key auths the firm; no actor context required. For non-Aegis polling tools (third-party MSP systems). |
-| `delegated-write` | org-owned | Bearer auths the firm AND every write/delete REQUIRES `X-Aegis-Action-Ticket` + `X-Aegis-Acting-User-Email` per call |
-| `aegis-mtp-pairing` | org-owned | Bespoke handshake + single-use binding contract — see "MTP pairing model" section above. Used by apps/mtp to pair with this client install. **When granted write/delete scopes (per pairing-keys-actor-assertion, 2026-06-10), each write/delete call requires `X-Aegis-Action-Ticket` + `X-Aegis-Acting-User-Email` headers — same contract as `delegated-write`.** Reads are header-free. |
+| `personal` | `account_id` (set) | Bearer key acts as the account, only while it is active; scopes capped by `userMaxScopes()` at issuance |
+| `service` | org-owned | Bearer key acts for the organization (scripts, integrations); no actor headers |
+| `vendor` | org-owned | An outside firm's key. Every write/delete REQUIRES `X-Aegis-Action-Ticket` + `X-Aegis-Acting-User-Email` per call |
+| `mtp_pairing` | org-owned | Bespoke handshake + single-use binding (see "MTP pairing model"). Writes/deletes need the same two headers as `vendor`; reads are header-free |
+
+Aegis-only key columns (`parent_key_id`, `ai_context_level`, provider
+fields) are in `aegis_api_key_details`.
 
 Scope vocabulary is the Aegis permission list in `@obilabs/core`
 (`AEGIS_PERMISSIONS`, `thing:verb` shape, e.g. `people:read`, `ai:write`):
@@ -496,13 +528,23 @@ the same names a role holds, so a personal key is capped by its owner's
 role. Validate with `AegisPermissionSchema` (`lib/roles.ts`). Old names
 (`users:read`, `ai_chat`, `ticket_read`) are refused; never reintroduce them.
 
-**Roles.** A role stores `{ "permissions": [core names], "ticket_access":
-"own" | "team" | "all" }`. Administrator = holds `admin:full`. Ticket
-access is a role setting, not a permission. The starting roles (core's
-built-in owner, admin, technician, reader, member, plus HR as an ordinary
-role) are defined once in `lib/roles.ts` and seeded once, by
-`/api/setup/complete`; the person who runs setup is the owner. Built-in
-roles cannot be renamed, deleted or changed. Check a permission with
+**Roles.** Core's `roles`, `role_permissions` (core permission names) and
+`account_roles` (an account may hold several; the widest wins). Ticket
+access (`own` / `team` / `all`) is `aegis_role_settings.ticket_access`, not
+a permission; triage = `admin:full` or ticket access `all` (`canTriage`).
+Administrator = holds `admin:full`. The starting roles (core's built-in
+owner, admin, technician, reader, member, plus HR as an ordinary role) are
+defined once in `lib/roles.ts`; `syncBuiltInRoles` gives the built-ins those
+permissions at setup and every startup. The person who runs setup is the
+owner (core's one bootstrap grant). A self-signup gets the built-in
+`member` role and nothing more (`grantSignupMember`, from Better Auth's
+`user.create.after`; core allows member without a granter); its email
+domain decides the person: one of `organization_domains` = staff, any other
+(open signup only) = a contact with no company. `lib/signup-member.db.test.ts`
+covers it. Built-in roles cannot be renamed,
+deleted or changed. **Only an active owner or admin grants roles, only an
+owner grants owner, nobody grants themselves** (core triggers; a custom role
+holding `admin:full` does not count). Check a permission with
 `requirePermission(request, 'thing:verb')` (routes) or
 `hasPermission(userId, 'thing:verb')`; `lib/roles.test.ts` fails on a name
 core does not know. Audit actions are `thing.verb`
@@ -512,12 +554,6 @@ core does not know. Audit actions are `thing.verb`
 - Inline-check `permissions.includes(...)` in a v1 handler. Use
   `requireScope(req, 'tickets:read')` — `hasPermission()` resolves the
   `admin:full` wildcard there and nowhere else.
-- Add a write/delete scope to a `mtp-polling` key (recommended, not
-  schema-enforced — the type is a contract with the integrator).
-- Write to `api_keys.permissions` JSONB without also writing the
-  canonical `api_keys.scopes text[]` — `lib/api-auth.ts` reads the
-  array column; the JSONB column is kept in sync only for the legacy
-  UI surface during the transition.
 
 **Do:**
 - Reach for `lib/api-key-scopes.ts` helpers for any user/scope-ceiling
@@ -529,27 +565,28 @@ core does not know. Audit actions are `thing.verb`
 ## FK design — never orphan identity references (added 2026-07-03)
 
 Per `PRINCIPLES.md` #8 (References never orphan): FOREIGN KEY columns
-pointing at identity entities (`users`, `contacts`, `companies`,
+pointing at organizations, people, accounts or companies (and
 `providers`) MUST use `ON DELETE RESTRICT` or `NO ACTION`, never
 `ON DELETE SET NULL` and never `ON DELETE CASCADE`.
+`database/tests/restrict-and-roles.integration.test.sql` fails on any other.
 
 Rationale: deletion of an identity entity is a soft-delete
 (`deleted_at` timestamp). The row survives; queries filter it out from
 active-user lists; references remain intact so history reads as
 "Created by John Smith (former user)" instead of NULL or "[deleted]".
-Purge is an explicit admin action gated by reference transfer or
-anonymization — see `docs/compliance/legal-review-todo.md` for the
-jurisdictional context.
+Erasure is an explicit admin action that anonymises the person in place
+(`aegis_erase_person`, see People Model) — see
+`docs/compliance/legal-review-todo.md` for the jurisdictional context.
 
 Examples of correct patterns already in the codebase:
 
-- `tickets.created_by → users(id) ON DELETE RESTRICT` ✓
+- `tickets.created_by → accounts(id) ON DELETE RESTRICT` ✓
 - `provider_audit_log.provider_id → providers(id) ON DELETE RESTRICT` ✓
 
 **Don't:**
 
-- Write a migration that adds `ON DELETE SET NULL` on a FK to `users`,
-  `contacts`, `companies`, or `providers`.
+- Add `ON DELETE SET NULL` on a FK to `organizations`, `people`,
+  `accounts`, `companies`, or `providers`.
 - Write a migration that adds `ON DELETE CASCADE` to any FK pointing
   at an identity entity — deleting a user should never delete their
   historical tickets or KB contributions.
@@ -559,7 +596,9 @@ Examples of correct patterns already in the codebase:
 
 **Do:**
 
-- Add `deleted_at TIMESTAMPTZ NULL` to any new identity-shaped table.
+- Add `deleted_at TIMESTAMPTZ NULL` to any new identity-shaped table, and
+  list any new reference to people in `lib/person-erasure.ts` (kept or
+  cleared).
 - When adding a FK to an identity entity, use `ON DELETE RESTRICT`
   and let the admin resolve references at delete time.
 - Include ghosts in JOIN-driven display queries so history renders
@@ -611,14 +650,17 @@ There is no `ChangeMe123!` fallback — leaving `ADMIN_PASSWORD` empty
 means "I'll set it in the browser," not "seed me an insecure default."
 The pre-2026-06-14 default was a security hazard and is gone.
 
-**First-run setup token (added 2026-09-13).** While no organization exists,
+**First-run setup token (added 2026-09-13).** While setup is not complete,
 claiming the instance needs a one-time token (`lib/first-run-token.ts`):
 generated at startup by `instrumentation.ts` (or on the first
 `/api/setup/status` call), logged as `setup token: …`, saved to
 `${AEGIS_SECRETS_DIR}/setup-token`, pre-settable via `AEGIS_SETUP_TOKEN`.
-The first `/sign-up/email` (hooks.before, zero users), `/api/setup/set-admin`
-and `/api/setup/complete` require it in the `x-aegis-setup-token` header
-(constant-time compare); `complete` deletes it. Don't add a first-run
+The first `/sign-up/email` (hooks.before, zero accounts) and
+`/api/setup/complete` require it in the `x-aegis-setup-token` header
+(constant-time compare); `complete` deletes it. The first sign-up creates the
+organization (placeholder name), the person and the account; `complete`
+names the organization, sets `setup_completed_at`, creates the starting roles
+and makes that account the owner. Don't add a first-run
 endpoint that skips `requireSetupToken()`.
 
 **Don't:**
@@ -671,7 +713,7 @@ about pre-feature installs.
 
 ## Cascade revocation (added 2026-07-05)
 
-An MSP firm's `aegis-mtp-pairing` key can be revoked in one action, and
+An MSP firm's `mtp_pairing` key can be revoked in one action, and
 that cascade takes down every downstream credential the MSP holds:
 child api_keys they issued to their techs, user accounts provisioned
 for MSP staff, and every Better Auth session for those users. Ships
@@ -682,20 +724,23 @@ archived) and migration 093 for the schema surface.
 
 **Model:**
 
-- `api_keys.parent_key_id` — nullable FK. Child keys issued under an
-  MSP tech point at the pairing.
-- `users.user_origin` — enum: `msp_provisioned` (created by the MSP
-  for their staff — cascade DISABLES), `customer_native` (default —
-  cascade IGNORES), `customer_linked_to_msp` (customer employee who
-  uses MSP SSO — cascade LEAVES USER RECORD, SSO surface dies).
-- `users.msp_pairing_key_id` — set when the user is provisioned by /
-  linked to an MSP pairing.
-- `users.key_version` — bumped on cascade so JWT-bearer paths (future)
-  reject pre-cascade tokens without waiting for TTL. Fixes NIST AC-12.
+- `aegis_api_key_details.parent_key_id` — nullable FK. Child keys issued
+  under an MSP tech point at the pairing.
+- `aegis_account_details.user_origin` — `msp_provisioned` (created by the
+  MSP for their staff — cascade DISABLES), `customer_native` (default —
+  cascade IGNORES), `customer_linked_to_msp` (customer employee who uses MSP
+  SSO — cascade LEAVES THE ACCOUNT, SSO surface dies).
+- `aegis_account_details.msp_pairing_key_id` — set when the account is
+  provisioned by / linked to an MSP pairing.
+- `aegis_account_details.key_version` — bumped on cascade so JWT-bearer
+  paths (future) reject pre-cascade tokens without waiting for TTL.
 - `cascade_revocation_queue` — 60-second undo window; visible-banner
   pattern beats muscle-memory "are-you-sure?" modals (design D7).
 - `audit_log.revoked_by_cascade_id` — child cascade rows link back to
   the parent event. One transaction, one traceable audit chain.
+- Disabling an account = core status `suspended` (with the reason) and its
+  `auth_sessions` deleted. `lib/cascade-revoke.test.ts` holds the
+  one-transaction contract.
 
 **Depth cap:** 1. A pairing key can have children; children cannot
 have grandchildren. Enforced by `trg_api_keys_flat_cascade` trigger
@@ -705,7 +750,7 @@ pattern cannot recur.
 
 **Guards:**
 
-- Self-DoS: if the caller's own user record is `msp_provisioned` under
+- Self-DoS: if the caller's own account is `msp_provisioned` under
   the pairing being revoked, `/revoke-cascade` refuses with 409
   `self-dos-guard` and tells them to re-auth as a native admin first.
 - Skip-undo: opt-in via `skip_undo: true` for mid-incident-response;
@@ -762,7 +807,9 @@ pattern cannot recur.
 - Assume `lib/ai/` directory exists (it does not)
 - Create dependencies to aegis-mtp or other apps
 - Use `dangerouslySetInnerHTML` or assign `innerHTML` directly — render rich text with `<SafeHtml>` (`components/SafeHtml.tsx`), which applies `toSafeHtml` from `lib/article-render.ts`; `lib/safe-html-usage.test.ts` enforces it
-- Let account creation carry an admin role, or let a non-admin grant/change admin access — the policy is `lib/role-grants.ts` (Principle 1), covered by `app/api/portal/users/role-grants.test.ts`
+- Let account creation carry an admin role, or let a non-admin grant/change admin access — the policy is `lib/role-grants.ts` plus core's grant triggers (Principle 1), covered by `app/api/portal/users/role-grants.test.ts`
+- Name a retired table (`users`, `contacts`, `"user"`, `"session"`, `"account"`, `user_roles`) in SQL — `lib/core-table-names.test.ts` fails
+- Add a column or trigger to a core table — put it on an `aegis_*` side table (`check-core` fails)
 
 ## KB seeding is part of every user-facing feature (added 2026-07-18)
 

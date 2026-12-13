@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 /**
  * The organization default for who approves service requests
- * (organizations.settings.request_approval_chain; a missing key means
+ * (aegis_organization_details.settings.request_approval_chain; a missing key means
  * service_owner). A service with its own "Who approves" ignores it. Shown on
  * Settings > Services.
  *
@@ -23,7 +23,8 @@ export async function GET(request: NextRequest) {
   const ctx = await requireStaff(request)
   if (ctx instanceof NextResponse) return ctx
   try {
-    const res = await pool.query('SELECT settings FROM organizations WHERE id = $1', [ctx.orgId])
+    const res = await pool.query(
+      'SELECT settings FROM aegis_organization_details WHERE organization_id = $1', [ctx.orgId])
     return NextResponse.json({
       chain: orgApprovalChain(res.rows[0]?.settings),
       choices: APPROVAL_CHAINS.map(c => ({ value: c, label: APPROVAL_CHAIN_LABELS[c], help: APPROVAL_CHAIN_HELP[c] })),
@@ -43,14 +44,21 @@ export async function PUT(request: NextRequest) {
     if (!isApprovalChain(body?.chain)) {
       return NextResponse.json({ error: `chain must be one of: ${APPROVAL_CHAINS.join(', ')}` }, { status: 400 })
     }
+    // The details row may not exist yet: create it with the setting. prev is
+    // read (and locked) before the write, so `before` is the value replaced.
     const res = await pool.query(
-      `WITH prev AS (SELECT id, settings FROM organizations WHERE id = $1 FOR UPDATE)
-       UPDATE organizations o
-          SET settings = jsonb_set(COALESCE(o.settings, '{}'::jsonb), '{${ORG_APPROVAL_CHAIN_KEY}}', to_jsonb($2::text)),
-              updated_at = NOW()
-         FROM prev
-        WHERE o.id = prev.id
-       RETURNING prev.settings AS before`,
+      `WITH prev AS MATERIALIZED (
+              SELECT settings FROM aegis_organization_details WHERE organization_id = $1 FOR UPDATE),
+            saved AS (
+              INSERT INTO aegis_organization_details (organization_id, settings)
+              SELECT o.id, jsonb_build_object('${ORG_APPROVAL_CHAIN_KEY}', $2::text)
+                FROM organizations o LEFT JOIN prev ON true WHERE o.id = $1
+              ON CONFLICT (organization_id) DO UPDATE
+                SET settings = jsonb_set(COALESCE(aegis_organization_details.settings, '{}'::jsonb),
+                                         '{${ORG_APPROVAL_CHAIN_KEY}}', to_jsonb($2::text)),
+                    updated_at = NOW()
+              RETURNING organization_id)
+       SELECT (SELECT settings FROM prev) AS before FROM saved`,
       [admin.orgId, body.chain],
     )
     if (res.rows.length === 0) return NextResponse.json({ error: 'Organization not found' }, { status: 404 })

@@ -2,8 +2,9 @@
  * Guard: every path that takes a person away gives back their seats.
  *
  * A seat is a license_holder link (migration 111). When a contact is
- * soft-deleted (contacts.is_deleted = true) or a user account is disabled
- * (users.disabled_at, or a status other than active), the seats they hold are
+ * soft-deleted (people.deleted_at set) or an account is taken away
+ * (accounts.suspended_at / deleted_at set, or a status of suspended, locked or
+ * deleted), the seats they hold are
  * released by releaseSeatsAtOffboarding() in lib/services.ts, in the same
  * transaction, so free-seat counts stay true. This test finds every file that
  * makes one of those writes and fails when it does not call it.
@@ -39,15 +40,17 @@ function setClauses(src: string, table: string): string[] {
 
 /** Why this file takes a person away, or null when it does not. */
 function deactivates(src: string): string | null {
-  if (setClauses(src, 'contacts').some(set => /\bis_deleted\s*=\s*(true|\$\d+)/i.test(set))) {
-    return 'soft-deletes a contact'
+  if (setClauses(src, 'people').some(set => /\bdeleted_at\s*=(?!\s*NULL\b)/i.test(set))) {
+    return 'soft-deletes a person'
   }
-  const userSets = setClauses(src, 'users')
-  if (userSets.some(set => /\bdisabled_at\s*=(?!\s*NULL\b)/i.test(set))) return 'disables a user (disabled_at)'
-  if (userSets.some(set => /\bstatus\s*=\s*'(inactive|suspended|disabled)'/i.test(set))) return 'disables a user (status)'
-  // A dynamic UPDATE users SET ${...} whose input may carry a non-active status.
-  if (userSets.some(set => set.includes('${')) && /status\s*:\s*z\.enum\(\[[^\]]*'(inactive|suspended|disabled)'/.test(src)) {
-    return 'disables a user (status from the request)'
+  const accountSets = setClauses(src, 'accounts')
+  if (accountSets.some(set => /\b(suspended_at|deleted_at)\s*=(?!\s*NULL\b)/i.test(set))) {
+    return 'takes an account away (suspended_at / deleted_at)'
+  }
+  if (accountSets.some(set => /\bstatus\s*=\s*'(suspended|locked|deleted)'/i.test(set))) return 'takes an account away (status)'
+  // A dynamic UPDATE accounts SET ${...} whose input may carry a non-active status.
+  if (accountSets.some(set => set.includes('${')) && /status\s*:\s*z\.enum\(\[[^\]]*'(inactive|suspended|disabled|locked|deleted)'/.test(src)) {
+    return 'takes an account away (status from the request)'
   }
   return null
 }
@@ -70,16 +73,16 @@ describe('seats are given back at offboarding', () => {
     expect(paths).toContain('lib/cascade-revoke.ts')
   })
 
-  it('every path that soft-deletes a contact or disables a user calls releaseSeatsAtOffboarding', () => {
+  it('every path that soft-deletes a person or takes an account away calls releaseSeatsAtOffboarding', () => {
     const offenders = found.filter(f => !f.releases).map(f => `${f.rel}: ${f.why}`)
     expect(offenders, 'call releaseSeatsAtOffboarding() from lib/services.ts in the same transaction').toEqual([])
   })
 
   it('does not count a restore or a filter as a deactivation', () => {
-    expect(deactivates("UPDATE contacts SET is_deleted = false, deleted_at = NULL WHERE id = $1 AND is_deleted = true")).toBeNull()
-    expect(deactivates("UPDATE users SET disabled_at = NULL, status = 'active' WHERE id = $1")).toBeNull()
-    expect(deactivates("SELECT * FROM contacts WHERE is_deleted = true")).toBeNull()
-    expect(deactivates("UPDATE contacts SET is_deleted = true, deleted_at = NOW() WHERE id = $1")).not.toBeNull()
-    expect(deactivates("UPDATE users SET status = 'disabled', disabled_at = NOW() WHERE id = $1")).not.toBeNull()
+    expect(deactivates("UPDATE people SET deleted_at = NULL, deleted_by = NULL WHERE id = $1 AND deleted_at IS NOT NULL")).toBeNull()
+    expect(deactivates("UPDATE accounts SET suspended_at = NULL, suspended_reason = NULL, status = 'active' WHERE id = $1")).toBeNull()
+    expect(deactivates("SELECT * FROM people WHERE deleted_at IS NOT NULL")).toBeNull()
+    expect(deactivates("UPDATE people SET deleted_at = NOW(), deleted_by = $2 WHERE id = $1")).not.toBeNull()
+    expect(deactivates("UPDATE accounts SET status = 'suspended', suspended_at = NOW() WHERE id = $1")).not.toBeNull()
   })
 })

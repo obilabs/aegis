@@ -378,8 +378,8 @@ async function importImage(conn: BookStackConnection, url: string, opts: ImportO
 export async function recentRuns(orgId: string, limit = 10) {
   const r = await pool.query(
     `SELECT r.id, r.source, r.source_url, r.source_version, r.visibility, r.status, r.counts, r.problems, r.error,
-            r.started_at, r.finished_at, NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), '') AS started_by_name
-       FROM kb_import_runs r LEFT JOIN users u ON u.id = r.started_by
+            r.started_at, r.finished_at, NULLIF(TRIM(u.name), '') AS started_by_name
+       FROM kb_import_runs r LEFT JOIN accounts u ON u.id = r.started_by
       WHERE r.organization_id = $1 ORDER BY r.started_at DESC LIMIT $2`,
     [orgId, limit],
   )

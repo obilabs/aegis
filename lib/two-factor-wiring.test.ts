@@ -53,7 +53,7 @@ describe('lib/auth.ts', () => {
 
   it('refuses a sign-in code by email for an account with two-factor on', () => {
     expect(auth).toMatch(/ctx\.path === '\/sign-in\/email-otp'[\s\S]{0,400}hasTwoFactorOn\(/)
-    expect(auth).toMatch(/"twoFactorEnabled" IS TRUE/)
+    expect(auth).toMatch(/SELECT two_factor_enabled AS on FROM accounts/)
   })
 
   it('has no sign-in route of its own that checks a password', () => {

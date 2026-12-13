@@ -55,7 +55,6 @@ export default function CompanyEmailPage() {
         body: JSON.stringify({
           domain: newDomain.toLowerCase().replace('@', ''),
           domain_type: 'internal',
-          auto_contact_type: 'employee',
           auto_approve_users: true,
           require_email_verification: false,
         }),

@@ -21,12 +21,12 @@ import { NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/org'
 import type { AegisPermission } from '@obilabs/core'
 import {
+  getAccountRoleNames,
   getTicketAccessFilter,
   getUserPermissions,
-  permissionsFromRole,
   type UserPermissions,
 } from '@/lib/permissions'
-import { roleIsAdminSql } from '@/lib/roles'
+import { accountIsAdminSql } from '@/lib/roles'
 import { findAccessibleTicket } from '@/lib/ticket-attachments'
 import { pool } from '@/lib/db'
 
@@ -35,6 +35,8 @@ export interface AccessContext {
   orgId: string
   email: string
   perms: UserPermissions
+  /** Names of the roles the account holds (folder grants name roles). */
+  roleNames: string[]
 }
 
 export { accessLevel, allows, type AccessLevel } from '@/lib/access-policy'
@@ -52,8 +54,8 @@ export async function requireUser(request: Request): Promise<AccessContext | Nex
     return forbidden('No application account for this session')
   }
   if (!ctx) return unauthorized()
-  const perms = await getUserPermissions(ctx.userId)
-  return { userId: ctx.userId, orgId: ctx.orgId, email: ctx.session.user.email, perms }
+  const [perms, roleNames] = await Promise.all([getUserPermissions(ctx.userId), getAccountRoleNames(ctx.userId)])
+  return { userId: ctx.userId, orgId: ctx.orgId, email: ctx.session.user.email, perms, roleNames }
 }
 
 /** Staff: admin, or a role that works tickets beyond its own. */
@@ -98,10 +100,8 @@ export { getTicketAccessFilter }
 
 /**
  * Boolean checks for routes that keep their own response shape. These read
- * the application role (users.role_id -> user_roles.permissions), so an
- * administrator granted the role later passes exactly like the first admin.
- * Do not check the Better Auth session role (`session.user.role`): it is only
- * set to 'admin' for the account created at setup.
+ * the account's roles (account_roles), so an administrator granted the role
+ * later passes exactly like the first one.
  */
 export async function requestAllows(
   request: Request,
@@ -114,35 +114,24 @@ export async function requestAllows(
 export const isAdminRequest = (request: Request) => requestAllows(request, { level: 'admin' })
 export const isStaffRequest = (request: Request) => requestAllows(request, { level: 'staff' })
 
-/**
- * Admin check for an identity that may be either an application users.id or
- * a Better Auth user id (API-key requests carry either). Uses the application
- * role, never "user".role.
- */
+/** Admin check for an account id (API-key requests carry one). */
 export async function isAdminIdentity(id: string): Promise<boolean> {
   const res = await pool.query(
-    `SELECT ${roleIsAdminSql('ur')} AS is_admin
-       FROM users u
-       JOIN user_roles ur ON ur.id = u.role_id
-      WHERE u.id::text = $1
-         OR u.email = (SELECT email FROM "user" WHERE id = $1)
-      LIMIT 1`,
+    `SELECT ${accountIsAdminSql('ac.id')} AS is_admin
+       FROM accounts ac
+      WHERE ac.id::text = $1 AND ac.status = 'active'`,
     [id],
   )
   return res.rows[0]?.is_admin === true
 }
 
-/** Staff check for a users.id or Better Auth user id (see isAdminIdentity). */
+/** Staff check for an account id (see isAdminIdentity). */
 export async function isStaffIdentity(id: string): Promise<boolean> {
   const res = await pool.query(
-    `SELECT ur.permissions AS p
-       FROM users u
-       JOIN user_roles ur ON ur.id = u.role_id
-      WHERE u.id::text = $1
-         OR u.email = (SELECT email FROM "user" WHERE id = $1)
-      LIMIT 1`,
+    `SELECT aegis_account_is_staff(ac.id) AS staff
+       FROM accounts ac
+      WHERE ac.id::text = $1 AND ac.status = 'active'`,
     [id],
   )
-  const p = res.rows[0]?.p
-  return !!p && allows(permissionsFromRole(p), { level: 'staff' })
+  return res.rows[0]?.staff === true
 }

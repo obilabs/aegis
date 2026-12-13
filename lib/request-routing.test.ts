@@ -10,6 +10,7 @@ import {
   ROUTE_REASONS,
   ROUTING_JOIN,
   STAND_IN_ACTIVE,
+  STEP_KIND_LABELS,
   chainSteps,
   decideStep,
   decisionSummary,
@@ -65,23 +66,29 @@ function facts(over: Partial<{
 }
 const did = (stepOrder: number, ...decidedBy: (string | null)[]) => ({ stepOrder, decidedBy })
 
-const migration = readFileSync(join(__dirname, '..', 'database', 'migrations', '115_approval_chain.sql'), 'utf8')
+const schema = readFileSync(join(__dirname, '..', 'database', 'init.sql'), 'utf8')
 
-describe('the stored values match migration 115', () => {
-  const listIn = (re: RegExp) => {
-    const m = migration.match(re)
-    expect(m).not.toBeNull()
-    return [...m![1].matchAll(/'([a-z_]+)'/g)].map(x => x[1]).sort()
+describe('the stored values match the schema (database/init.sql)', () => {
+  /** The values a named CHECK constraint allows. */
+  const allowedBy = (constraint: string) => {
+    const line = schema.split('\n').find(l => l.includes(`CONSTRAINT ${constraint} CHECK`))
+    expect(line, constraint).toBeDefined()
+    return [...new Set([...line!.matchAll(/\('([a-z_]+)'::character varying\)/g)].map(x => x[1]))].sort()
   }
   it('request handling (who fulfils)', () => {
-    expect(listIn(/CHECK \(request_handling IN \(([^)]*)\)\)/)).toEqual([...REQUEST_HANDLING].sort())
+    expect(allowedBy('services_request_handling_check')).toEqual([...REQUEST_HANDLING].sort())
   })
-  it('approval chains', () => {
-    expect(listIn(/CHECK \(approval_chain IS NULL OR approval_chain IN \(([^)]*)\)\)/)).toEqual([...APPROVAL_CHAINS].sort())
+  it('approval chains, on the service, the catalog item and the request', () => {
+    for (const c of ['services_approval_chain_check', 'catalog_items_approval_chain_check', 'service_requests_approval_chain_check']) {
+      expect(allowedBy(c), c).toEqual([...APPROVAL_CHAINS].sort())
+    }
   })
-  it('the migration resolves waiting requests with the same reasons as the code', () => {
-    const written = new Set([...migration.matchAll(/(?:THEN|ELSE) '([a-z_]+)'/g)].map(m => m[1]))
-    for (const r of ROUTE_REASONS) expect(written.has(r), r).toBe(true)
+  it('step kinds', () => {
+    expect(allowedBy('request_approvals_approver_kind_check')).toEqual(Object.keys(STEP_KIND_LABELS).sort())
+  })
+  it('every stored route reason has its own sentence on the request page', () => {
+    const fallback = routeReasonText('not-a-reason', null)
+    for (const r of ROUTE_REASONS) expect(routeReasonText(r, null), r).not.toBe(fallback)
   })
 })
 
@@ -300,7 +307,13 @@ describe('people roles turned off in Settings > People roles', () => {
   const [catalogBranch, serviceBranch] = ROUTING_JOIN.split('UNION ALL')
 
   it('reads the setting from the organization, in the join every reader uses', () => {
-    expect(ROUTING_JOIN).toContain('LEFT JOIN organizations rr_org ON rr_org.id = ci.organization_id')
+    expect(ROUTING_JOIN).toContain('LEFT JOIN aegis_organization_details rr_org ON rr_org.organization_id = ci.organization_id')
+  })
+  it('finds the owner on the core tables: a current person with an active account', () => {
+    expect(ROUTING_JOIN).toContain('JOIN people c ON c.id = o.contact_id AND c.deleted_at IS NULL')
+    expect(ROUTING_JOIN).toContain("JOIN accounts u ON u.person_id = c.id")
+    expect(ROUTING_JOIN).toContain("u.status = 'active'")
+    expect(ITEM_CHAIN_SQL).toContain('LEFT JOIN aegis_organization_details ic_org ON ic_org.organization_id = ic_o.id')
   })
   it('ignores a catalog item owner while that role is off', () => {
     expect(catalogBranch).toContain("il.role = 'catalog_item_owner'")

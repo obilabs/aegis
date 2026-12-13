@@ -121,7 +121,7 @@ export async function consumeToken(
     const row = res.rows[0]
     await client.query(`UPDATE password_setup_tokens SET used_at = NOW() WHERE id = $1`, [row.id])
     const userRes = await client.query<{ email: string }>(
-      `SELECT email FROM users WHERE id = $1 AND organization_id = $2`,
+      `SELECT email FROM accounts WHERE id = $1 AND organization_id = $2 AND status <> 'deleted'`,
       [row.user_id, row.organization_id],
     )
     await client.query('COMMIT')
@@ -149,7 +149,7 @@ export async function peekToken(
   const res = await pool.query<{ purpose: TokenPurpose; email: string }>(
     `SELECT t.purpose, u.email
        FROM password_setup_tokens t
-       JOIN users u ON u.id = t.user_id
+       JOIN accounts u ON u.id = t.user_id AND u.status <> 'deleted'
       WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > NOW()`,
     [hashToken(rawToken)],
   )

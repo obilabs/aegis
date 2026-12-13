@@ -24,11 +24,11 @@ export async function GET(
         tt.completed_at,
         tt.sort_order,
         tt.created_at,
-        CONCAT(cu.first_name, ' ', cu.last_name) as created_by_name,
-        CONCAT(cbu.first_name, ' ', cbu.last_name) as completed_by_name
+        cu.name as created_by_name,
+        cbu.name as completed_by_name
       FROM ticket_tasks tt
-      LEFT JOIN users cu ON tt.created_by = cu.id
-      LEFT JOIN users cbu ON tt.completed_by = cbu.id
+      LEFT JOIN accounts cu ON tt.created_by = cu.id
+      LEFT JOIN accounts cbu ON tt.completed_by = cbu.id
       WHERE tt.ticket_id = $1 AND tt.organization_id = $2
       ORDER BY tt.sort_order ASC, tt.created_at ASC
     `, [id, orgId])

@@ -3,8 +3,8 @@
  *
  * GET  /api/settings/api-keys — list every key in the org with owner
  *                               info, type, and migration status.
- * POST /api/settings/api-keys — admin-issued key of any of the three
- *                               typed flavors.
+ * POST /api/settings/api-keys — admin-issued org-owned key (service,
+ *                               vendor or mtp_pairing).
  *
  * Spec: openspec/changes/api-keys-typed-scoped (D2 + D4 + D5).
  *
@@ -13,12 +13,15 @@
  *                          ceiling (admin can't grant scopes the owner
  *                          doesn't have in-app); counts toward owner's
  *                          quota.
- *   - mtp-polling        → org-owned, read-only by convention (admin
- *                          picks scopes; we don't enforce read-only).
- *   - delegated-write    → org-owned; bearer auths the firm, per-call
- *                          headers carry the actor assertion. Header
+ *   - service            → org-owned; the organization's own automation.
+ *                          No per-call headers.
+ *   - vendor             → org-owned; held by an outside firm. Bearer
+ *                          auths the firm, per-call headers carry the
+ *                          actor assertion on every write/delete. Header
  *                          enforcement lives in `requireScope`, not
  *                          here.
+ *   - mtp_pairing        → org-owned; an Aegis MTP pairing (15-minute
+ *                          window + single-use handshake).
  *
  * Full key is returned exactly once on creation.
  */
@@ -51,12 +54,9 @@ function noOrgResponse() {
 // GET — list every key in the org (admin view)
 // ---------------------------------------------------------------------------
 //
-// JOIN users to surface the owner email for personal keys (NULL for
-// org-owned types). Returns canonical `scopes` text[] going forward;
-// the legacy `permissions` JSONB column is kept in the payload for the
-// transition window so a browser tab open during the rollout doesn't
-// blank out — the migration backfilled `scopes` from `permissions` and
-// new writes set both.
+// JOIN accounts to surface the owner email for personal keys (NULL for
+// org-owned types). `scopes` is the one store of a key's grants; the
+// reply also carries it as `permissions` so the field names stay put.
 
 export async function GET(request: NextRequest) {
   try {
@@ -74,17 +74,19 @@ export async function GET(request: NextRequest) {
     }
 
     const keys = await query(
-      `SELECT k.id, k.name, k.key_prefix, k.permissions, k.scopes,
-              k.rate_limit, k.expires_at, k.last_used_at, k.is_active,
-              k.ai_context_level, k.created_at, k.created_by,
-              k.key_type, k.key_owner_user_id, k.migrated_at,
+      `SELECT k.id, k.name, k.key_prefix, to_jsonb(k.scopes) AS permissions, k.scopes,
+              k.rate_limit_per_minute AS rate_limit, k.expires_at, k.last_used_at,
+              (k.revoked_at IS NULL) AS is_active,
+              COALESCE(d.ai_context_level, 'end_user') AS ai_context_level,
+              k.created_at, k.created_by,
+              k.key_type, k.account_id AS key_owner_user_id, d.migrated_at,
               k.pairing_window_expires_at, k.paired_at,
-              k.paired_from_ip, k.paired_user_agent,
+              host(k.paired_from_ip) AS paired_from_ip, k.paired_user_agent,
               owner.email AS key_owner_email,
-              NULLIF(TRIM(BOTH FROM CONCAT(owner.first_name, ' ', owner.last_name)), '')
-                          AS key_owner_name
+              NULLIF(owner.name, '') AS key_owner_name
          FROM api_keys k
-         LEFT JOIN users owner ON owner.id = k.key_owner_user_id
+         LEFT JOIN aegis_api_key_details d ON d.api_key_id = k.id
+         LEFT JOIN accounts owner ON owner.id = k.account_id
         WHERE k.organization_id = $1
         ORDER BY k.created_at DESC`,
       [orgId],
@@ -97,11 +99,12 @@ export async function GET(request: NextRequest) {
       dismissed_at: string | null
     }>(
       `SELECT
-         (SELECT COUNT(*)::int FROM api_keys
-            WHERE organization_id = $1 AND migrated_at IS NOT NULL)
+         (SELECT COUNT(*)::int FROM api_keys k
+            JOIN aegis_api_key_details d ON d.api_key_id = k.id
+           WHERE k.organization_id = $1 AND d.migrated_at IS NOT NULL)
          AS pending,
-         (SELECT migration_banner_dismissed_at FROM organizations
-            WHERE id = $1)
+         (SELECT migration_banner_dismissed_at FROM aegis_organization_details
+            WHERE organization_id = $1)
          AS dismissed_at`,
       [orgId],
     )
@@ -129,28 +132,30 @@ export async function GET(request: NextRequest) {
 // so the owner remains the sole authority for their own automation
 // creds. Schema enforces that even before the route logic.
 const CreateKeySchema = z.discriminatedUnion('key_type', [
-  // MTP polling — org-owned, no actor binding.
+  // Service — org-owned, the organization's own automation. No actor
+  // headers.
   z.object({
-    key_type: z.literal('mtp-polling'),
+    key_type: z.literal('service'),
     name: z.string().min(1).max(100),
     scopes: z.array(AegisPermissionSchema).min(1),
     rate_limit: z.number().int().min(0).max(100000).default(500),
     expires_in_days: z.number().int().min(1).max(365).default(90),
     ai_context_level: z.enum(['end_user', 'technician', 'admin']).default('technician'),
   }),
-  // Delegated-write — org-owned, per-call headers required at the
-  // requireScope chokepoint. Admin records the partner label for
-  // forensic context (free-text, surfaced in audit).
+  // Vendor — org-owned, held by an outside firm; per-call headers
+  // required on writes/deletes at the requireScope chokepoint. Admin
+  // records the partner label for forensic context (stored as the key's
+  // provider name).
   z.object({
-    key_type: z.literal('delegated-write'),
+    key_type: z.literal('vendor'),
     name: z.string().min(1).max(100),
     scopes: z.array(AegisPermissionSchema).min(1),
     partner_label: z.string().min(1).max(120).optional(),
     rate_limit: z.number().int().min(0).max(100000).default(500),
     expires_in_days: z.number().int().min(1).max(365).default(90),
-    ai_context_level: z.enum(['end_user', 'technician', 'admin']).default('admin'),
+    ai_context_level: z.enum(['end_user', 'technician', 'admin']).default('technician'),
   }),
-  // Aegis-MTP pairing — org-owned. Bespoke 15-minute pairing window
+  // Aegis MTP pairing — org-owned. Bespoke 15-minute pairing window
   // + single-use binding contract per api-keys-mtp-unification.
   // Scopes are CUSTOMER-CHOSEN — the customer decides what the
   // bound MTP can read/write/delete. Default at creation is
@@ -162,7 +167,7 @@ const CreateKeySchema = z.discriminatedUnion('key_type', [
   // expires_in_days field (pairing keys don't have an expiry — they
   // expire by being revoked, not by clock).
   z.object({
-    key_type: z.literal('aegis-mtp-pairing'),
+    key_type: z.literal('mtp_pairing'),
     name: z.string().min(1).max(100),
     scopes: z.array(AegisPermissionSchema).min(1),
   }),
@@ -193,14 +198,10 @@ export async function POST(request: NextRequest) {
     }
     const data = parsed.data
 
-    // aegis-mtp-pairing routes through the bespoke issuePairing()
-    // helper because the pairing contract (mtp_pair_* prefix, 15-min
-    // window column, atomic-claim-friendly INSERT) is distinct from
-    // the generic admin INSERT path. Apps/mtp consumes the
-    // mtp_pair_* prefix per CLAUDE.md "wire-format compat" rule;
-    // generating an aegis_* prefix here would silently break
-    // deployed MTPs that scan their config for mtp_pair_*.
-    if (data.key_type === 'aegis-mtp-pairing') {
+    // mtp_pairing routes through the bespoke issuePairing() helper
+    // because the pairing contract (15-min window column, atomic-claim
+    // friendly INSERT) is distinct from the generic admin INSERT path.
+    if (data.key_type === 'mtp_pairing') {
       const pairing = await issuePairing({
         organizationId: orgId,
         displayName: data.name,
@@ -208,11 +209,15 @@ export async function POST(request: NextRequest) {
         scopes: data.scopes,
       })
       const row = await queryOne(
-        `SELECT id, name, key_prefix, permissions, scopes, rate_limit,
-                expires_at, ai_context_level, key_type, key_owner_user_id,
-                pairing_window_expires_at, paired_at,
-                created_at
-           FROM api_keys WHERE id = $1`,
+        `SELECT k.id, k.name, k.key_prefix, to_jsonb(k.scopes) AS permissions, k.scopes,
+                k.rate_limit_per_minute AS rate_limit, k.expires_at,
+                COALESCE(d.ai_context_level, 'end_user') AS ai_context_level,
+                k.key_type, k.account_id AS key_owner_user_id,
+                k.pairing_window_expires_at, k.paired_at,
+                k.created_at
+           FROM api_keys k
+           LEFT JOIN aegis_api_key_details d ON d.api_key_id = k.id
+          WHERE k.id = $1`,
         [pairing.id],
       )
       return NextResponse.json(
@@ -232,7 +237,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Both other admin-issuable types are org-owned (no
-    // key_owner_user_id). Scope ceiling doesn't apply — admin is
+    // account_id). Scope ceiling doesn't apply — admin is
     // acting as the org and can grant any canonical scope to an
     // integration.
     const grantedScopes: AegisPermission[] = data.scopes
@@ -242,32 +247,39 @@ export async function POST(request: NextRequest) {
       Date.now() + data.expires_in_days * 24 * 60 * 60 * 1000,
     )
 
+    // One statement writes the key and its Aegis details row, so both
+    // land or neither does.
     const row = await queryOne(
-      `INSERT INTO api_keys
-         (organization_id, name, key_hash, key_prefix,
-          permissions, scopes,
-          rate_limit, expires_at, ai_context_level,
-          key_type, key_owner_user_id, created_by)
-       VALUES ($1, $2, $3, $4,
-               $5::jsonb, $6::text[],
-               $7, $8, $9,
-               $10, $11, $12)
-       RETURNING id, name, key_prefix, permissions, scopes, rate_limit,
-                 expires_at, ai_context_level, key_type, key_owner_user_id,
-                 created_at`,
+      `WITH k AS (
+         INSERT INTO api_keys
+           (organization_id, name, key_hash, key_prefix, scopes,
+            rate_limit_per_minute, expires_at, key_type, account_id, created_by)
+         VALUES ($1, $2, $3, $4, $5::text[],
+                 $6, $7, $8, NULL, $9)
+         RETURNING id, name, key_prefix, scopes, rate_limit_per_minute,
+                   expires_at, key_type, account_id, created_at
+       ), d AS (
+         INSERT INTO aegis_api_key_details (api_key_id, ai_context_level, provider_name)
+         SELECT id, $10, $11 FROM k
+         RETURNING ai_context_level
+       )
+       SELECT k.id, k.name, k.key_prefix, to_jsonb(k.scopes) AS permissions, k.scopes,
+              k.rate_limit_per_minute AS rate_limit, k.expires_at,
+              d.ai_context_level, k.key_type, k.account_id AS key_owner_user_id,
+              k.created_at
+         FROM k, d`,
       [
         orgId,
         data.name,
         hash,
         prefix,
-        JSON.stringify(grantedScopes),
         grantedScopes,
-        data.rate_limit,
+        data.rate_limit || null, // 0 = no limit (NULL)
         expiresAt.toISOString(),
-        data.ai_context_level,
         data.key_type,
-        null, // key_owner_user_id — always NULL for admin-issued org-owned keys
         userId,
+        data.ai_context_level,
+        data.key_type === 'vendor' ? data.partner_label ?? null : null,
       ],
     )
 

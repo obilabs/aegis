@@ -4,7 +4,7 @@
  * Coexists with the existing tier-based system in `lib/telemetry.ts`:
  *
  *   `telemetry_settings.enabled` = master switch (this module)
- *   `organizations.telemetry_tier` = level of detail when enabled (legacy,
+ *   `aegis_organization_details.telemetry_tier` = level of detail when enabled (legacy,
  *     handled by lib/telemetry.ts)
  *   `TELEMETRY_ENABLED=false` env var = override that beats both
  *
@@ -112,12 +112,12 @@ export async function setTelemetryEnabled(
   await query('BEGIN')
   try {
     await query(
-      `INSERT INTO telemetry_settings (organization_id, enabled, updated_at, updated_by_user_id)
+      `INSERT INTO telemetry_settings (organization_id, enabled, updated_at, updated_by)
        VALUES ($1, $2, NOW(), $3)
        ON CONFLICT (organization_id) DO UPDATE SET
          enabled = EXCLUDED.enabled,
          updated_at = NOW(),
-         updated_by_user_id = EXCLUDED.updated_by_user_id`,
+         updated_by = EXCLUDED.updated_by`,
       [organizationId, newValue, userId],
     )
     await query(

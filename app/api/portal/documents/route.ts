@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   const search = request.nextUrl.searchParams.get('q')
 
   try {
-    const access = folderAccess(ctx.perms, session.user.role)
+    const access = folderAccess(ctx.perms, ctx.roleNames)
 
     let sql = `
       SELECT
@@ -40,13 +40,13 @@ export async function GET(request: NextRequest) {
         d.created_at, d.updated_at,
         f.name AS folder_name,
         co.name AS company_name,
-        COALESCE(u.first_name || ' ' || u.last_name, u.email) AS created_by_name,
+        COALESCE(u.name, u.email) AS created_by_name,
         (SELECT MAX(dv.version_number) FROM document_versions dv WHERE dv.document_id = d.id) AS latest_version,
         (SELECT COUNT(*)::int FROM document_attachments da WHERE da.document_id = d.id) AS attachment_count
       FROM documents d
       LEFT JOIN folders f ON d.folder_id = f.id
       LEFT JOIN companies co ON d.company_id = co.id
-      LEFT JOIN users u ON d.created_by = u.id
+      LEFT JOIN accounts u ON d.created_by = u.id
       WHERE d.organization_id = $1 AND d.is_deleted = false AND d.is_template = false
     `
     const params: any[] = [orgId]

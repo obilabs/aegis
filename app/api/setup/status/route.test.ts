@@ -10,8 +10,8 @@ vi.mock('pg', () => ({
   Pool: class {
     async query(sql: string) {
       if (behaviour === 'down') throw Object.assign(new Error('the database system is in recovery mode'), { code: '57P03' })
-      if (behaviour === 'no-table') throw Object.assign(new Error('relation "user" does not exist'), { code: '42P01' })
-      if (/FROM "user"/.test(sql)) return { rows: [{ count: behaviour === 'empty' ? '0' : '3' }] }
+      if (behaviour === 'no-table') throw Object.assign(new Error('relation "accounts" does not exist'), { code: '42P01' })
+      if (/FROM accounts/.test(sql)) return { rows: [{ count: behaviour === 'empty' ? '0' : '3' }] }
       return { rows: [{ count: '1' }] }
     }
   },

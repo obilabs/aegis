@@ -47,14 +47,14 @@ export async function getPromptInstructions(key: AiPromptKey): Promise<string> {
 
 const VERSION_COLUMNS = `v.id, v.prompt_key, v.instructions, v.default_hash, v.action,
   v.restored_from, v.created_by,
-  COALESCE(NULLIF(btrim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email) AS created_by_name,
+  COALESCE(NULLIF(btrim(u.name), ''), u.email) AS created_by_name,
   v.created_at`
 
 /** Every version of one prompt, newest first. */
 export async function listVersions(key: AiPromptKey, limit = 50): Promise<PromptVersion[]> {
   const r = await pool.query<PromptVersion>(
     `SELECT ${VERSION_COLUMNS}
-       FROM ai_prompt_versions v LEFT JOIN users u ON u.id = v.created_by
+       FROM ai_prompt_versions v LEFT JOIN accounts u ON u.id = v.created_by
       WHERE v.prompt_key = $1
       ORDER BY v.created_at DESC, v.id DESC
       LIMIT $2`,
@@ -67,7 +67,7 @@ export async function listVersions(key: AiPromptKey, limit = 50): Promise<Prompt
 export async function latestVersions(): Promise<Map<AiPromptKey, PromptVersion>> {
   const r = await pool.query<PromptVersion>(
     `SELECT DISTINCT ON (v.prompt_key) ${VERSION_COLUMNS}
-       FROM ai_prompt_versions v LEFT JOIN users u ON u.id = v.created_by
+       FROM ai_prompt_versions v LEFT JOIN accounts u ON u.id = v.created_by
       ORDER BY v.prompt_key, v.created_at DESC, v.id DESC`,
   )
   return new Map(r.rows.map((row) => [row.prompt_key, row]))
@@ -102,7 +102,7 @@ export async function changePrompt(
 
     const latest = await client.query<PromptVersion>(
       `SELECT ${VERSION_COLUMNS}
-         FROM ai_prompt_versions v LEFT JOIN users u ON u.id = v.created_by
+         FROM ai_prompt_versions v LEFT JOIN accounts u ON u.id = v.created_by
         WHERE v.prompt_key = $1 ORDER BY v.created_at DESC, v.id DESC LIMIT 1`,
       [key],
     )
@@ -144,7 +144,7 @@ export async function changePrompt(
     )
     const row = await client.query<PromptVersion>(
       `SELECT ${VERSION_COLUMNS}
-         FROM ai_prompt_versions v LEFT JOIN users u ON u.id = v.created_by
+         FROM ai_prompt_versions v LEFT JOIN accounts u ON u.id = v.created_by
         WHERE v.id = $1`,
       [inserted.rows[0].id],
     )

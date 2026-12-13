@@ -14,20 +14,18 @@ export async function GET(request: NextRequest) {
   }
 
   const orgId = await getOrgId()
-  // App users.id (UUID) resolved from the session email; session.user.id is the
-  // Better Auth id (not a UUID) and made every My Hub widget fail.
+  // The caller's account id, resolved from the session email.
   const userId = await getUserId(session.user.email).catch(() => null)
   if (!userId) {
     return NextResponse.json({ error: 'No application user for this session' }, { status: 403 })
   }
-  const userEmail = session.user.email
 
   try {
-    // Get assets via contact_id (contact linked by email) or via user_assignments
+    // Assets assigned to the caller's person (assets.contact_id) or via user_assignments
     const result = await pool.query(`
       SELECT DISTINCT ON (id) id, name, asset_tag, make, model, serial_number, source
       FROM (
-        -- Assets directly assigned via contact_id
+        -- Assets directly assigned to the account's person
         SELECT
           a.id,
           a.name,
@@ -37,9 +35,8 @@ export async function GET(request: NextRequest) {
           a.serial_number,
           'contact' as source
         FROM assets a
-        JOIN contacts ct ON a.contact_id = ct.id AND ct.organization_id = $1
+        JOIN accounts ac ON ac.person_id = a.contact_id AND ac.id = $2
         WHERE a.organization_id = $1
-          AND ct.email = $3
           AND a.status IN ('active', 'deployed')
           AND (a.is_deleted IS NULL OR a.is_deleted = false)
 
@@ -63,7 +60,7 @@ export async function GET(request: NextRequest) {
       ) combined
       ORDER BY id, source
       LIMIT 20
-    `, [orgId, userId, userEmail])
+    `, [orgId, userId])
 
     return NextResponse.json({
       hardware: result.rows,

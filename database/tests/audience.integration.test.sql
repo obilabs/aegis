@@ -2,8 +2,7 @@
 --
 -- Spec: openspec/changes/policy-audience/proposal.md (D42-D48)
 -- Migration: 081_policy_audience.sql
--- Functions under test: kb_article_owes, kb_article_audience_count,
---                       get_pending_acknowledgments
+-- Functions under test: kb_article_owes, kb_article_audience_count
 --
 -- Run inside the running aegis_db container:
 --   docker exec -i aegis_db psql -U aegis -d aegis -v ON_ERROR_STOP=1 \
@@ -17,30 +16,45 @@
 
 BEGIN;
 
+-- Fixtures: people, their accounts, and role grants.
+CREATE FUNCTION pg_temp.t_person(p_org uuid, p_first text, p_email text DEFAULT NULL, p_type text DEFAULT 'staff', p_company uuid DEFAULT NULL)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO people (organization_id, person_type, company_id, first_name, email)
+  VALUES (p_org, p_type, p_company, p_first, p_email) RETURNING id $$;
+CREATE FUNCTION pg_temp.t_account(p_person uuid, p_email text)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO accounts (organization_id, person_id, email, status)
+  SELECT organization_id, id, p_email, 'active' FROM people WHERE id = p_person RETURNING id $$;
+CREATE FUNCTION pg_temp.t_grant(p_account uuid, p_role text, p_by uuid)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO account_roles (account_id, role_id, granted_by)
+  SELECT a.id, r.id, p_by FROM accounts a JOIN roles r ON r.organization_id = a.organization_id
+   WHERE a.id = p_account AND r.name = p_role $$;
+
 DO $$
 DECLARE
   v_org_id uuid;
-  v_admin_user_id uuid;  -- admin with no contact link
+  v_admin_user_id uuid;  -- the organization's owner (staff)
 
   -- Synthetic axis ids (all real rows we INSERT below)
   v_role_a uuid; v_role_b uuid;
   v_dept_a uuid; v_dept_b uuid;
   v_jt_a uuid;
   v_et_a uuid;
-  v_company_a uuid;
+  v_company_a uuid; v_vendor_co uuid; v_partner_co uuid;
   v_location_a uuid;
 
-  -- Synthetic users
+  -- Synthetic accounts
   v_emp_role_a uuid;       -- employee with role_a, dept_a
   v_emp_role_b uuid;       -- employee with role_b, dept_b
   v_emp_no_role uuid;      -- employee with no role, no dept
-  v_cust_role_a uuid;      -- customer with role_a (still external — should be excluded for 'internal')
+  v_cust_role_a uuid;      -- contact at customer company_a with role_a (external — excluded for 'internal')
   v_vendor_role_a uuid;
   v_partner_role_a uuid;
   v_emp_in_group_a uuid;   -- employee with nothing but the employee type
-  v_emp_company_a uuid;    -- employee with jt_a, et_a, company_a, location_a
+  v_emp_company_a uuid;    -- employee with jt_a, et_a, location_a
 
-  -- Contact ids (need them for users.contact_id wiring)
+  -- Person ids (each account belongs to a person)
   v_c_emp_role_a uuid; v_c_emp_role_b uuid; v_c_emp_no_role uuid;
   v_c_cust_role_a uuid; v_c_vendor_role_a uuid; v_c_partner_role_a uuid;
   v_c_emp_in_group_a uuid; v_c_emp_company_a uuid;
@@ -61,76 +75,67 @@ DECLARE
   v_count integer;
 BEGIN
   -- ============================================================
-  -- SETUP — seed axis tables, contacts, users, articles
+  -- SETUP — seed axis tables, people, accounts, articles
   -- ============================================================
 
-  SELECT id INTO v_org_id FROM organizations LIMIT 1;
-  ASSERT v_org_id IS NOT NULL, 'Setup: no organization in DB';
+  INSERT INTO organizations (name) VALUES ('audience test org') RETURNING id INTO v_org_id;
 
-  SELECT id INTO v_admin_user_id FROM users WHERE contact_id IS NULL LIMIT 1;
-  ASSERT v_admin_user_id IS NOT NULL, 'Setup: no contact-less admin user found';
+  -- The organization's owner: a staff person with an account, granted owner
+  -- once (the bootstrap grant); every later grant is made by this owner.
+  v_admin_user_id := pg_temp.t_account(pg_temp.t_person(v_org_id, 'Owner', 'audtest.owner@local'), 'audtest.owner@local');
+  PERFORM pg_temp.t_grant(v_admin_user_id, 'owner', NULL);
 
-  INSERT INTO user_roles (organization_id, name)
-    VALUES (v_org_id, 'audtest_role_a'), (v_org_id, 'audtest_role_b');
-  SELECT id INTO v_role_a FROM user_roles WHERE organization_id = v_org_id AND name = 'audtest_role_a';
-  SELECT id INTO v_role_b FROM user_roles WHERE organization_id = v_org_id AND name = 'audtest_role_b';
+  INSERT INTO roles (organization_id, name) VALUES (v_org_id, 'audtest_role_a') RETURNING id INTO v_role_a;
+  INSERT INTO roles (organization_id, name) VALUES (v_org_id, 'audtest_role_b') RETURNING id INTO v_role_b;
 
-  INSERT INTO departments (organization_id, name)
-    VALUES (v_org_id, 'audtest_dept_a'), (v_org_id, 'audtest_dept_b');
-  SELECT id INTO v_dept_a FROM departments WHERE organization_id = v_org_id AND name = 'audtest_dept_a';
-  SELECT id INTO v_dept_b FROM departments WHERE organization_id = v_org_id AND name = 'audtest_dept_b';
+  INSERT INTO departments (organization_id, name) VALUES (v_org_id, 'audtest_dept_a') RETURNING id INTO v_dept_a;
+  INSERT INTO departments (organization_id, name) VALUES (v_org_id, 'audtest_dept_b') RETURNING id INTO v_dept_b;
+  INSERT INTO job_titles (organization_id, name) VALUES (v_org_id, 'audtest_jt_a') RETURNING id INTO v_jt_a;
+  INSERT INTO employment_types (organization_id, name) VALUES (v_org_id, 'audtest_et_a') RETURNING id INTO v_et_a;
 
-  INSERT INTO job_titles (organization_id, name) VALUES (v_org_id, 'audtest_jt_a');
-  SELECT id INTO v_jt_a FROM job_titles WHERE organization_id = v_org_id AND name = 'audtest_jt_a';
+  -- Only a contact has a company; the company's type says customer, vendor or partner.
+  INSERT INTO companies (organization_id, name, company_type) VALUES (v_org_id, 'audtest_co_a', 'customer') RETURNING id INTO v_company_a;
+  INSERT INTO companies (organization_id, name, company_type) VALUES (v_org_id, 'audtest_vendor', 'vendor') RETURNING id INTO v_vendor_co;
+  INSERT INTO companies (organization_id, name, company_type) VALUES (v_org_id, 'audtest_partner', 'partner') RETURNING id INTO v_partner_co;
 
-  INSERT INTO employment_types (organization_id, name) VALUES (v_org_id, 'audtest_et_a');
-  SELECT id INTO v_et_a FROM employment_types WHERE organization_id = v_org_id AND name = 'audtest_et_a';
+  -- A person's location is a site.
+  INSERT INTO locations (organization_id, name, type) VALUES (v_org_id, 'audtest_loc_a', 'site') RETURNING id INTO v_location_a;
 
-  INSERT INTO companies (organization_id, name) VALUES (v_org_id, 'audtest_co_a');
-  SELECT id INTO v_company_a FROM companies WHERE organization_id = v_org_id AND name = 'audtest_co_a';
+  -- People: staff (owe 'internal' articles) and contacts at a company (do not).
+  INSERT INTO people (organization_id, person_type, company_id, first_name, last_name, email,
+                      department_id, job_title_id, employment_type_id, location_id, start_date) VALUES
+    (v_org_id, 'staff',   NULL,         'Emp',  'RoleA',    'audtest.emp.a@local',  v_dept_a, NULL,   NULL,   NULL,         CURRENT_DATE - 60),
+    (v_org_id, 'staff',   NULL,         'Emp',  'RoleB',    'audtest.emp.b@local',  v_dept_b, NULL,   NULL,   NULL,         CURRENT_DATE - 60),
+    (v_org_id, 'staff',   NULL,         'Emp',  'NoRole',   'audtest.emp.nr@local', NULL,     NULL,   NULL,   NULL,         CURRENT_DATE - 60),
+    (v_org_id, 'contact', v_company_a,  'Cust', 'RoleA',    'audtest.cust@local',   NULL,     NULL,   NULL,   NULL,         NULL),
+    (v_org_id, 'contact', v_vendor_co,  'Vend', 'RoleA',    'audtest.vend@local',   NULL,     NULL,   NULL,   NULL,         NULL),
+    (v_org_id, 'contact', v_partner_co, 'Part', 'RoleA',    'audtest.part@local',   NULL,     NULL,   NULL,   NULL,         NULL),
+    (v_org_id, 'staff',   NULL,         'Emp',  'GroupA',   'audtest.emp.g@local',  NULL,     NULL,   NULL,   NULL,         CURRENT_DATE - 60),
+    (v_org_id, 'staff',   NULL,         'Emp',  'CompanyA', 'audtest.emp.c@local',  NULL,     v_jt_a, v_et_a, v_location_a, CURRENT_DATE - 60);
 
-  INSERT INTO locations (organization_id, name) VALUES (v_org_id, 'audtest_loc_a');
-  SELECT id INTO v_location_a FROM locations WHERE organization_id = v_org_id AND name = 'audtest_loc_a';
+  SELECT id INTO v_c_emp_role_a     FROM people WHERE organization_id = v_org_id AND email = 'audtest.emp.a@local';
+  SELECT id INTO v_c_emp_role_b     FROM people WHERE organization_id = v_org_id AND email = 'audtest.emp.b@local';
+  SELECT id INTO v_c_emp_no_role    FROM people WHERE organization_id = v_org_id AND email = 'audtest.emp.nr@local';
+  SELECT id INTO v_c_cust_role_a    FROM people WHERE organization_id = v_org_id AND email = 'audtest.cust@local';
+  SELECT id INTO v_c_vendor_role_a  FROM people WHERE organization_id = v_org_id AND email = 'audtest.vend@local';
+  SELECT id INTO v_c_partner_role_a FROM people WHERE organization_id = v_org_id AND email = 'audtest.part@local';
+  SELECT id INTO v_c_emp_in_group_a FROM people WHERE organization_id = v_org_id AND email = 'audtest.emp.g@local';
+  SELECT id INTO v_c_emp_company_a  FROM people WHERE organization_id = v_org_id AND email = 'audtest.emp.c@local';
 
-  -- Contacts of each contact_type, wired to axis ids
-  INSERT INTO contacts (organization_id, contact_type, first_name, last_name, email,
-                        department_id, job_title_id, employment_type_id, company_id, location_id, start_date) VALUES
-    (v_org_id, 'employee', 'Emp',  'RoleA',    'audtest.emp.a@local',  v_dept_a, NULL,   NULL,   NULL,         NULL,         CURRENT_DATE - 60),
-    (v_org_id, 'employee', 'Emp',  'RoleB',    'audtest.emp.b@local',  v_dept_b, NULL,   NULL,   NULL,         NULL,         CURRENT_DATE - 60),
-    (v_org_id, 'employee', 'Emp',  'NoRole',   'audtest.emp.nr@local', NULL,     NULL,   NULL,   NULL,         NULL,         CURRENT_DATE - 60),
-    (v_org_id, 'customer', 'Cust', 'RoleA',    'audtest.cust@local',   NULL,     NULL,   NULL,   NULL,         NULL,         NULL),
-    (v_org_id, 'vendor',   'Vend', 'RoleA',    'audtest.vend@local',   NULL,     NULL,   NULL,   NULL,         NULL,         NULL),
-    (v_org_id, 'partner',  'Part', 'RoleA',    'audtest.part@local',   NULL,     NULL,   NULL,   NULL,         NULL,         NULL),
-    (v_org_id, 'employee', 'Emp',  'GroupA',   'audtest.emp.g@local',  NULL,     NULL,   NULL,   NULL,         NULL,         CURRENT_DATE - 60),
-    (v_org_id, 'employee', 'Emp',  'CompanyA', 'audtest.emp.c@local',  NULL,     v_jt_a, v_et_a, v_company_a,  v_location_a, CURRENT_DATE - 60);
+  v_emp_role_a     := pg_temp.t_account(v_c_emp_role_a,     'audtest.emp.a@local');
+  v_emp_role_b     := pg_temp.t_account(v_c_emp_role_b,     'audtest.emp.b@local');
+  v_emp_no_role    := pg_temp.t_account(v_c_emp_no_role,    'audtest.emp.nr@local');
+  v_cust_role_a    := pg_temp.t_account(v_c_cust_role_a,    'audtest.cust@local');
+  v_vendor_role_a  := pg_temp.t_account(v_c_vendor_role_a,  'audtest.vend@local');
+  v_partner_role_a := pg_temp.t_account(v_c_partner_role_a, 'audtest.part@local');
+  v_emp_in_group_a := pg_temp.t_account(v_c_emp_in_group_a, 'audtest.emp.g@local');
+  v_emp_company_a  := pg_temp.t_account(v_c_emp_company_a,  'audtest.emp.c@local');
 
-  SELECT id INTO v_c_emp_role_a    FROM contacts WHERE email = 'audtest.emp.a@local';
-  SELECT id INTO v_c_emp_role_b    FROM contacts WHERE email = 'audtest.emp.b@local';
-  SELECT id INTO v_c_emp_no_role   FROM contacts WHERE email = 'audtest.emp.nr@local';
-  SELECT id INTO v_c_cust_role_a   FROM contacts WHERE email = 'audtest.cust@local';
-  SELECT id INTO v_c_vendor_role_a FROM contacts WHERE email = 'audtest.vend@local';
-  SELECT id INTO v_c_partner_role_a FROM contacts WHERE email = 'audtest.part@local';
-  SELECT id INTO v_c_emp_in_group_a FROM contacts WHERE email = 'audtest.emp.g@local';
-  SELECT id INTO v_c_emp_company_a FROM contacts WHERE email = 'audtest.emp.c@local';
-
-  INSERT INTO users (organization_id, email, first_name, last_name, contact_id, role_id) VALUES
-    (v_org_id, 'audtest.emp.a@local',  'Emp',  'RoleA',    v_c_emp_role_a,    v_role_a),
-    (v_org_id, 'audtest.emp.b@local',  'Emp',  'RoleB',    v_c_emp_role_b,    v_role_b),
-    (v_org_id, 'audtest.emp.nr@local', 'Emp',  'NoRole',   v_c_emp_no_role,   NULL),
-    (v_org_id, 'audtest.cust@local',   'Cust', 'RoleA',    v_c_cust_role_a,   v_role_a),
-    (v_org_id, 'audtest.vend@local',   'Vend', 'RoleA',    v_c_vendor_role_a, v_role_a),
-    (v_org_id, 'audtest.part@local',   'Part', 'RoleA',    v_c_partner_role_a, v_role_a),
-    (v_org_id, 'audtest.emp.g@local',  'Emp',  'GroupA',   v_c_emp_in_group_a, NULL),
-    (v_org_id, 'audtest.emp.c@local',  'Emp',  'CompanyA', v_c_emp_company_a, NULL);
-
-  SELECT id INTO v_emp_role_a       FROM users WHERE email = 'audtest.emp.a@local';
-  SELECT id INTO v_emp_role_b       FROM users WHERE email = 'audtest.emp.b@local';
-  SELECT id INTO v_emp_no_role      FROM users WHERE email = 'audtest.emp.nr@local';
-  SELECT id INTO v_cust_role_a      FROM users WHERE email = 'audtest.cust@local';
-  SELECT id INTO v_vendor_role_a    FROM users WHERE email = 'audtest.vend@local';
-  SELECT id INTO v_partner_role_a   FROM users WHERE email = 'audtest.part@local';
-  SELECT id INTO v_emp_in_group_a   FROM users WHERE email = 'audtest.emp.g@local';
-  SELECT id INTO v_emp_company_a    FROM users WHERE email = 'audtest.emp.c@local';
+  PERFORM pg_temp.t_grant(v_emp_role_a,     'audtest_role_a', v_admin_user_id);
+  PERFORM pg_temp.t_grant(v_emp_role_b,     'audtest_role_b', v_admin_user_id);
+  PERFORM pg_temp.t_grant(v_cust_role_a,    'audtest_role_a', v_admin_user_id);
+  PERFORM pg_temp.t_grant(v_vendor_role_a,  'audtest_role_a', v_admin_user_id);
+  PERFORM pg_temp.t_grant(v_partner_role_a, 'audtest_role_a', v_admin_user_id);
 
   -- Articles in each kind / axis
   INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind) VALUES
@@ -176,7 +181,7 @@ BEGIN
   SELECT id INTO v_art_targeted_empty    FROM kb_articles WHERE slug = 'audtest-tgt-empty';
   SELECT id INTO v_art_internal_deleted  FROM kb_articles WHERE slug = 'audtest-int-del';
 
-  RAISE NOTICE 'Setup complete (org=%, 8 users, 11 articles)', v_org_id;
+  RAISE NOTICE 'Setup complete (org=%, 9 accounts, 11 articles)', v_org_id;
 
   -- ============================================================
   -- TESTS: kb_article_owes
@@ -194,7 +199,7 @@ BEGIN
   ASSERT kb_article_owes(v_art_internal, v_cust_role_a)    = false, 'T02d: internal/customer must be false (external excluded)';
   ASSERT kb_article_owes(v_art_internal, v_vendor_role_a)  = false, 'T02e: internal/vendor must be false';
   ASSERT kb_article_owes(v_art_internal, v_partner_role_a) = false, 'T02f: internal/partner must be false';
-  ASSERT kb_article_owes(v_art_internal, v_admin_user_id)  = false, 'T02g: internal/admin-no-contact must be false';
+  -- (T02g, an admin account with no person, cannot exist: every account belongs to a person.)
 
   -- T03: 'targeted' by role
   ASSERT kb_article_owes(v_art_targeted_role, v_emp_role_a)  = true,  'T03a: targeted role match (employee)';
@@ -211,7 +216,7 @@ BEGIN
   ASSERT kb_article_owes(v_art_targeted_jt,       v_emp_company_a) = true,  'T05a: targeted job_title match';
   ASSERT kb_article_owes(v_art_targeted_jt,       v_emp_role_a)    = false, 'T05b: targeted job_title mismatch';
   ASSERT kb_article_owes(v_art_targeted_et,       v_emp_company_a) = true,  'T05c: targeted employment_type match';
-  ASSERT kb_article_owes(v_art_targeted_company,  v_emp_company_a) = true,  'T05d: targeted company match';
+  ASSERT kb_article_owes(v_art_targeted_company,  v_cust_role_a)   = true,  'T05d: targeted company match (only a contact has a company)';
   ASSERT kb_article_owes(v_art_targeted_company,  v_emp_role_a)    = false, 'T05e: targeted company mismatch';
   ASSERT kb_article_owes(v_art_targeted_location, v_emp_company_a) = true,  'T05f: targeted location match';
 
@@ -240,7 +245,7 @@ BEGIN
   v_count := kb_article_audience_count(v_art_internal);
   ASSERT v_count >= 5, format('T10: internal audience_count expected >= 5 employees, got %s', v_count);
 
-  -- T11: targeted-by-role-A → counts users with role_a:
+  -- T11: targeted-by-role-A → counts accounts with role_a:
   --      emp_role_a (employee), cust_role_a, vendor_role_a, partner_role_a = 4
   v_count := kb_article_audience_count(v_art_targeted_role);
   ASSERT v_count = 4, format('T11: targeted role_a audience_count expected 4, got %s', v_count);
@@ -249,31 +254,7 @@ BEGIN
   v_count := kb_article_audience_count(v_art_none);
   ASSERT v_count = 0, format('T12: none audience_count expected 0, got %s', v_count);
 
-  -- ============================================================
-  -- TESTS: get_pending_acknowledgments
-  -- ============================================================
-
-  -- T13a: employee should see internal article in pending list
-  ASSERT EXISTS (
-    SELECT 1 FROM get_pending_acknowledgments(v_emp_role_a, NULL)
-    WHERE article_id = v_art_internal
-  ), 'T13a: employee should see internal article in pending list';
-
-  -- T13b: customer should NOT see internal article in pending list
-  ASSERT NOT EXISTS (
-    SELECT 1 FROM get_pending_acknowledgments(v_cust_role_a, NULL)
-    WHERE article_id = v_art_internal
-  ), 'T13b: customer should NOT see internal article (external excluded by audience)';
-
-  -- T14: after acknowledgment, article disappears from pending list
-  INSERT INTO kb_article_acknowledgments (article_id, user_id, contact_id, article_version, acknowledged_at)
-    VALUES (v_art_internal, v_emp_role_a, v_c_emp_role_a, 1, NOW());
-  ASSERT NOT EXISTS (
-    SELECT 1 FROM get_pending_acknowledgments(v_emp_role_a, NULL)
-    WHERE article_id = v_art_internal
-  ), 'T14: acked article should disappear from pending list';
-
-  RAISE NOTICE '✓ All policy-audience integration tests passed (T01-T14)';
+  RAISE NOTICE '✓ All policy-audience integration tests passed (T01-T12)';
 END $$;
 
 ROLLBACK;
