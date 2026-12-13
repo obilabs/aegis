@@ -5,7 +5,7 @@
  * cannot quietly change what the policy allows.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { decideLastAdmin, decidePrivilegedUpdate, decideRoleOnCreate } from './role-grants'
+import { accountWriteRefusal, decideLastAdmin, decidePrivilegedUpdate, decideRoleOnCreate } from './role-grants'
 
 const ADMIN = 'actor-admin'
 const MANAGER = 'actor-manager' // accounts:write permission, not an administrator
@@ -202,5 +202,27 @@ describe('decideLastAdmin', () => {
       ),
     ).toEqual({ ok: true })
     expect(counter).not.toHaveBeenCalled()
+  })
+})
+
+describe('accountWriteRefusal', () => {
+  const err = (code: string, message = '', constraint?: string) => Object.assign(new Error(message), { code, constraint })
+
+  it('answers a database refusal with a fixed message, never the raw text', () => {
+    const raw = 'account_roles_check_grant: internal detail about trigger xyz'
+    const r = accountWriteRefusal(err('P0001', raw))
+    expect(r).toEqual({ status: 403, message: 'This change is not allowed.' })
+    expect(accountWriteRefusal(err('42501', 'only an owner grants the owner role'))?.message).toBe('Only an owner can make someone an owner.')
+    expect(accountWriteRefusal(err('42501', 'the last owner cannot be removed: grant owner to someone else first'))?.status).toBe(409)
+  })
+
+  it('maps an MSP account without its pairing, an unknown row and a taken one', () => {
+    expect(accountWriteRefusal(err('23514', 'violates check', 'aegis_account_details_msp_needs_pairing'))?.status).toBe(400)
+    expect(accountWriteRefusal(err('23503', 'violates foreign key'))?.status).toBe(404)
+    expect(accountWriteRefusal(err('23505', 'duplicate key'))?.status).toBe(409)
+  })
+
+  it('leaves anything else to a 500', () => {
+    expect(accountWriteRefusal(new Error('connection reset'))).toBeNull()
   })
 })

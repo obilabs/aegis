@@ -153,3 +153,41 @@ export async function userHasAdminRole(userId: string, orgId: string): Promise<b
   )
   return res.rows[0]?.is_admin === true
 }
+
+/**
+ * A refusal from the database's role and account rules (core's account_roles
+ * triggers, OwnerRoleRefused, an unknown row), as a status and a fixed
+ * message. Raw database text never reaches the caller. Null for anything
+ * else (a real error: answer 500).
+ */
+export function accountWriteRefusal(err: unknown): { status: 400 | 403 | 404 | 409; message: string } | null {
+  const e = err as { code?: string; message?: string; constraint?: string } | null
+  const msg = typeof e?.message === 'string' ? e.message : ''
+  switch (e?.code) {
+    case '42501':
+    case 'P0001':
+      if (/last owner/.test(msg)) {
+        return { status: 409, message: 'The last owner cannot be removed. Make someone else an owner first.' }
+      }
+      if (/only an owner grants the owner role/.test(msg)) {
+        return { status: 403, message: 'Only an owner can make someone an owner.' }
+      }
+      if (/Only an owner can remove the owner role/.test(msg)) {
+        return { status: 403, message: 'Only an owner can remove the owner role.' }
+      }
+      if (/only an active owner or admin grants roles/.test(msg)) return { status: 403, message: ONLY_OWNER_OR_ADMIN }
+      return { status: 403, message: 'This change is not allowed.' }
+    case '23514':
+      if (/not_self_granted/.test(String(e?.constraint))) return { status: 403, message: 'You cannot change your own role.' }
+      if (/msp|pairing|origin/i.test(String(e?.constraint) + msg)) {
+        return { status: 400, message: 'An account provisioned by an MSP needs the MSP pairing it belongs to.' }
+      }
+      return { status: 400, message: 'The account details are not valid.' }
+    case '23503':
+      return { status: 404, message: 'The person, role or MSP pairing was not found.' }
+    case '23505':
+      return { status: 409, message: 'This person or email already has an account.' }
+    default:
+      return null
+  }
+}

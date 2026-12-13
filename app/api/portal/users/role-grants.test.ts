@@ -15,8 +15,11 @@ const ADMIN = '20000000-0000-4000-8000-000000000001'
 const ADMIN2 = '20000000-0000-4000-8000-000000000004'
 const MANAGER = '20000000-0000-4000-8000-000000000002' // accounts:write, not admin
 const TECH = '20000000-0000-4000-8000-000000000003'
+const OWNER_ROLE = '10000000-0000-4000-8000-000000000004'
+const OWNER = '20000000-0000-4000-8000-000000000005'
+const OWNER2 = '20000000-0000-4000-8000-000000000006'
 
-type Role = { admin: boolean; caps: string[] }
+type Role = { admin: boolean; caps: string[]; owner?: boolean }
 type User = { email: string; role_id: string | null; status: string; contact_id: string | null }
 
 const db = {
@@ -32,6 +35,7 @@ function reset() {
     [ADMIN_ROLE, { admin: true, caps: ['accounts:write'] }],
     [TECH_ROLE, { admin: false, caps: [] }],
     [USER_MGR_ROLE, { admin: false, caps: ['accounts:write'] }],
+    [OWNER_ROLE, { admin: true, caps: [], owner: true }],
   ])
   db.users = new Map([
     [ADMIN, { email: 'admin@example.com', role_id: ADMIN_ROLE, status: 'active', contact_id: null }],
@@ -79,9 +83,33 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     const n = [...db.users.entries()].filter(([id, u]) => u.status === 'active' && roleOf(id)?.admin).length
     return { rows: [{ n }] }
   }
-  if (/^SELECT ac.status, ac.person_id AS contact_id/.test(s)) {
+  if (/^SELECT ac.status, \(SELECT ar.role_id/.test(s)) {
     const u = db.users.get(params[0] as string)
-    return { rows: u ? [{ role_id: u.role_id, status: u.status, contact_id: u.contact_id }] : [] }
+    return { rows: u ? [{ role_id: u.role_id, status: u.status }] : [] }
+  }
+  // lib/account-guard.ts facts.
+  if (/AS actor_is_owner/.test(s)) {
+    const [actorId, target] = params as [string, string]
+    const isOwner = (id: string) => roleOf(id)?.owner === true
+    const active = (id: string) => db.users.get(id)?.status === 'active'
+    const otherActiveOwner = [...db.users.keys()].some(id => id !== target && isOwner(id) && active(id))
+    return {
+      rows: [{
+        // Like the core_account_is_admin stand-in above, the actor's status is
+        // not modelled (a suspended account has no session).
+        actor_is_owner: isOwner(actorId),
+        actor_is_admin: roleOf(actorId)?.admin ?? false,
+        target_holds_owner: isOwner(target),
+        target_is_admin: roleOf(target)?.admin ?? false,
+        last_owner: !otherActiveOwner,
+      }],
+    }
+  }
+  // lib/role-store.ts setAccountRoles: removing the owner role needs an owner.
+  if (/^SELECT 1 FROM account_roles ar JOIN roles r ON r.id = ar.role_id WHERE ar.account_id = \$1 AND r.is_built_in AND r.name = 'owner'/.test(s)) {
+    const [account, roles, grantedBy] = params as [string, string[], string]
+    const removes = roleOf(account)?.owner === true && !roles.includes(OWNER_ROLE) && roleOf(grantedBy)?.owner !== true
+    return { rows: removes ? [{ '?column?': 1 }] : [], rowCount: removes ? 1 : 0 }
   }
   if (/^UPDATE accounts SET status = 'suspended'/.test(s)) {
     db.users.get(params[0] as string)!.status = 'suspended'
@@ -275,5 +303,42 @@ describe('admin role is only granted by an admin', () => {
     actor = ADMIN2 // suspended admin row is not counted; ADMIN is the last active admin
     const res = await patch(ADMIN, { status: 'inactive' })
     expect(res.status).toBe(409)
+  })
+})
+
+describe("an owner's access is changed only by an owner", () => {
+  beforeEach(() => {
+    db.users.set(OWNER, { email: 'owner@example.com', role_id: OWNER_ROLE, status: 'active', contact_id: null })
+    db.users.set(OWNER2, { email: 'owner2@example.com', role_id: OWNER_ROLE, status: 'active', contact_id: null })
+  })
+
+  it('an admin cannot change, demote or suspend an owner', async () => {
+    expect((await patch(OWNER, { role_id: TECH_ROLE })).status).toBe(403)
+    expect((await patch(OWNER, { role_id: ADMIN_ROLE })).status).toBe(403)
+    expect((await patch(OWNER, { status: 'suspended' })).status).toBe(403)
+    expect(db.users.get(OWNER)!.role_id).toBe(OWNER_ROLE)
+    expect(db.users.get(OWNER)!.status).toBe('active')
+  })
+
+  it('another owner can', async () => {
+    actor = OWNER2
+    expect((await patch(OWNER, { role_id: ADMIN_ROLE })).status).toBe(200)
+    expect(db.users.get(OWNER)!.role_id).toBe(ADMIN_ROLE)
+  })
+
+  it('an admin cannot take the owner role away through the role store either', async () => {
+    // A role change by an admin that would drop OWNER's owner role is refused
+    // before any grant is written.
+    expect((await patch(OWNER, { role_id: TECH_ROLE })).status).toBe(403)
+    expect(db.users.get(OWNER)!.role_id).toBe(OWNER_ROLE)
+  })
+})
+
+describe("an account's person is fixed", () => {
+  it('refuses contact_id on PATCH, even from an admin, and changes nothing', async () => {
+    const res = await patch(TECH, { contact_id: '30000000-0000-4000-8000-000000000001' })
+    expect(res.status).toBe(400)
+    const self = await patch(ADMIN, { contact_id: '30000000-0000-4000-8000-000000000001' })
+    expect(self.status).toBe(400)
   })
 })

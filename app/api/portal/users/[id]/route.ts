@@ -1,7 +1,8 @@
 import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 import { hasPermission, isAdmin } from '@/lib/permissions'
-import { accountCanGrantRoles, decideLastAdmin, decidePrivilegedUpdate, lookupRole, userHasAdminRole } from '@/lib/role-grants'
+import { accountCanGrantRoles, accountWriteRefusal, decideLastAdmin, decidePrivilegedUpdate, lookupRole, userHasAdminRole } from '@/lib/role-grants'
+import { accountGuardFacts, decideAccountChange } from '@/lib/account-guard'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { releaseSeatsAtOffboarding, releasedSeatsMessage, type HeldSeat } from '@/lib/services'
 import { setAccountRoles } from '@/lib/role-store'
@@ -14,7 +15,6 @@ const updateUserSchema = z.object({
   last_name: z.string().min(1).max(100).optional(),
   role_id: z.string().uuid().optional().nullable(),
   status: z.enum(['active', 'inactive', 'suspended']).optional(),
-  contact_id: z.string().uuid().optional().nullable(),
   ui_mode: z.string().max(20).optional().nullable(),
   show_tooltips: z.boolean().optional(),
   compact_view: z.boolean().optional(),
@@ -109,19 +109,6 @@ export async function GET(
   }
 }
 
-/** The database refused a role grant (core's grant rules). */
-function grantRefusal(err: unknown): string | null {
-  const e = err as { code?: string; message?: string }
-  if (e?.code === 'P0001' && typeof e.message === 'string') return e.message
-  // Core's account_roles rules (only an owner or admin grants; only an owner
-  // grants owner) refuse with insufficient_privilege.
-  if (e?.code === '42501' && typeof e.message === 'string') return e.message
-  if (e?.code === '23514' && /account_roles_not_self_granted/.test(String((err as { constraint?: string }).constraint))) {
-    return 'You cannot change your own role.'
-  }
-  return null
-}
-
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -135,6 +122,13 @@ export async function PATCH(
 
     const { id } = await params
     const body = await request.json()
+    // An account's person is fixed when the account is created.
+    if (body && typeof body === 'object' && 'contact_id' in body) {
+      return NextResponse.json(
+        { error: "An account's person cannot be changed. Create a new account for another person." },
+        { status: 400 },
+      )
+    }
     const parsed = updateUserSchema.safeParse(body)
 
     if (!parsed.success) {
@@ -143,13 +137,12 @@ export async function PATCH(
 
     const data = parsed.data
 
-    // role_id / status / contact_id are PRIVILEGED fields: changing them, or
-    // editing ANOTHER account at all, requires accounts:write (or admin). A
-    // user may still change their OWN preferences and name.
+    // role_id / status are PRIVILEGED fields: changing them, or editing
+    // ANOTHER account at all, requires accounts:write (or admin). A user may
+    // still change their OWN preferences and name.
     const touchesPrivileged =
       data.role_id !== undefined ||
-      data.status !== undefined ||
-      data.contact_id !== undefined
+      data.status !== undefined
     if (touchesPrivileged || id !== userId) {
       if (!(await hasPermission(userId, 'accounts:write'))) {
         return NextResponse.json(
@@ -187,6 +180,17 @@ export async function PATCH(
       })
       if (!decision.ok) {
         return NextResponse.json({ error: decision.error }, { status: decision.status })
+      }
+      // An owner's roles and status are changed only by an owner, an
+      // administrator's only by an owner or admin, and the last active owner
+      // is never deactivated (lib/account-guard.ts).
+      if (id !== userId) {
+        const guard = decideAccountChange(await accountGuardFacts(pool, userId, id), {
+          removesAccess: data.status !== undefined && data.status !== 'active',
+        })
+        if (!guard.ok) {
+          return NextResponse.json({ error: guard.error }, { status: guard.status })
+        }
       }
     }
 
@@ -232,13 +236,13 @@ export async function PATCH(
 
     // The PRIOR privileged state, for the audit trail.
     const prev = await pool.query(
-      `SELECT ac.status, ac.person_id AS contact_id,
+      `SELECT ac.status,
               (SELECT ar.role_id FROM account_roles ar WHERE ar.account_id = ac.id
                 ORDER BY ar.granted_at LIMIT 1) AS role_id
          FROM accounts ac WHERE ac.id = $1 AND ac.organization_id = $2`,
       [id, orgId],
     )
-    const priorPrivileged: { role_id: string | null; status: string; contact_id: string | null } | null =
+    const priorPrivileged: { role_id: string | null; status: string } | null =
       prev.rows[0] ?? null
     if (!priorPrivileged) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
@@ -251,11 +255,6 @@ export async function PATCH(
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
-      if (data.contact_id !== undefined && data.contact_id !== null) {
-        await client.query(`UPDATE accounts SET person_id = $1 WHERE id = $2 AND organization_id = $3`, [
-          data.contact_id, id, orgId,
-        ])
-      }
       if (data.status !== undefined) {
         if (data.status === 'active') {
           await client.query(
@@ -304,8 +303,8 @@ export async function PATCH(
       await client.query('COMMIT')
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {})
-      const refusal = grantRefusal(error)
-      if (refusal) return NextResponse.json({ error: refusal }, { status: 403 })
+      const refusal = accountWriteRefusal(error)
+      if (refusal) return NextResponse.json({ error: refusal.message }, { status: refusal.status })
       throw error
     } finally {
       client.release()
@@ -322,14 +321,13 @@ export async function PATCH(
     )
     const updated = result.rows[0]
 
-    // Audit privileged changes (role/status/person); preference and name
+    // Audit privileged changes (role/status); preference and name
     // edits are not.
     if (touchesPrivileged) {
       const oldValues: Record<string, unknown> = {}
       const newValues: Record<string, unknown> = {}
       if (data.role_id !== undefined) { oldValues.role_id = priorPrivileged.role_id; newValues.role_id = data.role_id ?? null }
       if (data.status !== undefined) { oldValues.status = priorPrivileged.status; newValues.status = updated.status }
-      if (data.contact_id !== undefined) { oldValues.contact_id = priorPrivileged.contact_id; newValues.contact_id = data.contact_id ?? null }
       logAudit({
         orgId,
         userId, // the actor performing the change
