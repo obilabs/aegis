@@ -1,24 +1,27 @@
 /**
- * The permission matrix, proved: every /api/v1 handler called as every caller
- * kind in lib/access-matrix.ts (each starting role, a guest, signed out, and
- * API keys by type with and without the scope and the action headers),
- * against a real database built the way a fresh install builds it. Each call
- * must allow or refuse exactly as expected() in lib/access-matrix.ts says.
+ * The permission matrix against the running handlers: every /api/v1 handler
+ * called as every caller kind in lib/access-matrix.ts (each starting role, a
+ * guest, signed out, API keys by type with and without the scope and the
+ * action headers, and the probe callers: roles holding a single permission,
+ * a team role and an all-tickets role holding none, keys holding a single
+ * scope or all but one), against a real database built the way a fresh
+ * install builds it. Each call must allow or refuse as expected() in
+ * lib/access-matrix.ts says.
  *
  * Runs only when AEGIS_TEST_DATABASE_URL is set (the CI database job). One
  * transaction, rolled back at the end; each call runs inside a savepoint that
  * is rolled back after it, so a call that writes or fails leaves nothing for
- * the next. The fixtures are representative, not complete: one ticket the
- * technician is assigned to, one article, a random id elsewhere. "Allowed"
- * means past the guard, whatever the handler then answers (200, 400, 404 for
- * a missing item); business results are other tests' work.
+ * the next. The fixtures are representative, not complete: one ticket raised
+ * by the member and assigned to the technician, one article, a random id
+ * elsewhere. "Allowed" means past the guard with an answer below 500 (200,
+ * 400, 404 for a missing item); a 5xx or a thrown error fails the cell.
+ * Business results are other tests' work.
  *
  * Set ACCESS_MATRIX_REPORT to a file path to have every mismatch appended
  * there in full (the assertion output shortens long lists).
  *
- * Everything outside the database is stubbed: storage, mail, queues, AI
- * providers and the network answer with an error, which a handler reaches
- * only after its guard.
+ * Nothing leaves the process: storage, mail, queues and telemetry are faked,
+ * and fetch answers 503.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { appendFileSync, readdirSync, statSync } from 'node:fs'
@@ -27,18 +30,19 @@ import { NextRequest } from 'next/server'
 import pg from 'pg'
 
 const h = vi.hoisted(() => {
-  /** Replace every function a module exports with one that fails. */
-  function stubbed<T extends Record<string, unknown>>(mod: T): T {
-    const out: Record<string, unknown> = {}
+  /**
+   * The module with its outside calls replaced: `fakes` by name, and with
+   * `quiet` every other function too (resolving to null).
+   */
+  function faked<T extends Record<string, unknown>>(mod: T, fakes: Record<string, unknown>, quiet = false): T {
+    const out: Record<string, unknown> = { ...mod }
     for (const [name, value] of Object.entries(mod)) {
-      out[name] = typeof value === 'function'
-        ? () => { throw new Error(`${name} is stubbed in the access matrix test`) }
-        : value
+      if (quiet && typeof value === 'function') out[name] = async () => null
     }
-    return out as T
+    return { ...out, ...fakes } as T
   }
   return {
-    stubbed,
+    faked,
     db: null as unknown as import('pg').Client,
     orgId: '',
     viewer: null as null | { account: string; email: string },
@@ -105,18 +109,56 @@ vi.mock('@/lib/api-auth', async (orig) => ({ ...(await orig<typeof import('@/lib
 vi.mock('@/lib/api-keys', async (orig) => ({ ...(await orig<typeof import('@/lib/api-keys')>()), recordApiKeyUsage: async () => {} }))
 vi.mock('@/lib/audit', async (orig) => ({ ...(await orig<typeof import('@/lib/audit')>()), logAudit: () => {}, logAuthEvent: () => {} }))
 vi.mock('@/lib/rate-limit', () => ({ createFixedWindowLimiter: () => ({ hit: () => true, size: () => 0 }) }))
-vi.mock('@/lib/storage', async (orig) => h.stubbed(await orig()))
-vi.mock('@/lib/queue', async (orig) => h.stubbed(await orig()))
-vi.mock('@/lib/triage-worker', async (orig) => h.stubbed(await orig()))
-vi.mock('@/lib/email-queue', async (orig) => h.stubbed(await orig()))
-vi.mock('@/lib/telemetry', async (orig) => h.stubbed(await orig()))
-vi.mock('@/lib/gemini', async (orig) => h.stubbed(await orig()))
-vi.mock('@/lib/docling', async (orig) => h.stubbed(await orig()))
-vi.mock('@/lib/embeddings', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/storage', async (orig) => h.faked(await orig(), {
+  uploadFile: async () => undefined,
+  downloadFile: async () => ({ body: new Blob(['file']).stream(), contentType: 'text/plain', contentLength: 4 }),
+  deleteFile: async () => undefined,
+  getPresignedUrl: async () => 'https://storage.example/file',
+  fileExists: async () => true,
+}))
+vi.mock('@/lib/queue', async (orig) => h.faked(await orig(), {
+  getQueue: async () => ({ send: async () => 'job', insert: async () => undefined, getQueueSize: async () => 0 }),
+  queueEmbeddingJob: async () => null,
+  queueBulkEmbedding: async () => ({ queued: 0 }),
+}))
+vi.mock('@/lib/triage-worker', async (orig) => h.faked(await orig(), {}, true))
+vi.mock('@/lib/email-queue', async (orig) => h.faked(await orig(), {}, true))
+vi.mock('@/lib/embeddings', async (orig) => h.faked(await orig(), {}, true))
+vi.mock('@/lib/telemetry', async (orig) => {
+  const mod = await orig<typeof import('@/lib/telemetry')>()
+  const sends = Object.fromEntries(Object.keys(mod).filter(k => k.startsWith('send')).map(k => [k, async () => undefined]))
+  return h.faked(mod, sends)
+})
+vi.mock('@/lib/docling', async (orig) => h.faked(await orig(), {
+  isDoclingAvailable: async () => false,
+}))
+// setup/status opens its own pool: give it the test's database.
+vi.mock('pg', async (orig) => {
+  const mod = await orig<typeof import('pg')>()
+  class Pool {
+    query(sql: string, params?: unknown[]) {
+      return h.open ? h.db.query(sql, params as unknown[]) : Promise.resolve({ rows: [], rowCount: 0 })
+    }
+    on() { return this }
+    async end() {}
+  }
+  return { ...mod, Pool, default: { ...mod.default, Pool } }
+})
+// No call leaves the machine: an AI provider or other outside service is unreachable.
+vi.stubGlobal('fetch', async () => new Response('unreachable in the access matrix test', { status: 503 }))
 
-import { createStartingRoles, grantBootstrapOwner, grantSignupMember, setAccountRoles } from '@/lib/role-store'
+import { createStartingRoles, grantBootstrapOwner, grantSignupMember, saveRolePermissions, setAccountRoles } from '@/lib/role-store'
 import { hashApiKey } from '@/lib/api-keys'
-import { ALL_SCOPES, CALLERS, expected, handlers, type Caller, type Outcome, type Rule } from '@/lib/access-matrix'
+import { ALL_SCOPES, CALLERS, FIXTURE_TICKET, expected, handlers, type Caller, type Outcome, type Rule } from '@/lib/access-matrix'
+
+/** The scopes stored on a key caller's row. */
+function scopesOf(c: Extract<Caller, { kind: 'key' }>): string[] {
+  const s = c.scopes
+  if (s === 'all') return [...ALL_SCOPES]
+  if (s === 'none') return []
+  if ('only' in s) return [s.only]
+  return ALL_SCOPES.filter(x => x !== s.allBut)
+}
 
 const url = process.env.AEGIS_TEST_DATABASE_URL
 const suite = url ? describe : describe.skip
@@ -133,6 +175,20 @@ const CALL_TIMEOUT_MS = 20_000
  */
 const BODIES: Record<string, unknown> = {
   'v1/tickets/[id]/replies POST': { content: 'matrix' },
+  'v1/tickets/[id]/links DELETE': { targetType: 'asset', targetId: '0a0a0a0a-0000-4000-8000-00000000abcd' },
+}
+
+/** Upload handlers read a form, not JSON. */
+const FORMS = new Set(['v1/media POST', 'v1/tickets/[id]/attachments POST'])
+
+/**
+ * Handlers that answer 502 or 503 on purpose when an outside service is
+ * unavailable, which it always is here: past the guard, so allowed. Any
+ * other 5xx, and a thrown error, fails the cell.
+ */
+const UNAVAILABLE_OK: Record<string, string> = {
+  'v1/kb/import POST': 'the document converter is not configured',
+  'v1/settings/email/egress-ip GET': 'the address lookup service cannot be reached',
 }
 
 function routeFiles(dir: string): string[] {
@@ -180,11 +236,24 @@ suite('the permission matrix, against the handlers (database)', () => {
     return { path, params }
   }
 
+  function bodyOf(route: string, method: string): string | undefined {
+    const body = BODIES[`${route} ${method}`]
+    if (body !== undefined) return JSON.stringify(body)
+    return method === 'GET' || method === 'DELETE' ? undefined : '{}'
+  }
+  function upload(): FormData {
+    const f = new FormData()
+    f.set('file', new File(['matrix'], 'matrix.png', { type: 'image/png' }))
+    return f
+  }
+
   async function call(route: string, method: string, caller: Caller): Promise<number | string> {
     const mod = await import(/* @vite-ignore */ fileOf.get(route)!)
     const handler = mod[method] as (req: NextRequest, ctx: unknown) => Promise<Response>
     const { path, params } = fill(route)
-    const headers: Record<string, string> = { 'content-type': 'application/json', 'user-agent': 'vitest', 'x-real-ip': '127.0.0.1' }
+    const form = FORMS.has(`${route} ${method}`)
+    const headers: Record<string, string> = { 'user-agent': 'vitest', 'x-real-ip': '127.0.0.1' }
+    if (!form) headers['content-type'] = 'application/json'
     h.viewer = null
     if (caller.kind === 'session') h.viewer = sessions.get(caller.id)!
     if (caller.kind === 'key') {
@@ -194,7 +263,7 @@ suite('the permission matrix, against the handlers (database)', () => {
     const req = new NextRequest(`https://aegis.example/api/${path}`, {
       method,
       headers,
-      body: method === 'GET' || method === 'DELETE' ? undefined : JSON.stringify(BODIES[`${route} ${method}`] ?? {}),
+      body: form ? upload() : bodyOf(route, method),
     })
     await h.db.query('SAVEPOINT matrix_call')
     h.open = true
@@ -212,14 +281,19 @@ suite('the permission matrix, against the handlers (database)', () => {
       for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r))
       h.open = false
       h.viewer = null
+      // Roll back, then release: a savepoint kept after ROLLBACK TO would nest
+      // the next one inside it, and thousands of nested ones exhaust the lock table.
       await h.db.query('ROLLBACK TO SAVEPOINT matrix_call')
+      await h.db.query('RELEASE SAVEPOINT matrix_call')
     }
     return status
   }
 
   /** Does the status match the expected outcome? */
-  function matches(want: Outcome, status: number | string, rule: Rule, hiddenMatters: boolean): boolean {
-    if (typeof status !== 'number') return want === 'allow'
+  function matches(want: Outcome, status: number | string, rule: Rule, hiddenMatters: boolean, key: string): boolean {
+    // A crash is a failure, never an allow: past the guard, a handler answers.
+    if (typeof status !== 'number') return false
+    if (status >= 500 && !(want === 'allow' && (status === 502 || status === 503) && key in UNAVAILABLE_OK)) return false
     switch (want) {
       case 'deny': return status === 401 || status === 403
       case 'hidden': return status === 404
@@ -259,19 +333,30 @@ suite('the permission matrix, against the handlers (database)', () => {
     const roleId = async (name: string) =>
       (await h.db.query(`SELECT id FROM roles WHERE organization_id = $1 AND name = $2`, [h.orgId, name])).rows[0].id as string
 
-    // One session per starting role; the owner is the bootstrap owner.
+    // One session per starting role (the owner is the bootstrap owner), and
+    // one per probe role, made here with exactly its permissions.
     const owner = await account('owner', 'staff')
     await grantBootstrapOwner(h.db, h.orgId, owner.account)
     sessions.set('owner', owner)
     for (const c of CALLERS) {
       if (c.kind !== 'session' || c.id === 'owner') continue
-      const acc = await account(c.id.toLowerCase(), c.guest ? 'contact' : 'staff')
+      const acc = await account(c.id.toLowerCase().replace(/[^a-z0-9]+/g, '-'), c.guest ? 'contact' : 'staff')
       if (c.guest) await grantSignupMember(h.db, acc.account)
-      else await setAccountRoles(h.db, acc.account, [await roleId(c.role)], owner.account)
+      else {
+        if (c.custom) {
+          const made = await h.db.query(
+            `INSERT INTO roles (organization_id, name, description, is_built_in) VALUES ($1, $2, 'access matrix probe', false) RETURNING id`,
+            [h.orgId, c.role],
+          )
+          await saveRolePermissions(h.db, made.rows[0].id, { permissions: c.custom.permissions, ticket_access: c.custom.ticketAccess })
+        }
+        await setAccountRoles(h.db, acc.account, [await roleId(c.role)], owner.account)
+      }
       sessions.set(c.id, acc)
     }
 
-    // The ticket: raised by the owner, assigned to the technician.
+    // The ticket (lib/access-matrix.ts FIXTURE_TICKET): raised by the member,
+    // assigned to the technician.
     const status = await h.db.query(
       `INSERT INTO ticket_statuses (organization_id, name, is_default) VALUES ($1, 'New', true) RETURNING id`,
       [h.orgId],
@@ -279,7 +364,7 @@ suite('the permission matrix, against the handlers (database)', () => {
     const t = await h.db.query(
       `INSERT INTO tickets (organization_id, ticket_number, subject, status_id, created_by, assigned_to)
        VALUES ($1, 910001, 'Matrix ticket', $2, $3, $4) RETURNING id`,
-      [h.orgId, status.rows[0].id, owner.account, sessions.get('technician')!.account],
+      [h.orgId, status.rows[0].id, sessions.get(FIXTURE_TICKET.raisedBy)!.account, sessions.get(FIXTURE_TICKET.assignedTo)!.account],
     )
     fixtures.ticket = t.rows[0].id
     const task = await h.db.query(
@@ -316,7 +401,7 @@ suite('the permission matrix, against the handlers (database)', () => {
         `INSERT INTO api_keys (organization_id, name, key_type, account_id, key_prefix, key_hash, scopes, created_by,
                                pairing_window_expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $3 = 'mtp_pairing' THEN now() + interval '1 hour' END)`,
-        [h.orgId, c.label, c.keyType, accountId, raw.slice(0, 12), hashApiKey(raw), c.scopes === 'all' ? ALL_SCOPES : [], owner.account],
+        [h.orgId, c.label, c.keyType, accountId, raw.slice(0, 12), hashApiKey(raw), scopesOf(c), owner.account],
       )
       keys.set(c.id, raw)
     }
@@ -334,12 +419,12 @@ suite('the permission matrix, against the handlers (database)', () => {
 
   for (const { key, route, method, rule } of handlers()) {
     it(key, async () => {
-      const hiddenMatters = rule.kind === 'ticket' || Object.values(rule.except ?? {}).includes('hidden')
+      const hiddenMatters = rule.kind === 'ticket' || CALLERS.some(c => expected(route, rule, c) === 'hidden')
       const wrong: string[] = []
       for (const caller of CALLERS) {
         const want = expected(route, rule, caller)
         const status = await call(route, method, caller)
-        if (!matches(want, status, rule, hiddenMatters)) wrong.push(`${caller.id}: expected ${want}, got ${status}`)
+        if (!matches(want, status, rule, hiddenMatters, key)) wrong.push(`${caller.id}: expected ${want}, got ${status}`)
       }
       if (wrong.length && process.env.ACCESS_MATRIX_REPORT) {
         appendFileSync(process.env.ACCESS_MATRIX_REPORT, `${key}\n${wrong.map(w => `  ${w}`).join('\n')}\n`)

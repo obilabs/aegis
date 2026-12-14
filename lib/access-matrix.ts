@@ -39,9 +39,22 @@ export type KeyType = 'personal' | 'service' | 'vendor' | 'mtp_pairing'
 /** Every Aegis permission but admin:full: what a key "with the scope" holds. */
 export const ALL_SCOPES: readonly AegisPermission[] = permissionList('aegis').filter(p => p !== 'admin:full')
 
+/** A key's scopes: every permission but admin:full, none, one, or all but one. */
+export type KeyScopes = 'all' | 'none' | { only: AegisPermission } | { allBut: AegisPermission }
+
 export type Caller =
-  | { id: string; label: string; kind: 'anonymous' }
-  | { id: string; label: string; kind: 'session'; role: string; guest?: boolean }
+  | { id: string; label: string; kind: 'anonymous'; probe?: boolean }
+  | {
+      id: string
+      label: string
+      kind: 'session'
+      /** A starting role, or a role made for the test (`custom`). */
+      role: string
+      guest?: boolean
+      custom?: { permissions: AegisPermission[]; ticketAccess: TicketAccess }
+      /** Made to tell permissions apart; tested, not shown in docs/access-matrix.md. */
+      probe?: boolean
+    }
   | {
       id: string
       label: string
@@ -49,9 +62,10 @@ export type Caller =
       keyType: KeyType
       /** The account a personal key belongs to (its role caps the key). */
       ownerRole?: string
-      scopes: 'all' | 'none'
+      scopes: KeyScopes
       /** Sends X-Aegis-Action-Ticket and X-Aegis-Acting-User-Email. */
       actorHeaders: boolean
+      probe?: boolean
     }
 
 const sessionCallers: Caller[] = STARTING_ROLES.map(r => ({
@@ -61,7 +75,8 @@ const sessionCallers: Caller[] = STARTING_ROLES.map(r => ({
   role: r.name,
 }))
 
-export const CALLERS: readonly Caller[] = [
+/** The callers the document shows: signed out, the starting roles, a guest, and keys by type. */
+const BASE_CALLERS: readonly Caller[] = [
   { id: 'signed-out', label: 'Signed out', kind: 'anonymous' },
   ...sessionCallers,
   { id: 'guest', label: 'Guest (contact, member role)', kind: 'session', role: 'member', guest: true },
@@ -93,8 +108,8 @@ export type Outcome = 'allow' | 'deny' | 'hidden' | 'headers' | 'closed'
 interface RuleExtras {
   /** Why the handler answers as it does, when the guard alone does not say. */
   note?: string
-  /** Callers this handler answers differently from its guard. */
-  except?: Partial<Record<CallerId, Outcome>>
+  /** Callers this handler answers differently from its guard (undefined: as the guard says). */
+  except?: (caller: Caller) => Outcome | undefined
   /**
    * A known difference from what the guard or the role intends, still open:
    * an id the maintainers track it by. The expected outcome is today's, so
@@ -157,27 +172,23 @@ const scope = (s: AegisPermission, o: { actor?: boolean; sessions?: 'any' | 'sta
 /** The rule with a note, exceptions or a known gap added. */
 const and = (rule: Rule, extras: RuleExtras): Rule => ({ ...rule, ...extras }) as Rule
 
-const each = (ids: CallerId[], outcome: Outcome) => Object.fromEntries(ids.map(id => [id, outcome]))
-
 /** Keys the AI chat routes take: every key but a pairing key (confined to /api/v1/mtp). */
-const AI_KEYS = each(
-  CALLERS.filter(c => c.kind === 'key' && c.keyType !== 'mtp_pairing').map(c => c.id),
-  'allow',
-)
+const AI_KEYS = (c: Caller): Outcome | undefined =>
+  c.kind === 'key' && c.keyType !== 'mtp_pairing' ? 'allow' : undefined
 const AI_KEY_GAP = 'AM-1'
+/** A staff-only read where a read permission is the grantable one. */
+const staffRead = and(staff, { gap: 'AM-7' })
 
 /** Everyone but a pairing key in its pairing window. */
-const NOT_PAIRING = each(
-  CALLERS.filter(c => !(c.kind === 'key' && c.keyType === 'mtp_pairing')).map(c => c.id),
-  'deny',
-)
+const NOT_PAIRING = (c: Caller): Outcome | undefined =>
+  c.kind === 'key' && c.keyType === 'mtp_pairing' ? undefined : 'deny'
 
 // ---------------------------------------------------------------------------
 // The routes: path under app/api, then method.
 // ---------------------------------------------------------------------------
 
 export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
-  'v1/accounts': { GET: staff },
+  'v1/accounts': { GET: and(staff, { gap: 'AM-3' }) },
   'v1/accounts/[id]': { GET: perm('accounts:read') },
   'v1/accounts/[id]/password-reset': { POST: perm('accounts:write') },
   'v1/accounts/[id]/roles': { GET: perm('accounts:read'), POST: perm('accounts:write') },
@@ -305,7 +316,7 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/kb/articles/[id]': {
     GET: and(perm('kb:write'), { deniedAs: 'hidden', note: 'or the author' }),
     PUT: and(perm('kb:write'), { note: 'or the author' }),
-    DELETE: and(perm('kb:write'), { note: 'or the author' }),
+    DELETE: and(perm('kb:write'), { note: 'or the author', gap: 'AM-4' }),
   },
   'v1/kb/audience-groups': { GET: perm('kb:write') },
   'v1/kb/categories': { GET: staff, POST: perm('kb:write') },
@@ -340,12 +351,12 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/mtp/handshake': {
     POST: and(pub, { note: 'the pairing key inside its pairing window is the credential', except: NOT_PAIRING }),
   },
-  'v1/mtp/revoke': { POST: scope('tickets:read', { actor: true }) },
-  'v1/mtp/tickets': { GET: scope('tickets:read') },
-  'v1/mtp/tickets/[id]': { GET: scope('tickets:read', { actor: true }) },
-  'v1/mtp/tickets/[id]/assignee': { PATCH: scope('tickets:write') },
-  'v1/mtp/tickets/[id]/comment': { POST: scope('tickets:write') },
-  'v1/mtp/tickets/[id]/status': { PATCH: scope('tickets:write') },
+  'v1/mtp/revoke': { POST: scope('tickets:read', { actor: true, gap: 'AM-5' }) },
+  'v1/mtp/tickets': { GET: scope('tickets:read', { gap: 'AM-5, AM-6' }) },
+  'v1/mtp/tickets/[id]': { GET: scope('tickets:read', { actor: true, gap: 'AM-5, AM-6' }) },
+  'v1/mtp/tickets/[id]/assignee': { PATCH: scope('tickets:write', { gap: 'AM-5, AM-6' }) },
+  'v1/mtp/tickets/[id]/comment': { POST: scope('tickets:write', { gap: 'AM-5, AM-6' }) },
+  'v1/mtp/tickets/[id]/status': { PATCH: scope('tickets:write', { gap: 'AM-5, AM-6' }) },
   'v1/my-tasks': { GET: self },
   'v1/networks': { GET: staff, POST: staff },
   'v1/networks/[id]': { PATCH: staff, DELETE: staff },
@@ -376,11 +387,11 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/queue': { GET: user },
   'v1/queue/refresh': { POST: triage },
   'v1/queue/stats': { GET: staff },
-  'v1/reports/asset-inventory': { GET: staff },
+  'v1/reports/asset-inventory': { GET: staffRead },
   'v1/reports/compliance': { GET: perm('reports:read') },
   'v1/reports/compliance/export': { GET: perm('reports:read') },
   'v1/reports/sla': { GET: perm('reports:read') },
-  'v1/reports/ticket-summary': { GET: staff },
+  'v1/reports/ticket-summary': { GET: staffRead },
   'v1/reports/training': { GET: perm('reports:read') },
   'v1/reports/training/[id]': { GET: perm('reports:read') },
   'v1/requests': { GET: user, POST: user },
@@ -396,31 +407,31 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/settings/ai/config': { GET: admin, PATCH: admin },
   'v1/settings/ai/prompts': { GET: admin },
   'v1/settings/ai/prompts/[key]': { GET: admin, POST: admin },
-  'v1/settings/ai/providers': { GET: staff, POST: admin },
+  'v1/settings/ai/providers': { GET: staffRead, POST: admin },
   'v1/settings/ai/providers/[id]': { PATCH: admin, DELETE: admin },
   'v1/settings/ai/providers/[id]/models': { POST: admin },
   'v1/settings/ai/providers/[id]/test': { POST: admin },
-  'v1/settings/approval-workflows': { GET: staff, POST: admin },
-  'v1/settings/approval-workflows/[id]': { GET: staff, PATCH: admin, DELETE: admin },
-  'v1/settings/approval-workflows/[id]/steps': { GET: staff, POST: admin },
+  'v1/settings/approval-workflows': { GET: staffRead, POST: admin },
+  'v1/settings/approval-workflows/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
+  'v1/settings/approval-workflows/[id]/steps': { GET: staffRead, POST: admin },
   'v1/settings/approval-workflows/[id]/steps/[stepId]': { PATCH: admin, DELETE: admin },
-  'v1/settings/asset-models': { GET: staff, POST: admin },
+  'v1/settings/asset-models': { GET: staffRead, POST: admin },
   'v1/settings/asset-models/[id]': { PATCH: admin, DELETE: admin },
   'v1/settings/asset-subtypes/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/asset-types': { GET: staff, POST: admin },
-  'v1/settings/asset-types/[id]': { GET: staff, PATCH: admin, DELETE: admin },
-  'v1/settings/asset-types/[id]/subtypes': { GET: staff, POST: admin },
-  'v1/settings/catalog': { GET: staff, POST: admin },
+  'v1/settings/asset-types': { GET: staffRead, POST: admin },
+  'v1/settings/asset-types/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
+  'v1/settings/asset-types/[id]/subtypes': { GET: staffRead, POST: admin },
+  'v1/settings/catalog': { GET: staffRead, POST: admin },
   'v1/settings/catalog/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/categories': { GET: staff, POST: admin },
+  'v1/settings/categories': { GET: staffRead, POST: admin },
   'v1/settings/categories/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/checklist-templates': { GET: staff, POST: admin },
-  'v1/settings/checklist-templates/[id]': { GET: staff, PATCH: admin, DELETE: admin },
+  'v1/settings/checklist-templates': { GET: staffRead, POST: admin },
+  'v1/settings/checklist-templates/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
   'v1/settings/data-retention': { GET: admin },
   'v1/settings/data-retention/[entityType]': { PATCH: admin },
-  'v1/settings/delegation/rules': { GET: staff, POST: admin },
+  'v1/settings/delegation/rules': { GET: staffRead, POST: admin },
   'v1/settings/delegation/rules/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/delegation/transfers': { GET: staff, POST: admin },
+  'v1/settings/delegation/transfers': { GET: staffRead, POST: admin },
   'v1/settings/delegation/transfers/[id]': { PATCH: admin, DELETE: admin },
   'v1/settings/email': { GET: admin, PATCH: admin },
   'v1/settings/email/egress-ip': { GET: perm('settings:read') },
@@ -429,21 +440,21 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/settings/kb-contributors/[id]': { PUT: and(staff, { also: ['reports:read'] }), DELETE: admin },
   'v1/settings/knowledge-base/gaps': { GET: and(perm('kb:write'), { triage: true }) },
   'v1/settings/knowledge-base/gaps/[id]': { PATCH: and(perm('kb:write'), { triage: true }) },
-  'v1/settings/master-data': { GET: staff, PATCH: admin },
+  'v1/settings/master-data': { GET: staffRead, PATCH: admin },
   'v1/settings/master-data/seed': { POST: admin },
-  'v1/settings/operating-systems': { GET: staff, POST: admin },
+  'v1/settings/operating-systems': { GET: staffRead, POST: admin },
   'v1/settings/operating-systems/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/organization-domains': { GET: staff, POST: admin },
+  'v1/settings/organization-domains': { GET: staffRead, POST: admin },
   'v1/settings/organization-domains/[id]': { PUT: admin, DELETE: admin },
-  'v1/settings/people-roles': { GET: staff, PUT: admin },
-  'v1/settings/request-approvals': { GET: staff, PUT: admin },
-  'v1/settings/services': { GET: staff, POST: admin },
-  'v1/settings/services/[id]': { GET: staff, PATCH: admin, DELETE: admin },
+  'v1/settings/people-roles': { GET: staffRead, PUT: admin },
+  'v1/settings/request-approvals': { GET: staffRead, PUT: admin },
+  'v1/settings/services': { GET: staffRead, POST: admin },
+  'v1/settings/services/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
   'v1/settings/services/[id]/applications': { POST: admin },
   'v1/settings/services/[id]/applications/[appId]': { PATCH: admin, DELETE: admin },
   'v1/settings/services/[id]/licenses': { POST: admin },
-  'v1/settings/services/[id]/licenses/[licenseId]': { GET: staff, PATCH: admin, DELETE: admin },
-  'v1/settings/services/[id]/licenses/[licenseId]/devices': { GET: staff, POST: admin, DELETE: admin },
+  'v1/settings/services/[id]/licenses/[licenseId]': { GET: staffRead, PATCH: admin, DELETE: admin },
+  'v1/settings/services/[id]/licenses/[licenseId]/devices': { GET: staffRead, POST: admin, DELETE: admin },
   'v1/settings/telemetry': { GET: admin, PATCH: admin },
   'v1/settings/telemetry/consent-banner': { GET: pub },
   'v1/settings/telemetry/details': { GET: admin, PATCH: admin },
@@ -499,6 +510,16 @@ interface RolePerms {
   adminAccess: boolean
 }
 
+/** A session caller's permissions: its made-up role, or its starting role. */
+export function callerPermissions(caller: Extract<Caller, { kind: 'session' }>): RolePerms {
+  if (!caller.custom) return rolePermissions(caller.role)
+  return {
+    permissions: [...caller.custom.permissions],
+    ticketAccess: caller.custom.ticketAccess,
+    adminAccess: caller.custom.permissions.includes('admin:full'),
+  }
+}
+
 export function rolePermissions(role: string): RolePerms {
   const def = STARTING_ROLES.find(r => r.name === role)
   if (!def) throw new Error(`unknown starting role ${role}`)
@@ -517,7 +538,12 @@ const isStaff = (p: RolePerms) => p.adminAccess || p.ticketAccess !== 'own'
  * kb:read and ai:write, or everything for admin:full).
  */
 export function keyPermissions(caller: Extract<Caller, { kind: 'key' }>): AegisPermission[] {
-  const own = caller.scopes === 'all' ? [...ALL_SCOPES] : []
+  const s = caller.scopes
+  const own =
+    s === 'all' ? [...ALL_SCOPES]
+    : s === 'none' ? []
+    : 'only' in s ? [s.only]
+    : ALL_SCOPES.filter(x => x !== s.allBut)
   if (caller.keyType !== 'personal') return own
   const role = rolePermissions(caller.ownerRole!)
   if (role.adminAccess) return own
@@ -526,12 +552,17 @@ export function keyPermissions(caller: Extract<Caller, { kind: 'key' }>): AegisP
 }
 
 /**
- * Does the caller's ticket access cover the fixture ticket? The database test
- * raises it as the owner and assigns it to the technician, so ticket access
- * all (and admin) sees it, team sees it as the technician's, own does not.
+ * The fixture ticket of the database test: raised by the member, assigned to
+ * the technician. So ticket access all (and admin) sees it, team sees it as
+ * the technician's, own sees it only as the member's own: the staff-only
+ * actions are refused to the member with 403 on a ticket they can see.
  */
-function seesFixtureTicket(p: RolePerms): boolean {
-  return p.adminAccess || p.ticketAccess !== 'own'
+export const FIXTURE_TICKET = { raisedBy: 'member', assignedTo: 'technician' } as const
+
+function seesFixtureTicket(caller: Caller, p: RolePerms): boolean {
+  if (p.adminAccess || p.ticketAccess === 'all') return true
+  if (caller.id === FIXTURE_TICKET.raisedBy) return true
+  return p.ticketAccess === 'team' && caller.id === FIXTURE_TICKET.assignedTo
 }
 
 /** Key types whose write and delete calls need the action headers (lib/require-scope.ts). */
@@ -539,15 +570,15 @@ const ACTOR_HEADER_KEYS: readonly KeyType[] = ['vendor', 'mtp_pairing']
 
 /** What `caller` gets from the handler at `route` (a path under app/api) with `rule`. */
 export function expected(route: string, rule: Rule, caller: Caller): Outcome {
-  const exception = rule.except?.[caller.id]
+  const exception = rule.except?.(caller)
   if (exception) return exception
   if (rule.kind === 'public') return 'allow'
   if (caller.kind === 'anonymous') return 'deny'
   const mtpPath = route.startsWith('v1/mtp/')
 
   if (caller.kind === 'session') {
-    const p = rolePermissions(caller.role)
-    const got = sessionOutcome(rule, p, mtpPath)
+    const p = callerPermissions(caller)
+    const got = sessionOutcome(rule, p, mtpPath, caller)
     if (got !== 'allow') return got === 'deny' && rule.deniedAs ? rule.deniedAs : got
     if (rule.also && !rule.also.every(x => permits(p, x))) return rule.deniedAs ?? 'deny'
     if (rule.triage && !canTriage(p)) return rule.deniedAs ?? 'deny'
@@ -564,7 +595,7 @@ export function expected(route: string, rule: Rule, caller: Caller): Outcome {
 }
 
 /** The guard's answer to a session, before `also`, `triage` and `deniedAs`. */
-function sessionOutcome(rule: Rule, p: RolePerms, mtpPath: boolean): Outcome {
+function sessionOutcome(rule: Rule, p: RolePerms, mtpPath: boolean, caller: Caller): Outcome {
   switch (rule.kind) {
     case 'public':
     case 'self':
@@ -580,7 +611,7 @@ function sessionOutcome(rule: Rule, p: RolePerms, mtpPath: boolean): Outcome {
       return canTriage(p) ? 'allow' : 'deny'
     case 'ticket':
       if (rule.staffFirst && !isStaff(p)) return 'deny'
-      if (!seesFixtureTicket(p)) return 'hidden'
+      if (!seesFixtureTicket(caller, p)) return 'hidden'
       return rule.staffOnly && !isStaff(p) ? 'deny' : 'allow'
     case 'scope':
       if (mtpPath) return 'deny'
@@ -598,3 +629,59 @@ export function handlers(): Array<{ key: string; route: string; method: Method; 
     METHODS.filter(m => methods[m]).map(m => ({ key: `${route} ${m}`, route, method: m, rule: methods[m]! })),
   )
 }
+
+// ---------------------------------------------------------------------------
+// Probe callers
+// ---------------------------------------------------------------------------
+
+/**
+ * The permissions some rule checks: as a role permission, an extra
+ * permission, or a scope.
+ */
+export function checkedPermissions(): AegisPermission[] {
+  const out = new Set<AegisPermission>()
+  for (const { rule } of handlers()) {
+    if (rule.kind === 'permission') out.add(rule.permission)
+    if (rule.kind === 'scope') out.add(rule.scope)
+    for (const p of rule.also ?? []) out.add(p)
+  }
+  return [...out].sort()
+}
+
+/** The scopes some requireScope rule checks. */
+export function checkedScopes(): AegisPermission[] {
+  return [...new Set(handlers().flatMap(({ rule }) => (rule.kind === 'scope' ? [rule.scope] : [])))].sort()
+}
+
+/**
+ * Callers made to tell permissions apart, which the starting roles cannot:
+ * for every permission a rule checks, a role holding only it (ticket access
+ * own), so a handler checking the wrong permission, or none, fails; a team
+ * role holding nothing (staff, no permission); a role seeing all tickets
+ * without admin (may triage, is not an administrator). For every scope a
+ * rule checks, a service key holding only it, one holding every scope but
+ * it, and a vendor key holding only it.
+ */
+function probeCallers(): Caller[] {
+  const roles: Caller[] = checkedPermissions().map(p => ({
+    id: `role-only:${p}`,
+    label: `Role with only ${p}`,
+    kind: 'session' as const,
+    role: `only ${p}`,
+    custom: { permissions: [p], ticketAccess: 'own' as const },
+    probe: true,
+  }))
+  roles.push(
+    { id: 'role-team-nothing', label: 'Team role, no permission', kind: 'session', role: 'team, nothing', custom: { permissions: [], ticketAccess: 'team' }, probe: true },
+    { id: 'role-all-tickets', label: 'Role seeing all tickets, not admin', kind: 'session', role: 'all tickets', custom: { permissions: [], ticketAccess: 'all' }, probe: true },
+  )
+  const keys: Caller[] = checkedScopes().flatMap(sc => [
+    { id: `key-service-only:${sc}`, label: `Service key, only ${sc}`, kind: 'key' as const, keyType: 'service' as const, scopes: { only: sc }, actorHeaders: false, probe: true },
+    { id: `key-service-all-but:${sc}`, label: `Service key, all but ${sc}`, kind: 'key' as const, keyType: 'service' as const, scopes: { allBut: sc }, actorHeaders: false, probe: true },
+    { id: `key-vendor-only:${sc}`, label: `Vendor key, only ${sc}`, kind: 'key' as const, keyType: 'vendor' as const, scopes: { only: sc }, actorHeaders: true, probe: true },
+  ])
+  return [...roles, ...keys]
+}
+
+/** Every caller kind the database test uses: the documented ones, then the probes. */
+export const CALLERS: readonly Caller[] = [...BASE_CALLERS, ...probeCallers()]

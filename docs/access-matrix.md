@@ -9,7 +9,12 @@ column against the code by `lib/access-matrix.test.ts`. Which rows a caller sees
 allowed (ticket access, the restricted queue, knowledge base visibility, folder
 grants) is row-level and covered by scenario tests, not here.
 
-406 handlers on 264 routes, 17 caller kinds, 6902 cells.
+406 handlers on 264 routes. The table shows 17 caller kinds
+(6902 cells); the database test also calls every handler as 39 probe callers
+(56 caller kinds, 22736 calls in all): for each of the 25
+permissions a rule checks, a role holding only that permission; a team role holding none; a role that sees
+all tickets without admin; and for each of the 4 scopes a rule checks, a service key holding only
+it, one holding every scope but it, and a vendor key holding only it.
 
 ## Callers
 
@@ -34,7 +39,7 @@ grants) is row-level and covered by scenario tests, not here.
 | kM0 | `mtp_pairing` key, no scope, with the action headers |
 
 A key "with the scope" holds every Aegis permission except `admin:full`; "no scope" holds none.
-The fixture ticket is raised by the owner and assigned to the technician.
+The fixture ticket is raised by the member and assigned to the technician.
 
 ## Cells
 
@@ -50,7 +55,7 @@ The fixture ticket is raised by the owner and assigned to the technician.
 
 | Route | Method | Guard | Out | Own | Adm | Tech | Rdr | Mem | HR | Gst | kP | kPm | kS | kS0 | kV | kVh | kV0 | kM | kM0 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| accounts | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| accounts | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-3) |
 | accounts/[id] | GET | `accounts:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | accounts/[id]/password-reset | POST | `accounts:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | accounts/[id]/roles | GET | `accounts:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
@@ -361,7 +366,7 @@ The fixture ticket is raised by the owner and assigned to the technician.
 | kb/articles | POST | `kb:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | kb/articles/[id] | GET | `kb:write` | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | or the author |
 | kb/articles/[id] | PUT | `kb:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | or the author |
-| kb/articles/[id] | DELETE | `kb:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | or the author |
+| kb/articles/[id] | DELETE | `kb:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | or the author. Known gap (AM-4) |
 | kb/audience-groups | GET | `kb:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | kb/categories | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | kb/categories | POST | `kb:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
@@ -414,12 +419,12 @@ The fixture ticket is raised by the owner and assigned to the technician.
 | Route | Method | Guard | Out | Own | Adm | Tech | Rdr | Mem | HR | Gst | kP | kPm | kS | kS0 | kV | kVh | kV0 | kM | kM0 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | mtp/handshake | POST | public | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ | pairing-key handshake; key + pairing window are the credential. the pairing key inside its pairing window is the credential |
-| mtp/revoke | POST | scope `tickets:read` + action headers | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ |  |
-| mtp/tickets | GET | scope `tickets:read` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ |  |
-| mtp/tickets/[id] | GET | scope `tickets:read` + action headers | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ |  |
-| mtp/tickets/[id]/assignee | PATCH | scope `tickets:write` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ |  |
-| mtp/tickets/[id]/comment | POST | scope `tickets:write` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ |  |
-| mtp/tickets/[id]/status | PATCH | scope `tickets:write` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ |  |
+| mtp/revoke | POST | scope `tickets:read` + action headers | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ | Known gap (AM-5) |
+| mtp/tickets | GET | scope `tickets:read` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | Known gap (AM-5, AM-6) |
+| mtp/tickets/[id] | GET | scope `tickets:read` + action headers | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ | Known gap (AM-5, AM-6) |
+| mtp/tickets/[id]/assignee | PATCH | scope `tickets:write` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ | Known gap (AM-5, AM-6) |
+| mtp/tickets/[id]/comment | POST | scope `tickets:write` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ | Known gap (AM-5, AM-6) |
+| mtp/tickets/[id]/status | PATCH | scope `tickets:write` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✓ | ✗ | Known gap (AM-5, AM-6) |
 
 ## /api/v1/my-tasks
 
@@ -516,11 +521,11 @@ The fixture ticket is raised by the owner and assigned to the technician.
 
 | Route | Method | Guard | Out | Own | Adm | Tech | Rdr | Mem | HR | Gst | kP | kPm | kS | kS0 | kV | kVh | kV0 | kM | kM0 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| reports/asset-inventory | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| reports/asset-inventory | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | reports/compliance | GET | `reports:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | reports/compliance/export | GET | `reports:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | reports/sla | GET | `reports:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| reports/ticket-summary | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| reports/ticket-summary | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | reports/training | GET | `reports:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | reports/training/[id] | GET | `reports:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 
@@ -563,54 +568,54 @@ The fixture ticket is raised by the owner and assigned to the technician.
 | settings/ai/prompts | GET | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/ai/prompts/[key] | GET | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/ai/prompts/[key] | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/ai/providers | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/ai/providers | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/ai/providers | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/ai/providers/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/ai/providers/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/ai/providers/[id]/models | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/ai/providers/[id]/test | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/approval-workflows | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/approval-workflows | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/approval-workflows | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/approval-workflows/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/approval-workflows/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/approval-workflows/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/approval-workflows/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/approval-workflows/[id]/steps | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/approval-workflows/[id]/steps | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/approval-workflows/[id]/steps | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/approval-workflows/[id]/steps/[stepId] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/approval-workflows/[id]/steps/[stepId] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/asset-models | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/asset-models | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/asset-models | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/asset-models/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/asset-models/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/asset-subtypes/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/asset-subtypes/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/asset-types | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/asset-types | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/asset-types | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/asset-types/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/asset-types/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/asset-types/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/asset-types/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/asset-types/[id]/subtypes | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/asset-types/[id]/subtypes | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/asset-types/[id]/subtypes | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/catalog | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/catalog | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/catalog | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/catalog/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/catalog/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/categories | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/categories | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/categories | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/categories/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/categories/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/checklist-templates | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/checklist-templates | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/checklist-templates | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/checklist-templates/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/checklist-templates/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/checklist-templates/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/checklist-templates/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/data-retention | GET | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/data-retention/[entityType] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/delegation/rules | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/delegation/rules | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/delegation/rules | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/delegation/rules/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/delegation/rules/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/delegation/transfers | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/delegation/transfers | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/delegation/transfers | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/delegation/transfers/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/delegation/transfers/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
@@ -624,34 +629,34 @@ The fixture ticket is raised by the owner and assigned to the technician.
 | settings/kb-contributors/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/knowledge-base/gaps | GET | `kb:write` + triage | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/knowledge-base/gaps/[id] | PATCH | `kb:write` + triage | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/master-data | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/master-data | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/master-data | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/master-data/seed | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/operating-systems | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/operating-systems | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/operating-systems | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/operating-systems/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/operating-systems/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/organization-domains | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/organization-domains | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/organization-domains | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/organization-domains/[id] | PUT | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/organization-domains/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/people-roles | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/people-roles | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/people-roles | PUT | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/request-approvals | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/request-approvals | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/request-approvals | PUT | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/services | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/services | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/services | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/services/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/services/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/services/[id] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/services/[id] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/services/[id]/applications | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/services/[id]/applications/[appId] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/services/[id]/applications/[appId] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/services/[id]/licenses | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/services/[id]/licenses/[licenseId] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/services/[id]/licenses/[licenseId] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/services/[id]/licenses/[licenseId] | PATCH | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/services/[id]/licenses/[licenseId] | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| settings/services/[id]/licenses/[licenseId]/devices | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| settings/services/[id]/licenses/[licenseId]/devices | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-7) |
 | settings/services/[id]/licenses/[licenseId]/devices | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/services/[id]/licenses/[licenseId]/devices | DELETE | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | settings/telemetry | GET | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
@@ -709,25 +714,25 @@ The fixture ticket is raised by the owner and assigned to the technician.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | tickets | GET | scope `tickets:read` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | a session gets the tickets its role's ticket access shows |
 | tickets | POST | scope `tickets:write` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | 412 | ✗ | ✗ | ✗ | a member raises a ticket for themselves; change and problem tickets stay staff only |
-| tickets/[id] | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id] | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | tickets/[id] | PATCH | ticket access, staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | tickets/[id]/assign | PATCH | triage | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/attachments | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/attachments | POST | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/attachments/[attachmentId] | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/claim | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/history | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/links | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/links | POST | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/links | DELETE | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/replies | POST | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/sla | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/tasks | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/tasks | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/tasks/[taskId] | PATCH | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/tasks/[taskId] | DELETE | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/tasks/apply-template | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/triage | GET | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/triage | POST | ticket access, staff + triage | ✗ | ✓ | ✓ | ✗ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| tickets/[id]/view | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | 404 | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/attachments | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/attachments | POST | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/attachments/[attachmentId] | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/claim | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/history | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/links | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/links | POST | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/links | DELETE | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/replies | POST | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/sla | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/tasks | GET | ticket access | ✗ | ✓ | ✓ | ✓ | 404 | ✓ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/tasks | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/tasks/[taskId] | PATCH | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/tasks/[taskId] | DELETE | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/tasks/apply-template | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/triage | GET | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/triage | POST | ticket access, staff + triage | ✗ | ✓ | ✓ | ✗ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| tickets/[id]/view | POST | ticket access, staff | ✗ | ✓ | ✓ | ✓ | 404 | ✗ | 404 | 404 | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | tickets/counts | GET | scope `tickets:read` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | counts over the tickets the caller's ticket access shows; by person or company needs every ticket |

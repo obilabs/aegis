@@ -3,7 +3,7 @@
  * test can compare the committed file with what this renders
  * (lib/access-matrix.test.ts); scripts/access-matrix.ts writes it.
  */
-import { CALLERS, expected, handlers, type Caller, type Outcome, type Rule } from './access-matrix'
+import { CALLERS, checkedPermissions, checkedScopes, expected, handlers, type Caller, type Outcome, type Rule } from './access-matrix'
 import { ALLOWED } from './route-access-allowed'
 
 const SHORT: Record<string, string> = {
@@ -66,15 +66,19 @@ function notes(key: string, rule: Rule): string {
   return parts.join('. ').replace(/\|/g, '\\|')
 }
 
+/** The callers shown in the table; the probe callers are described in a sentence. */
+const SHOWN = CALLERS.filter(c => !c.probe)
+
 export function renderAccessMatrix(): string {
   const rows = handlers()
+  const probes = CALLERS.length - SHOWN.length
   const sections = new Map<string, typeof rows>()
   for (const h of rows) {
     const top = h.route.split('/').slice(0, 2).join('/')
     if (!sections.has(top)) sections.set(top, [])
     sections.get(top)!.push(h)
   }
-  const head = ['Route', 'Method', 'Guard', ...CALLERS.map(short), 'Notes']
+  const head = ['Route', 'Method', 'Guard', ...SHOWN.map(short), 'Notes']
   const out: string[] = [
     '# API access matrix',
     '',
@@ -87,16 +91,21 @@ export function renderAccessMatrix(): string {
     'allowed (ticket access, the restricted queue, knowledge base visibility, folder',
     'grants) is row-level and covered by scenario tests, not here.',
     '',
-    `${rows.length} handlers on ${new Set(rows.map(r => r.route)).size} routes, ${CALLERS.length} caller kinds, ${rows.length * CALLERS.length} cells.`,
+    `${rows.length} handlers on ${new Set(rows.map(r => r.route)).size} routes. The table shows ${SHOWN.length} caller kinds`,
+    `(${rows.length * SHOWN.length} cells); the database test also calls every handler as ${probes} probe callers`,
+    `(${CALLERS.length} caller kinds, ${rows.length * CALLERS.length} calls in all): for each of the ${checkedPermissions().length}`,
+    'permissions a rule checks, a role holding only that permission; a team role holding none; a role that sees',
+    `all tickets without admin; and for each of the ${checkedScopes().length} scopes a rule checks, a service key holding only`,
+    'it, one holding every scope but it, and a vendor key holding only it.',
     '',
     '## Callers',
     '',
     '| Column | Caller |',
     '|---|---|',
-    ...CALLERS.map(c => `| ${short(c)} | ${describe(c)} |`),
+    ...SHOWN.map(c => `| ${short(c)} | ${describe(c)} |`),
     '',
     'A key "with the scope" holds every Aegis permission except `admin:full`; "no scope" holds none.',
-    'The fixture ticket is raised by the owner and assigned to the technician.',
+    'The fixture ticket is raised by the member and assigned to the technician.',
     '',
     '## Cells',
     '',
@@ -113,7 +122,7 @@ export function renderAccessMatrix(): string {
     out.push(`## ${top.replace(/^v1\//, '/api/v1/')}`, '')
     out.push(`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`)
     for (const h of hs) {
-      const cells = CALLERS.map(c => CELL[expected(h.route, h.rule, c)])
+      const cells = SHOWN.map(c => CELL[expected(h.route, h.rule, c)])
       out.push(`| ${h.route.replace(/^v1\//, '')} | ${h.method} | ${guard(h.rule)} | ${cells.join(' | ')} | ${notes(h.key, h.rule)} |`)
     }
     out.push('')
@@ -129,7 +138,7 @@ function describe(c: Caller): string {
       : `Session: the \`${c.role}\` starting role`
     case 'key': {
       const owner = c.ownerRole ? ` owned by a ${c.ownerRole} (capped by that role)` : ''
-      const scope = c.scopes === 'all' ? 'with the scope' : 'no scope'
+      const scope = c.scopes === 'all' ? 'with the scope' : c.scopes === 'none' ? 'no scope' : 'some scopes'
       const headers = c.keyType === 'vendor' || c.keyType === 'mtp_pairing'
         ? (c.actorHeaders ? ', with the action headers' : ', without the action headers')
         : ''

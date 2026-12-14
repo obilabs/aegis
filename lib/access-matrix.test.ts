@@ -36,8 +36,17 @@ function routeFiles(dir: string, out: string[] = []): string[] {
 const METHOD_RE = /export\s+async\s+function\s+(GET|POST|PUT|PATCH|DELETE)\s*\(/g
 const FUNCTION_RE = /(?:async\s+)?function\s+(\w+)\s*\(/g
 
+/**
+ * The source without comments, so a guard named in a comment does not count.
+ * A line comment is `//` at a line start or after whitespace (not `https://`).
+ */
+export function withoutComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+}
+
 /** Each exported handler with its body plus the bodies of same-file helpers it calls. */
-export function handlerSources(src: string): Map<string, string> {
+export function handlerSources(raw: string): Map<string, string> {
+  const src = withoutComments(raw)
   const starts = [...src.matchAll(FUNCTION_RE)].map(m => ({ name: m[1], at: m.index ?? 0 }))
   const bodyOf = new Map<string, string>()
   starts.forEach((s, i) => bodyOf.set(s.name, src.slice(s.at, i + 1 < starts.length ? starts[i + 1].at : src.length)))
@@ -144,6 +153,9 @@ describe('the access matrix (lib/access-matrix.ts)', () => {
     expect(guardMismatch({ kind: 'admin' }, src, false)).not.toBeNull()
     expect(guardMismatch({ kind: 'permission', permission: 'kb:write' }, src, false)).not.toBeNull()
     expect(guardMismatch({ kind: 'self' }, src, false)).not.toBeNull()
+    // A guard named only in a comment does not count.
+    const commented = "export async function POST(request) {\n  await requirePermission(request, 'kb:write') // was 'credentials:read'\n  // requirePermission(request, 'credentials:read')\n}"
+    expect(guardMismatch({ kind: 'permission', permission: 'credentials:read' }, handlerSources(commented).get('POST')!, false)).not.toBeNull()
     const helper = [
       'async function gate(request) { return requirePermission(request, \'kb:write\') }',
       'export async function POST(request) { const g = await gate(request) }',

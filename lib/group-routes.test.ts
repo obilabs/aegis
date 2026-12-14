@@ -40,7 +40,7 @@ vi.mock('@/lib/db', () => ({
 }))
 vi.mock('@/lib/audit', () => ({ logAudit: vi.fn(), getClientIp: () => '127.0.0.1' }))
 
-const { itemRoutes, memberRoutes, memberItemRoutes, ruleRoutes } = await import('./group-routes')
+const { itemRoutes, listRoutes, memberRoutes, memberItemRoutes, ruleRoutes } = await import('./group-routes')
 
 const ctx = { userId: ACTOR, orgId: ORG, email: 'a@example.test', perms: { permissions: [], ticketAccess: 'all', adminAccess: true }, roleNames: [] } as never
 const req = (method: string, body?: unknown) =>
@@ -140,5 +140,20 @@ describe('rules', () => {
     expect(res.status).toBe(400)
     const upd = await itemRoutes('people').PATCH(req('PATCH', { rule_logic: 'AND' }), ctx, p({ id: GROUP }))
     expect(upd.status).toBe(400)
+  })
+})
+
+describe('the group list', () => {
+  // Postgres refuses a constant in ORDER BY ("non-integer constant"), which
+  // once made GET /api/v1/asset-groups answer 500 every time.
+  it('orders by columns only, for both kinds', async () => {
+    for (const kind of ['people', 'asset'] as const) {
+      sql.length = 0
+      await listRoutes(kind).GET(req('GET'), ctx)
+      const list = sql.find(s => /ORDER BY/.test(s))!
+      const order = list.slice(list.indexOf('ORDER BY') + 8)
+      expect(order, kind).not.toMatch(/\(\s*(true|false|\d+)\s*\)|\btrue\b/)
+      expect(order, kind).toMatch(/lower\(g\.name\)/)
+    }
   })
 })
