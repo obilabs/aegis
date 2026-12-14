@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     const n = await acknowledgeRecoveryActivity(pool, ctx.orgId, ctx.userId, parsed.data.up_to)
     logAudit({
       orgId: ctx.orgId, userId: ctx.userId, action: 'recovery_alert.acknowledge', actionCategory: 'update',
-      entityType: 'audit_log', entityId: parsed.data.up_to, newValues: { acknowledged: n },
+      entityType: 'audit_logs', entityId: parsed.data.up_to, newValues: { acknowledged: n },
       actorIp: getClientIp(request.headers),
     })
     return ok({ acknowledged: n })
