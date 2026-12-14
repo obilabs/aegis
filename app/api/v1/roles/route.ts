@@ -9,8 +9,8 @@ import { notAegisPermissions } from '@/lib/roles'
 
 /**
  * GET /api/v1/roles: core roles.list. Every role of the organization with
- * its permissions, ticket access (NULL reads as 'own') and account_count.
- * Staff.
+ * its permissions, ticket access (NULL reads as 'own') and account_count,
+ * except core's recovery role. Staff.
  */
 export async function GET(request: NextRequest) {
   const q = readListQuery(request)
@@ -22,6 +22,9 @@ export async function GET(request: NextRequest) {
       `SELECT ${roleReplyColumns('r')}
          FROM roles r
         WHERE r.organization_id = $1
+          -- The emergency account's role is set up on Settings > Emergency
+          -- access, never picked (lib/recovery.ts).
+          AND NOT (r.is_built_in AND r.name = 'recovery')
         ORDER BY r.is_built_in DESC, r.name ASC
         LIMIT $2 OFFSET $3`,
       [ctx.orgId, q.limit + 1, q.offset],

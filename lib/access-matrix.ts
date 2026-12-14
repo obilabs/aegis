@@ -51,6 +51,11 @@ export type Caller =
       /** A starting role, or a role made for the test (`custom`). */
       role: string
       guest?: boolean
+      /**
+       * The emergency account (core's recovery role, no permissions): every
+       * handler refuses it but its three powers (lib/recovery.ts).
+       */
+      recovery?: boolean
       custom?: { permissions: AegisPermission[]; ticketAccess: TicketAccess }
       /** Made to tell permissions apart; tested, not shown in docs/access-matrix.md. */
       probe?: boolean
@@ -85,6 +90,7 @@ const BASE_CALLERS: readonly Caller[] = [
   { id: 'signed-out', label: 'Signed out', kind: 'anonymous' },
   ...sessionCallers,
   { id: 'guest', label: 'Guest (contact, member role)', kind: 'session', role: 'member', guest: true },
+  { id: 'recovery', label: 'Emergency account (recovery role)', kind: 'session', role: 'recovery', recovery: true },
   { id: 'key-personal', label: 'Personal key (technician)', kind: 'key', keyType: 'personal', ownerRole: 'technician', scopes: 'all', actorHeaders: false },
   { id: 'key-personal-capped', label: 'Personal key (member)', kind: 'key', keyType: 'personal', ownerRole: 'member', scopes: 'all', actorHeaders: false },
   { id: 'key-service', label: 'Service key', kind: 'key', keyType: 'service', scopes: 'all', actorHeaders: false },
@@ -143,6 +149,10 @@ export type Rule = RuleExtras &
     | { kind: 'staff' }
     /** A session holding admin:full (requireAdmin, isAdminRequest). */
     | { kind: 'admin' }
+    /** An active owner (requireOwner): the emergency account's setup. */
+    | { kind: 'owner' }
+    /** The emergency account's own session (requireRecoverySession): its three powers and its list. */
+    | { kind: 'recovery' }
     /** A session whose role holds the permission (requirePermission, hasPermission). */
     | { kind: 'permission'; permission: AegisPermission }
     /** A session that may triage: admin or ticket access all (hasTriage). */
@@ -170,6 +180,8 @@ const self: Rule = { kind: 'self' }
 const user: Rule = { kind: 'user' }
 const staff: Rule = { kind: 'staff' }
 const admin: Rule = { kind: 'admin' }
+const owner: Rule = { kind: 'owner' }
+const recovery: Rule = { kind: 'recovery' }
 const triage: Rule = { kind: 'triage' }
 const setup: Rule = { kind: 'setup' }
 const perm = (permission: AegisPermission): Rule => ({ kind: 'permission', permission })
@@ -399,6 +411,12 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/queue': { GET: user },
   'v1/queue/refresh': { POST: triage },
   'v1/queue/stats': { GET: staff },
+  'v1/recovery': { GET: admin, POST: owner, PUT: owner, DELETE: owner },
+  'v1/recovery/accounts': { GET: recovery },
+  'v1/recovery/accounts/[id]/owner': { POST: recovery },
+  'v1/recovery/accounts/[id]/reset-sign-in': { POST: recovery },
+  'v1/recovery/accounts/[id]/sign-in-provider': { PUT: recovery },
+  'v1/recovery/activity': { GET: admin, POST: admin },
   'v1/reports/asset-inventory': { GET: perm('reports:read') },
   'v1/reports/compliance': { GET: perm('reports:read') },
   'v1/reports/compliance/export': { GET: perm('reports:read') },
@@ -416,6 +434,7 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/roles': { GET: staff, POST: admin },
   'v1/roles/[id]': { GET: staff, PATCH: admin, DELETE: admin },
   'v1/search': { GET: user },
+  'v1/security-recommendations': { GET: admin },
   'v1/sessions': { GET: user },
   'v1/sessions/[id]': { DELETE: user },
   'v1/sessions/end-others': { POST: user },
@@ -592,6 +611,10 @@ export function expected(route: string, rule: Rule, caller: Caller): Outcome {
   const mtpPath = route.startsWith('v1/mtp/')
 
   if (caller.kind === 'session') {
+    // The emergency account: its session reads as nobody signed in
+    // everywhere but its own routes.
+    if (caller.recovery) return rule.kind === 'recovery' ? 'allow' : 'deny'
+    if (rule.kind === 'recovery') return 'deny'
     const p = callerPermissions(caller)
     const got = sessionOutcome(rule, p, mtpPath, caller)
     if (got !== 'allow') return got === 'deny' && rule.deniedAs ? rule.deniedAs : got
@@ -624,6 +647,10 @@ function sessionOutcome(rule: Rule, p: RolePerms, mtpPath: boolean, caller: Call
       return isStaff(p) ? 'allow' : 'deny'
     case 'admin':
       return p.adminAccess ? 'allow' : 'deny'
+    case 'owner':
+      return caller.kind === 'session' && caller.role === 'owner' && !caller.custom ? 'allow' : 'deny'
+    case 'recovery':
+      return 'deny'
     case 'permission':
       return permits(p, rule.permission) ? 'allow' : 'deny'
     case 'triage':

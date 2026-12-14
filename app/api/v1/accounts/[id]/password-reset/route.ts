@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { badRequest, fail, forbidden, notFound, ok, readJson, serverError } from '@/lib/api-reply'
+import { badRequest, fail, forbidden, notFound, ok, readJson, serverError, unavailable } from '@/lib/api-reply'
 import { getClientIp, logAuditOnClient } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { requirePermission } from '@/lib/access'
-import { mintToken, publicBaseUrl } from '@/lib/setup-tokens'
+import { mintToken, publicBaseUrl, publicUrlProblem } from '@/lib/setup-tokens'
 import { pinnedProviderKey } from '@/lib/sign-in'
 
 type Params = { params: Promise<{ id: string }> }
@@ -60,6 +60,8 @@ export async function POST(request: NextRequest, { params }: Params) {
     return fail(409, 'conflict', 'This account signs in with an outside provider and has no password to reset.')
   }
 
+  const baseUrl = publicBaseUrl()
+  if (!baseUrl) return unavailable(publicUrlProblem())
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -70,7 +72,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         `UPDATE auth_accounts SET password = NULL, updated_at = now() WHERE provider_id = 'credential' AND account_id = $1`, [id])
     }
     const link = await mintToken({
-      userId: id, orgId: ctx.orgId, purpose: 'reset', createdBy: ctx.userId, baseUrl: publicBaseUrl(request), db: client,
+      userId: id, orgId: ctx.orgId, purpose: 'reset', createdBy: ctx.userId, baseUrl, db: client,
     })
     await logAuditOnClient(client, {
       orgId: ctx.orgId, userId: ctx.userId, action: 'account.password_reset', actionCategory: 'update',

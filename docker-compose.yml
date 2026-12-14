@@ -77,6 +77,7 @@ services:
       # deploy sharing one guessable secret.
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-}
       - BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://localhost:8080}
+      - AEGIS_ALLOW_LOCAL_URL=${AEGIS_ALLOW_LOCAL_URL:-}
       - PASSKEY_RP_ID=${PASSKEY_RP_ID:-}
       - PASSKEY_ORIGIN=${PASSKEY_ORIGIN:-}
       - AEGIS_TRUSTED_PROXY_HOPS=${AEGIS_TRUSTED_PROXY_HOPS:-1}

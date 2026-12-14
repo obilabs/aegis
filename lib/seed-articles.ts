@@ -24,7 +24,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
       'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions', 'aegis-groups',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
       'aegis-request-approvals', 'aegis-services-licenses', 'aegis-license-costs', 'aegis-people-roles-settings',
-      'two-factor-and-passkeys', 'aegis-devices-and-sign-in', 'aegis-api-key-types',
+      'two-factor-and-passkeys', 'aegis-devices-and-sign-in', 'aegis-emergency-access', 'aegis-api-key-types',
     ],
   },
   {
@@ -173,7 +173,12 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // failed sign-ins).
 // Bumped to 47: the same article says that, with Google set up, staff at the
 // organization's domains sign up and sign in with Google.
-export const CONTENT_VERSION = 47
+// Bumped to 48: `aegis-emergency-access` (the emergency account, its three
+// powers, the alerts and the 90-day test; security recommendations; a
+// correct password held back while someone is guessing at the account).
+// Bumped to 49: the same article: alerts stay until acknowledged, a reset
+// that cannot email changes nothing, owner-only changes to the account.
+export const CONTENT_VERSION = 49
 
 interface SystemArticle {
   slug: string
@@ -2408,6 +2413,42 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>For administrators</h3>
 <p>Passkeys are tied to the address people sign in at, which Aegis takes from <code>BETTER_AUTH_URL</code>. If that address changes, existing passkeys stop working and people add new ones. Turning two-factor on or off, every code tried (right or wrong), each backup code used, adding or removing a passkey, and changing a password are recorded in the activity log. Changing your password signs you out everywhere else.</p>`,
     contentPlain: `Two-factor sign-in and passkeys. Both live in My Account under Two-factor authentication, and each person sets them up for themselves. Authenticator app: after your password, sign-in asks for a six-digit code from an app on your phone. Turn on, enter your password, scan the code, enter the six-digit code, then save the ten backup codes; each signs you in once if your phone is lost. Turn off asks for your password. Passkeys: sign in with your fingerprint, face, device PIN or a security key without a password. Add a passkey, name it, follow the device prompt, then choose Sign in with a passkey. Add one per device; remove a lost device's passkey. The code is asked for after a password only: a passkey, and Google sign-in where set up, sign in without it; a sign-in code by email is refused while two-factor is on. If you lose your phone, choose Use a backup code on the code page, sign in with a backup code or a passkey, or ask an administrator. Administrators: passkeys are tied to the sign-in address (BETTER_AUTH_URL); turning it on or off, codes tried, backup codes used, passkeys added or removed and password changes are recorded in the activity log; changing your password signs you out everywhere else.`,
+  },
+  {
+    slug: 'aegis-emergency-access',
+    title: 'Emergency access: getting back in when every owner is locked out',
+    summary:
+      'Set up the emergency account, what it can and cannot do, the alerts it sends, testing it every 90 days, and the security recommendations.',
+    content: `<h2>Emergency access</h2>
+<p>Owners can lose their way in: a lost phone with the two-factor app, a single sign-on outage, the one owner leaving. The <strong>emergency account</strong> is a separate account kept for that day. It signs in with a password and a second factor (an authenticator code, a backup code or a passkey), never with single sign-on or an email code, and a trusted device never skips its code.</p>
+<h3>What it can do, and nothing else</h3>
+<ul>
+<li><strong>Reset an owner's or admin's sign-in.</strong> Their password, two-factor and passkeys are removed, they are signed out everywhere, and they are emailed a link to set a new password. If email is not set up, or the email cannot be queued, nothing is changed and the screen says why: move that owner onto single sign-on instead, or set up email first.</li>
+<li><strong>Move an owner between password and single sign-on.</strong> An owner can be moved onto the provider that serves their own email domain, or back to password. They are signed out everywhere.</li>
+<li><strong>Make an admin owner</strong>, only while fewer than 2 owners remain, and only an active, verified staff admin who has held admin for at least a day.</li>
+</ul>
+<p>It holds no Aegis permission: it cannot open a ticket, a person, a setting or the activity log, and every other page treats it as signed out. After signing in it sees only the emergency screen with these three actions. It cannot be given any other role, and no other account can hold it alongside a role.</p>
+<h3>Everyone is told</h3>
+<p>Every sign-in of the emergency account (including a correct password still waiting for its code) and every action it takes emails every active owner and admin, and shows a red banner to administrators until one of them presses <strong>Acknowledge for everyone</strong> (that is in the activity log too). An alert that could not be emailed is tried again every five minutes, and the banner says it has not been sent yet. If nobody expected it, treat it as an incident: change who holds owner, then replace the emergency account.</p>
+<p>The emergency account cannot change itself: not its password, two-factor, backup codes, passkeys or name, and its password is never reset by an email code. Only an owner suspends it, unsuspends it, deletes or edits its person, and each of those is alerted the same way. If it is suspended or deleted, administrators see a notice that nobody can get back in with it.</p>
+<h3>Setting it up</h3>
+<p>When you install Aegis, set up the emergency account first and keep your everyday accounts for daily work. Only an owner can do this, on <strong>Settings &gt; Emergency access</strong>:</p>
+<ol>
+<li><strong>Prepare</strong> the account with an email address that is nobody's everyday account and does not depend on your single sign-on, for example a mailbox two people can reach. Aegis shows a one-time link to set its password.</li>
+<li>In a private browser window, open the link, set a long password, sign in, and turn on two-factor in My Account. Keep the password and the backup codes in two places, held by two people.</li>
+<li>Back as the owner, <strong>make it the emergency account</strong>. This is refused until it has a second factor. Its sessions end.</li>
+<li><strong>Prove it</strong>: in a private window, sign in with it (password, then code). You land on the emergency screen and every owner and admin gets an email.</li>
+</ol>
+<p>If you set Aegis up with your everyday account, finish by using the emergency account to move that account onto single sign-on. Your own sign-in then follows your company's single sign-on, and the emergency account is the only password-only way in.</p>
+<h3>Test it every 90 days</h3>
+<p>An emergency account that does not work is worse than none, because you find out on the worst day. Sign in with it at least every 90 days. When it has not signed in for 90 days, administrators see a reminder and <strong>Settings &gt; Security recommendations</strong> lists it.</p>
+<h3>Removing or replacing it</h3>
+<p>An owner removes it on <strong>Settings &gt; Emergency access</strong>. The account stays, with no role, and its sessions end; it can still sign in, so suspend it on <strong>Settings &gt; Users</strong> unless it is coming back. To replace it, prepare the new account, remove the old one, then make the new one the emergency account. There is one per organization.</p>
+<h3>Security recommendations</h3>
+<p><strong>Settings &gt; Security recommendations</strong> checks: more than two owners (owners can do everything, including remove each other, so keep two and make everyone else admin), no emergency account, an emergency account without a second factor, and an emergency account not tested in 90 days.</p>
+<h3>Wrong passwords</h3>
+<p>After repeated wrong passwords Aegis asks you to wait. While someone keeps guessing at an account from many places, a correct password alone is held back too: an account with two-factor still gets in with its code, an account without it waits like everyone else. See <em>Your devices and how you sign in</em> (aegis-devices-and-sign-in) and <em>Two-factor and passkeys</em> (two-factor-and-passkeys).</p>`,
+    contentPlain: `Emergency access. The emergency account is a separate account for the day every owner is locked out (lost phone, single sign-on outage, the one owner leaving). It signs in with a password and a second factor, never with single sign-on or an email code; a trusted device never skips its code. It can do three things only: reset an owner's or admin's sign-in (password, two-factor and passkeys removed, signed out everywhere, emailed a link to set a new password); move an owner onto the provider of their own email domain or back to password (signed out everywhere); make an active, verified staff admin of at least a day an owner while fewer than 2 owners remain. It holds no Aegis permission; every other page treats it as signed out; it sees only the emergency screen. Every sign-in and action emails every active owner and admin, shows a red banner to administrators until one of them acknowledges it for everyone (audited), and is in the activity log; an alert that could not be emailed is retried every five minutes and the banner says so; if unexpected, change who holds owner and replace it. A reset is refused, changing nothing, when email is not set up or cannot be queued. The emergency account cannot change its own password, two-factor, backup codes, passkeys or name, and is never reset by email code. Only an owner suspends, unsuspends, deletes or edits it, each alerted; administrators see a notice while it is not active. Set it up first, on Settings > Emergency access (owners only): prepare it with an email nobody uses daily and that does not depend on single sign-on; in a private window set its password, sign in and turn on two-factor; keep the password and backup codes with two people; make it the emergency account (refused without a second factor); prove it by signing in in a private window. If setup used your everyday account, use the emergency account to move that account onto single sign-on. Test it every 90 days; administrators see a reminder when it is due. Owners remove it (the account stays with no role, sessions end; suspend it on Settings > Users unless it is coming back) or replace it (prepare the new one, remove the old one, make the new one). One per organization. Settings > Security recommendations: more than two owners, no emergency account, no second factor on it, not tested in 90 days. While someone keeps guessing at an account from many places, a correct password alone is held back; with two-factor the code still gets you in.`,
   },
   {
     slug: 'aegis-devices-and-sign-in',

@@ -45,7 +45,7 @@ const h = vi.hoisted(() => {
     faked,
     db: null as unknown as import('pg').Client,
     orgId: '',
-    viewer: null as null | { account: string; email: string },
+    viewer: null as null | { account: string; email: string; sessionId?: string },
     accounts: new Map<string, string>(),
     /** True while a handler call is in its savepoint; stray queries after it are dropped. */
     open: false,
@@ -77,17 +77,22 @@ vi.mock('@/lib/db', () => {
     queryOne: async (sql: string, params?: unknown[]) => (await run(sql, params)).rows[0] ?? null,
   }
 })
-vi.mock('@/lib/auth', () => {
-  const session = async () =>
+// The viewer's session, and auth.api.getSession wrapped as lib/auth.ts wraps
+// it (the real withoutRecoverySessions): the emergency account's session
+// reads as nobody, except to the recovery routes.
+vi.mock('@/lib/auth', async () => {
+  const { withoutRecoverySessions } = await import('@/lib/recovery')
+  const raw = async (_opts?: unknown) =>
     h.viewer
-      ? { user: { id: h.viewer.account, email: h.viewer.email, name: 'Matrix' }, session: { id: 's', userId: h.viewer.account } }
+      ? { user: { id: h.viewer.account, email: h.viewer.email, name: 'Matrix' }, session: { id: h.viewer.sessionId ?? 's', userId: h.viewer.account } }
       : null
+  const session = withoutRecoverySessions(raw, () => h.db)
   const api = new Proxy({ getSession: session } as Record<string, unknown>, {
     get: (target, prop: string) =>
       prop in target ? target[prop] : async () => { throw new Error(`auth.api.${prop} is stubbed`) },
   })
   // signup-status reads only the organization's sign-up setting.
-  return { auth: { api }, getSignupStatus: async () => ({ state: 'closed', allowedDomains: [] }) }
+  return { auth: { api }, getSessionIncludingRecovery: raw, getSignupStatus: async () => ({ state: 'closed', allowedDomains: [] }) }
 })
 vi.mock('@/lib/org', () => ({
   getOrgId: async () => h.orgId,
@@ -96,10 +101,12 @@ vi.mock('@/lib/org', () => ({
     if (!id) throw new Error('no account')
     return id
   },
-  getAuthContext: async () =>
-    h.viewer
-      ? { session: { user: { id: h.viewer.account, email: h.viewer.email, name: 'Matrix' } }, userId: h.viewer.account, orgId: h.orgId }
-      : null,
+  getAuthContext: async () => {
+    // As lib/org.ts: through auth.api.getSession, so the emergency account is nobody.
+    const { auth } = await import('@/lib/auth')
+    const session = await auth.api.getSession({ headers: new Headers() })
+    return session ? { session, userId: session.user.id, orgId: h.orgId } : null
+  },
 }))
 vi.mock('next/headers', () => ({
   headers: async () => new Headers(),
@@ -202,7 +209,7 @@ const fileOf = new Map(routeFiles(join(API, 'v1')).map(f => [relative(API, f).sp
 
 suite('the permission matrix, against the handlers (database)', () => {
   const fixtures = { ticket: '', article: '', task: '', attachment: '' }
-  const sessions = new Map<string, { account: string; email: string }>()
+  const sessions = new Map<string, { account: string; email: string; sessionId?: string }>()
   const keys = new Map<string, string>()
 
   /** The route's dynamic segments filled with fixtures. */
@@ -340,6 +347,24 @@ suite('the permission matrix, against the handlers (database)', () => {
     sessions.set('owner', owner)
     for (const c of CALLERS) {
       if (c.kind !== 'session' || c.id === 'owner') continue
+      if (c.recovery) {
+        // The emergency account: two-factor on, the recovery role from the
+        // owner, and a live session completed with its code.
+        const acc = await account('recovery', 'staff')
+        await h.db.query(`UPDATE accounts SET two_factor_enabled = true WHERE id = $1`, [acc.account])
+        await h.db.query(
+          `INSERT INTO account_roles (account_id, role_id, granted_by) VALUES ($1, core_recovery_role($2), $3)`,
+          [acc.account, h.orgId, owner.account],
+        )
+        const s = await h.db.query(
+          `INSERT INTO auth_sessions (id, account_id, token, expires_at, product, client_kind, sign_in_method, second_factor)
+           VALUES (gen_random_uuid()::text, $1, 'matrix-recovery', now() + interval '1 day', 'aegis', 'web', 'credential', 'totp')
+           RETURNING id`,
+          [acc.account],
+        )
+        sessions.set(c.id, { ...acc, sessionId: s.rows[0].id })
+        continue
+      }
       const acc = await account(c.id.toLowerCase().replace(/[^a-z0-9]+/g, '-'), c.guest ? 'contact' : 'staff')
       if (c.guest) await grantSignupDefaultRole(h.db, acc.account)
       else {

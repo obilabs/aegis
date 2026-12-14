@@ -14,6 +14,14 @@
  *
  * Everything in init.sql above the "BEGIN DUMP" marker and below the
  * "END DUMP" marker (header, seed rows) is kept as it is.
+ *
+ * The output depends only on the schema: the lines pg_dump writes that
+ * change from run to run or between pg_dump builds (the \restrict /
+ * \unrestrict key, "Dumped from/by" versions) are left out.
+ *
+ *   ... | node scripts/build-init-sql.mjs --check
+ * writes nothing and exits 1 if init.sql differs from what it would write
+ * (CI: the committed init.sql is exactly the regenerated one).
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -34,7 +42,11 @@ const coreTables = new Set([...coreSql.matchAll(/CREATE TABLE IF NOT EXISTS (\w+
 const coreFunctions = new Set([...coreSql.matchAll(/CREATE OR REPLACE FUNCTION (\w+)/g)].map(m => m[1]))
 const coreSequences = new Set([...coreSql.matchAll(/CREATE SEQUENCE IF NOT EXISTS (\w+)/g)].map(m => m[1]))
 
+const check = process.argv.includes('--check')
 const dump = readFileSync(0, 'utf8').replace(/\r\n/g, '\n')
+  .split('\n')
+  .filter(l => !/^\\(un)?restrict /.test(l) && !/^-- Dumped (from database|by pg_dump) version /.test(l))
+  .join('\n')
 
 // pg_dump writes each object as a block that starts with
 //   --
@@ -62,7 +74,9 @@ for (const part of parts) {
     // "<table> <object>" for indexes, constraints, triggers and defaults.
     core = coreTables.has(first)
     if (type === 'COMMENT') core = core || coreFunctions.has(first)
-  } else if (type === 'FK CONSTRAINT') {
+  } else if (type === 'FK CONSTRAINT' || type === 'CHECK CONSTRAINT') {
+    // pg_dump writes a NOT VALID check (core's accounts_email_format) as
+    // its own "CHECK CONSTRAINT" block after the tables.
     core = coreTables.has(first)
   }
   if (core) dropped.push(`${type} ${name}`)
@@ -78,5 +92,20 @@ if (b < 0 || e < 0 || e < b) {
   process.exit(1)
 }
 const next = `${current.slice(0, b + BEGIN.length)}\n\n${body}\n\n${current.slice(e)}`
+if (check) {
+  if (next !== current) {
+    const a = current.split('\n')
+    const n = next.split('\n')
+    let i = 0
+    while (i < a.length && a[i] === n[i]) i++
+    console.error(`database/init.sql is not what the schema regenerates (first difference at line ${i + 1}):`)
+    console.error(`  committed:   ${a[i] ?? '(end of file)'}`)
+    console.error(`  regenerated: ${n[i] ?? '(end of file)'}`)
+    console.error('Rebuild it: see database/README.md.')
+    process.exit(1)
+  }
+  console.error('init.sql matches the regenerated schema')
+  process.exit(0)
+}
 writeFileSync(initPath, next)
 console.error(`init.sql rebuilt: kept ${kept.length} dump blocks, dropped ${dropped.length} core objects`)

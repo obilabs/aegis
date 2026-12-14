@@ -126,6 +126,63 @@ jobs:
           --database-url "postgres://aegis:aegis@localhost:5432/aegis"
           --product-sql database/init.sql
 
+  init-sql:
+    # Its own job, so branch protection can require it by this exact name.
+    name: init.sql regenerates
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: aegis
+          POSTGRES_DB: aegis
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis -d aegis"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: aegis
+      PGPASSWORD: aegis
+      PGDATABASE: aegis
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the schema (core SQL, then init.sql)
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -q -c "CREATE EXTENSION IF NOT EXISTS vector"
+          DATABASE_URL="postgres://aegis:aegis@localhost:5432/aegis" node scripts/apply-core.mjs
+          psql -v ON_ERROR_STOP=1 -q -f database/init.sql
+
+      - name: init.sql is exactly what the schema regenerates
+        # One source of truth: database/init.sql is generated
+        # (scripts/build-init-sql.mjs), never edited by hand. Dumps the schema
+        # just built with the service's own pg_dump and fails on any
+        # difference from the committed file.
+        run: >-
+          docker exec ${{ job.services.postgres.id }}
+          pg_dump -U aegis --schema-only --no-owner --no-privileges --exclude-schema=pgboss aegis
+          | node scripts/build-init-sql.mjs --check
+
   database:
     name: Database contract (audit immutability)
     runs-on: ubuntu-latest
@@ -210,7 +267,7 @@ jobs:
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
-      - name: Sign-in on core 0.7.0
+      - name: Sign-in on core 0.8.0
         # lib/sign-in.db.test.ts drives Better Auth's handler against a
         # database of its own on this server: refusals before the credential
         # check (an account pinned to another method, a disabled provider, a
@@ -219,6 +276,14 @@ jobs:
         # bearer token, signed bearer tokens only, the device routes, and the
         # session cap with a session waiting for its second factor exempt.
         run: pnpm exec vitest run lib/sign-in.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
+      - name: The emergency account against a real database
+        # lib/recovery.db.test.ts: an owner sets it up, it signs in only with
+        # password and code, every other route sees nobody, its three powers,
+        # the alerts to every owner and admin, removal and replacement.
+        run: pnpm exec vitest run lib/recovery.db.test.ts
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 

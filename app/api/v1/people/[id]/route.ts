@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { parseCoreBody, CoreShapeError } from '@obilabs/core'
 import { requirePermission } from '@/lib/access'
-import { asCoreError, badRequest, fail, notFound, ok, readCoreBody, serverError } from '@/lib/api-reply'
+import { asCoreError, badRequest, fail, forbidden, notFound, ok, readCoreBody, serverError } from '@/lib/api-reply'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { loadPerson, personColumns, personWriteRefusal, seesAccounts } from '@/lib/people-api'
 import { checkReportsTo } from '@/lib/people-directory'
 import { softDeletePerson } from '@/lib/person-delete'
+import { alertRecoveryActivity, personIsEmergencyAccount } from '@/lib/recovery'
 import { RELEASED_SEATS_HEADER, releasedSeatsHeader } from '@/lib/released-seats'
 import { requireScope } from '@/lib/require-scope'
 import type { HeldSeat } from '@/lib/services'
@@ -55,6 +56,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (current.rows.length === 0) {
       await client.query('ROLLBACK')
       return notFound('Person not found')
+    }
+    // Only an owner edits the emergency account's person.
+    if (await personIsEmergencyAccount(client, id)) {
+      const owner = await client.query(
+        `SELECT 1 FROM accounts WHERE id = $1 AND status = 'active' AND core_account_holds_owner(id)`, [ctx.userId])
+      if (owner.rows.length === 0) {
+        await client.query('ROLLBACK')
+        return forbidden('Only an owner can change the emergency account.')
+      }
     }
     const staff = (body.person_type ?? current.rows[0].person_type) === 'staff'
     if (staff && body.company_id) {
@@ -118,6 +128,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   const client = await pool.connect()
   let released: HeldSeat[]
   let suspendedAccountId: string | null
+  let recoveryRow = false
   let person: Record<string, unknown> | null
   try {
     await client.query('BEGIN')
@@ -130,6 +141,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     }
     released = result.released
     suspendedAccountId = result.suspendedAccountId
+    recoveryRow = result.recoveryRow
     person = await loadPerson(client, id, ctx.orgId, seesAccounts(ctx.perms.permissions))
     await client.query('COMMIT')
   } catch (error) {
@@ -140,6 +152,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     client.release()
   }
 
+  if (recoveryRow) await alertRecoveryActivity(pool)
   logAudit({
     orgId: ctx.orgId, userId: ctx.userId, action: 'person.delete', actionCategory: 'delete',
     entityType: 'contacts', entityId: id,

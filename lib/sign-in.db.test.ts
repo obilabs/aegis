@@ -1,5 +1,5 @@
 /**
- * Sign-in on @obilabs/core 0.7.0, driven through Better Auth's own handler
+ * Sign-in on @obilabs/core 0.8.0, driven through Better Auth's own handler
  * (lib/auth.ts) against a real database: the refusals happen before a
  * credential is checked, sessions are devices, and an ended session works
  * nowhere.
@@ -23,7 +23,7 @@ const ORIGIN = 'http://localhost:3000'
 const SECRET = randomBytes(24).toString('hex')
 const PASSWORD = 'correct horse battery'
 
-suite('sign-in on core 0.7.0 (database, Better Auth handler)', () => {
+suite('sign-in on core 0.8.0 (database, Better Auth handler)', () => {
   const dbName = `aegis_signin_${Math.random().toString(36).slice(2, 8)}`
   let admin: pg.Client
   let db: pg.Client
@@ -223,6 +223,102 @@ suite('sign-in on core 0.7.0 (database, Better Auth handler)', () => {
     expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0)
     const s = await db.query(`SELECT status FROM accounts WHERE id = $1`, [ids.theo])
     expect(s.rows[0].status).toBe('active')
+  })
+
+  describe('one atomic attempt (core 0.8.0)', () => {
+    const emailCount = async (email: string) => {
+      const { throttleKeys } = await import('./sign-in')
+      const keys = (await throttleKeys(db, SECRET, email, '203.0.113.1'))!
+      const r = await db.query(
+        `SELECT failure_count FROM sign_in_throttles WHERE organization_id = $1 AND subject_kind = 'email'
+            AND subject_hash = core_throttle_hash($1, $2)`, [orgId, keys.emailKey])
+      return r.rows[0]?.failure_count as number | undefined
+    }
+
+    it('asking for a reset code takes an attempt by every path, so it is held back like the others', async () => {
+      await account('rhea', 'rhea@signin.test')
+      const statuses: number[] = []
+      for (let i = 0; i < 13; i++) {
+        statuses.push((await call('/email-otp/request-password-reset', { body: { email: 'rhea@signin.test' }, ip: '198.51.100.33' })).status)
+      }
+      expect(statuses).toContain(429)
+    })
+
+    it('under second-factor-only an unknown email takes as long as a known one', async () => {
+      await account('tess', 'tess@signin.test')
+      for (let i = 0; i < 7; i++) {
+        await signIn('tess@signin.test', 'wrong password', `198.51.100.${100 + i}`)
+        await signIn('ghost@signin.test', 'wrong password', `198.51.100.${110 + i}`)
+      }
+      const timed = async (email: string, ip: string) => {
+        const t = performance.now()
+        const r = await signIn(email, 'wrong password', ip)
+        expect(r.status).toBe(429)
+        return performance.now() - t
+      }
+      const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+      const known: number[] = []
+      const unknown: number[] = []
+      for (let i = 0; i < 5; i++) {
+        known.push(await timed('tess@signin.test', `198.51.100.${120 + i}`))
+        unknown.push(await timed('ghost@signin.test', `198.51.100.${130 + i}`))
+      }
+      expect(median(unknown)).toBeGreaterThan(median(known) * 0.5)
+    }, 60_000)
+
+    it('a wrong password is counted once', async () => {
+      await account('ona', 'ona@signin.test')
+      expect((await signIn('ona@signin.test', 'wrong password', '198.51.100.31')).status).toBe(401)
+      expect(await emailCount('ona@signin.test')).toBe(1)
+      // A right one clears the email's count.
+      expect((await signIn('ona@signin.test', PASSWORD, '198.51.100.31')).status).toBe(200)
+      expect(await emailCount('ona@signin.test')).toBeUndefined()
+    })
+
+    it('parallel guesses wait for each other: only the free attempts and the one that starts the wait reach the password', async () => {
+      await account('pam', 'pam@signin.test')
+      const replies = await Promise.all(
+        Array.from({ length: 20 }, () => signIn('pam@signin.test', 'wrong password', '198.51.100.32')),
+      )
+      const checked = replies.filter(r => r.status === 401).length
+      expect(checked).toBe(6)
+      expect(replies.filter(r => r.status === 429)).toHaveLength(14)
+    })
+
+    it('when only the email count holds it back, a password without a second factor answers like a wait, right or wrong', async () => {
+      await account('sofia', 'sofia@signin.test')
+      // Wrong passwords from many addresses: only the email's own count grows past its free attempts.
+      for (let i = 0; i < 7; i++) await signIn('sofia@signin.test', 'wrong password', `198.51.100.${40 + i}`)
+      const right = await signIn('sofia@signin.test', PASSWORD, '198.51.100.60')
+      const wrong = await signIn('sofia@signin.test', 'wrong password', '198.51.100.61')
+      expect(right.status).toBe(429)
+      expect(wrong.status).toBe(429)
+      expect(right.json?.code).toBe('TOO_MANY_ATTEMPTS')
+      expect(wrong.json?.code).toBe('TOO_MANY_ATTEMPTS')
+      expect(Number(right.headers.get('retry-after'))).toBeGreaterThan(0)
+      expect(await live(ids.sofia)).toBe(0)
+    })
+
+    it('when only the email count holds it back, password and code still get in, and the session records the code', async () => {
+      await account('zoe', 'zoe@signin.test')
+      const s = await signIn('zoe@signin.test', PASSWORD, '198.51.100.70')
+      const cookie = sessionCookie(s.headers)!
+      const enable = await call('/two-factor/enable', { body: { password: PASSWORD }, headers: { cookie } })
+      const { totpFromUri } = await import('./test-totp')
+      const uri = enable.json.totpURI as string
+      expect((await call('/two-factor/verify-totp', { body: { code: totpFromUri(uri) }, headers: { cookie } })).status).toBe(200)
+      for (let i = 0; i < 7; i++) await signIn('zoe@signin.test', 'wrong password', `198.51.100.${80 + i}`)
+      // A wrong password still answers like a wait.
+      expect((await signIn('zoe@signin.test', 'wrong password', '198.51.100.90')).status).toBe(429)
+      const first = await signIn('zoe@signin.test', PASSWORD, '198.51.100.91')
+      expect(first.json?.twoFactorRedirect).toBe(true)
+      const pending = first.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !c.endsWith('=')).join('; ')
+      const done = await call('/two-factor/verify-totp', { body: { code: totpFromUri(uri) }, headers: { cookie: pending }, ip: '198.51.100.91' })
+      expect(done.status).toBe(200)
+      const row = await db.query(
+        `SELECT second_factor FROM auth_sessions WHERE account_id = $1 AND ended_at IS NULL ORDER BY created_at DESC LIMIT 1`, [ids.zoe])
+      expect(row.rows[0].second_factor).toBe('totp')
+    })
   })
 
   it('an ended session works neither as a cookie nor as a bearer token; a bare token never does', async () => {

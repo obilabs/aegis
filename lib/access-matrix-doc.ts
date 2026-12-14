@@ -15,6 +15,7 @@ const SHORT: Record<string, string> = {
   member: 'Mem',
   HR: 'HR',
   guest: 'Gst',
+  recovery: 'Rec',
   'key-personal': 'kP',
   'key-personal-capped': 'kPm',
   'key-service': 'kS',
@@ -44,6 +45,8 @@ function guard(rule: Rule): string {
       case 'user': return 'signed in'
       case 'staff': return 'staff'
       case 'admin': return 'admin'
+      case 'owner': return 'owner'
+      case 'recovery': return 'emergency account'
       case 'permission': return `\`${rule.permission}\``
       case 'triage': return 'triage'
       case 'ticket': return rule.staffOnly ? 'ticket access, staff' : 'ticket access'
@@ -135,7 +138,9 @@ function describe(c: Caller): string {
     case 'anonymous': return 'No session, no key'
     case 'session': return c.guest
       ? 'Session: a guest (a contact with no company, signed up, member role)'
-      : `Session: the \`${c.role}\` starting role`
+      : c.recovery
+        ? 'Session: the emergency account (core\'s `recovery` role, password and code; no permissions)'
+        : `Session: the \`${c.role}\` starting role`
     case 'key': {
       const owner = c.ownerRole ? ` owned by a ${c.ownerRole} (capped by that role)` : ''
       const scope = c.scopes === 'all' ? 'with the scope' : c.scopes === 'none' ? 'no scope' : 'some scopes'

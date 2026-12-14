@@ -13,6 +13,7 @@ const base: AccountGuardFacts = {
   targetHoldsOwner: false,
   targetIsAdmin: false,
   targetIsLastActiveOwner: false,
+  targetHoldsRecovery: false,
 }
 
 describe('decideAccountChange', () => {
@@ -33,6 +34,13 @@ describe('decideAccountChange', () => {
     const last = { ...base, targetHoldsOwner: true, targetIsAdmin: true, targetIsLastActiveOwner: true, actorIsOwner: true, actorIsAdmin: true }
     expect(decideAccountChange(last, { removesAccess: true })).toMatchObject({ ok: false, status: 409 })
     expect(decideAccountChange(last, { removesAccess: false })).toEqual({ ok: true })
+  })
+
+  it('only an owner changes the emergency account', () => {
+    const glass = { ...base, targetHoldsRecovery: true }
+    expect(decideAccountChange({ ...glass, actorIsAdmin: true }, { removesAccess: true })).toMatchObject({ ok: false, status: 403 })
+    expect(decideAccountChange({ ...glass, actorIsAdmin: true }, { removesAccess: false })).toMatchObject({ ok: false, status: 403 })
+    expect(decideAccountChange({ ...glass, actorIsAdmin: true, actorIsOwner: true }, { removesAccess: true })).toEqual({ ok: true })
   })
 
   it('lets anyone allowed to manage accounts change an ordinary account', () => {

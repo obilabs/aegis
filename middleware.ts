@@ -23,6 +23,7 @@ const protectedRoutes = [
   '/portal/documents',
   '/portal/reports',
   '/portal/operations',
+  '/portal/recovery',
 ]
 
 // Routes that are always public (no auth required)

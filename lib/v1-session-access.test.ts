@@ -42,7 +42,10 @@ vi.mock('@/lib/api-auth', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api-auth')>('@/lib/api-auth')
   return { ...actual, validateApiRequest: vi.fn(), logApiKeyCall: vi.fn() }
 })
-vi.mock('@/lib/auth', () => ({ auth: { api: { getSession: vi.fn(async () => null) } } }))
+vi.mock('@/lib/auth', () => ({
+  auth: { api: { getSession: vi.fn(async () => null) } },
+  getSessionIncludingRecovery: vi.fn(async () => null),
+}))
 
 import { validateApiRequest } from '@/lib/api-auth'
 

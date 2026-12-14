@@ -16,6 +16,7 @@
  * The seats the person holds go back (lib/services.ts).
  */
 import { accountGuardFacts, decideAccountChange } from '@/lib/account-guard'
+import { auditRecoveryAccountChange } from '@/lib/recovery'
 import { logAuditOnClient } from '@/lib/audit'
 import { releaseSeatsAtOffboarding, type HeldSeat } from '@/lib/services'
 
@@ -26,7 +27,7 @@ export const PERSON_DELETED_REASON = 'The person was deleted'
 export type PersonDeleteResult =
   | { kind: 'not_found' }
   | { kind: 'refused'; status: 403 | 409; error: string }
-  | { kind: 'deleted'; released: HeldSeat[]; suspendedAccountId: string | null }
+  | { kind: 'deleted'; released: HeldSeat[]; suspendedAccountId: string | null; recoveryRow: boolean }
 
 export async function softDeletePerson(
   db: Db,
@@ -84,10 +85,16 @@ export async function softDeletePerson(
     })
   }
 
+  // The emergency account's person (owners only, above): a recovery row,
+  // alerted by the caller after commit.
+  const recoveryRow = acc
+    ? await auditRecoveryAccountChange(db, actorId, 'recovery.person_deleted', acc.id, input.actorIp ?? null)
+    : false
+
   const released = await releaseSeatsAtOffboarding(db, {
     orgId,
     contactIds: [personId],
     actor: { userId: actorId, ip: input.actorIp ?? null },
   })
-  return { kind: 'deleted', released, suspendedAccountId: acc?.id ?? null }
+  return { kind: 'deleted', released, suspendedAccountId: acc?.id ?? null, recoveryRow }
 }

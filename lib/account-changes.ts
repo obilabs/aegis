@@ -23,6 +23,7 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import { fail, notFound } from '@/lib/api-reply'
 import { accountGuardFacts, decideAccountChange } from '@/lib/account-guard'
+import { alertRecoveryActivity, auditRecoveryAccountChange } from '@/lib/recovery'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { hasPermission, isAdmin } from '@/lib/permissions'
@@ -147,6 +148,7 @@ export async function changeAccount(
 
   const actorIp = getClientIp(request.headers)
   let released: HeldSeat[] = []
+  let recoveryRow = false
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -172,6 +174,11 @@ export async function changeAccount(
       })
     } else {
       await setAccountRoles(client, id, newRoles, userId)
+    }
+    // The emergency account (owners only, above): a recovery row, alerted.
+    if (change.kind === 'suspend' || change.kind === 'unsuspend') {
+      recoveryRow = await auditRecoveryAccountChange(
+        client, userId, change.kind === 'suspend' ? 'recovery.account_suspended' : 'recovery.account_unsuspended', id, actorIp)
     }
     await client.query('COMMIT')
   } catch (error) {
@@ -202,6 +209,7 @@ export async function changeAccount(
       actorIp,
     })
   }
+  if (recoveryRow) await alertRecoveryActivity(pool)
   return { released }
 }
 
