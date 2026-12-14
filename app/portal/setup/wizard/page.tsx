@@ -198,8 +198,10 @@ export default function SetupWizardPage() {
 
       if (res.ok || res.status === 409) {
         try { sessionStorage.removeItem(SETUP_TOKEN_STORAGE_KEY) } catch { /* ignore */ }
-        // Success or org already exists — hard navigate to dashboard
-        window.location.href = '/portal/dashboard'
+        // Success or org already exists. The first thing to do is the
+        // emergency account (Settings > Emergency access), before anyone
+        // else is invited.
+        window.location.href = res.ok ? '/portal/settings/emergency-access?setup=1' : '/portal/dashboard'
         return
       }
 

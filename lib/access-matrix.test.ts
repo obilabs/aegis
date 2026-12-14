@@ -85,6 +85,10 @@ export function guardMismatch(rule: Rule, src: string, inAllowed: boolean): stri
       return has(/\b(requireStaff|isStaffRequest)\(|ticketAccess\s*===\s*'own'/) ? null : 'calls no staff guard'
     case 'admin':
       return has(/\b(requireAdmin|isAdminRequest|isAdmin)\(/) ? null : 'calls no admin guard'
+    case 'owner':
+      return has(/\brequireOwner\(/) ? null : 'calls no owner guard'
+    case 'recovery':
+      return has(/\brequireRecoverySession\(/) ? null : 'calls no emergency account guard'
     case 'permission':
       return has(new RegExp(`\\b(requirePermission|hasPermission)\\([^)]*'${quoted(rule.permission)}'`))
         ? null : `does not check ${rule.permission}`

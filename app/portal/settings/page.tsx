@@ -6,6 +6,8 @@ import {
   TagIcon,
   UserGroupIcon,
   ShieldCheckIcon,
+  LifebuoyIcon,
+  ExclamationTriangleIcon,
   BellIcon,
   PaintBrushIcon,
   ServerStackIcon,
@@ -105,6 +107,18 @@ const settingsSections: SettingsSection[] = [
         description: 'Define role permissions and ticket access',
         href: '/portal/settings/roles',
         icon: <ShieldCheckIcon className="h-6 w-6" />,
+      },
+      {
+        name: 'Emergency access',
+        description: 'The emergency account that gets owners back in when they are locked out',
+        href: '/portal/settings/emergency-access',
+        icon: <LifebuoyIcon className="h-6 w-6" />,
+      },
+      {
+        name: 'Security recommendations',
+        description: 'What to fix in who holds owner and how the emergency account is set up',
+        href: '/portal/settings/security-recommendations',
+        icon: <ExclamationTriangleIcon className="h-6 w-6" />,
       },
       {
         name: 'People roles',

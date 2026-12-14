@@ -76,7 +76,14 @@ test('setup refuses a wrong token, then creates the admin and completes the wiza
   await expect(page.getByLabel('Setup token')).toHaveValue(token)
   await shot(page, '04-wizard-finish')
   await page.getByRole('button', { name: /Launch Aegis/ }).click()
-  await page.waitForURL(/\/portal\/dashboard/, { timeout: 90_000 })
+  // The first stop is the emergency account, before anyone else is invited.
+  await page.waitForURL(/\/portal\/settings\/emergency-access/, { timeout: 90_000 })
+  await expect(page.getByRole('heading', { name: 'Emergency access' })).toBeVisible()
+  await expect(page.getByText('There is no emergency account.')).toBeVisible()
+  await shot(page, '05-emergency-access-first')
+  await page.goto('/portal/settings/security-recommendations')
+  await expect(page.getByText('No emergency account', { exact: true })).toBeVisible()
+  await page.goto('/portal/dashboard')
   await expectPortalRendered(page)
   await shot(page, '05-dashboard-first')
 

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { Button } from '@/components/ui/Button'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState, useEffect, useRef, type JSX } from 'react'
 import { useSession, signOut } from '@/lib/auth-client'
@@ -300,7 +301,8 @@ function getFeatureBadge(featureKey?: string): { text: string; color: string } |
 }
 
 // These pages have their own layout (no sidebar).
-const STANDALONE_PAGES = ['/portal/login', '/portal/setup', '/portal/two-factor']
+// /portal/recovery is the emergency account's own screen: its three powers only.
+const STANDALONE_PAGES = ['/portal/login', '/portal/setup', '/portal/two-factor', '/portal/recovery']
 
 function PortalLayoutInner({
   children,
@@ -350,6 +352,11 @@ function PortalShell({
   // localStorage-only; banner reappears next session if no real consent
   // change was made via /portal/settings/telemetry.
   const [showTelemetryBanner, setShowTelemetryBanner] = useState(false)
+  // The emergency account's recent sign-ins and actions, and the 90-day test
+  // reminder (lib/recovery.ts), for administrators. The activity banner comes
+  // back after a dismissal when there is something newer.
+  const [recoveryActivity, setRecoveryActivity] = useState<Array<{ id: string; summary: string; created_at: string }>>([])
+  const [recoveryTestDue, setRecoveryTestDue] = useState(false)
 
   const handleLogout = async () => {
     await signOut()
@@ -387,8 +394,32 @@ function PortalShell({
 
   const fetchPermissions = async () => {
     try {
-      setPermissions(await api<{ permissions: string[]; ticketAccess: string; adminAccess: boolean }>('/api/v1/permissions'))
+      const p = await api<{ permissions: string[]; ticketAccess: string; adminAccess: boolean }>('/api/v1/permissions')
+      setPermissions(p)
+      if (p.adminAccess) fetchRecoveryBanners()
+    } catch {
+      // The emergency account's session reads as nobody here; its screen is
+      // /portal/recovery.
+      try {
+        await api('/api/v1/recovery/accounts')
+        router.replace('/portal/recovery')
+      } catch { /* non-critical */ }
+    }
+  }
+
+  const fetchRecoveryBanners = async () => {
+    try {
+      const rows = await api<Array<{ id: string; summary: string; created_at: string }>>('/api/v1/recovery/activity')
+      const seen = typeof window !== 'undefined' ? sessionStorage.getItem('recovery-banner-seen') : null
+      setRecoveryActivity(rows.length > 0 && rows[0].id !== seen ? rows : [])
+      const status = await api<{ test_due: boolean } | null>('/api/v1/recovery')
+      setRecoveryTestDue(!!status?.test_due)
     } catch { /* non-critical */ }
+  }
+
+  const dismissRecoveryActivity = () => {
+    if (recoveryActivity[0] && typeof window !== 'undefined') sessionStorage.setItem('recovery-banner-seen', recoveryActivity[0].id)
+    setRecoveryActivity([])
   }
 
   const fetchNotes = async () => {
@@ -823,6 +854,29 @@ function PortalShell({
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+          {recoveryActivity.length > 0 && (
+            <div role="alert" className="mb-4 bg-red-950/40 border border-red-800/50 rounded-lg p-4">
+              <p className="text-sm font-medium text-red-200">The emergency account was used in the last 14 days.</p>
+              <ul className="mt-1 text-sm text-red-200/90 list-disc pl-5">
+                {recoveryActivity.slice(0, 5).map(a => (
+                  <li key={a.id}>{new Date(a.created_at).toLocaleString()}: {a.summary}</li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-red-300/80">
+                If nobody here expected this, change who holds owner and replace the emergency account now.
+              </p>
+              <div className="mt-2 flex items-center gap-3">
+                <Link href="/portal/activity" className="text-sm font-medium text-red-300 hover:text-red-200 underline">Activity log</Link>
+                <Button variant="ghost" size="sm" onClick={dismissRecoveryActivity}>Dismiss</Button>
+              </div>
+            </div>
+          )}
+          {recoveryTestDue && (
+            <div className="mb-4 bg-amber-950/30 border border-amber-800/40 rounded-lg p-3 text-sm text-amber-200">
+              The emergency account has not signed in for 90 days. Test it so you know it still works:{' '}
+              <Link href="/portal/settings/emergency-access" className="font-medium text-amber-300 hover:text-amber-200 underline">Emergency access</Link>
             </div>
           )}
           {isPending ? (

@@ -108,8 +108,11 @@ describe('stored role permissions', () => {
 
 describe('starting roles', () => {
   it('are core\'s built-in roles, plus HR as an ordinary editable role', () => {
+    // Core's recovery role is no starting role: it holds no permission and
+    // is given only on Settings > Emergency access (lib/recovery.ts).
     const builtIn = STARTING_ROLES.filter(r => r.is_built_in).map(r => r.name)
-    expect([...builtIn].sort()).toEqual([...BUILT_IN_ROLES].sort())
+    expect([...builtIn].sort()).toEqual(BUILT_IN_ROLES.filter(r => r !== 'recovery').sort())
+    expect(STARTING_ROLES.some(r => r.name === 'recovery')).toBe(false)
     const others = STARTING_ROLES.filter(r => !r.is_built_in).map(r => r.name)
     expect(others).toEqual(['HR'])
   })

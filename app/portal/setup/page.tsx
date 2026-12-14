@@ -109,9 +109,14 @@ export default function SetupPage() {
         <div className="bg-slate-900 py-8 px-4 shadow-xl rounded-lg sm:px-10 border border-slate-800">
           <div className="flex items-center gap-3 mb-6 p-3 bg-brand-500/10 border border-brand-500/20 rounded-lg">
             <Shield className="h-5 w-5 text-brand-400 flex-shrink-0" />
-            <p className="text-sm text-brand-200">
-              This account will have full administrator access to the portal.
-            </p>
+            <div className="text-sm text-brand-200 space-y-1">
+              <p>This account will be the owner, with full access to the portal. It signs in with a password.</p>
+              <p className="text-brand-200/80">
+                Right after setup, before you invite anyone, you will set up the emergency account: a separate
+                account with a password and a second factor that gets owners back in if they are ever locked out.
+                Then invite your everyday administrators.
+              </p>
+            </div>
           </div>
 
           <form className="space-y-5" onSubmit={handleSubmit}>

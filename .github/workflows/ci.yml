@@ -210,7 +210,7 @@ jobs:
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
-      - name: Sign-in on core 0.7.0
+      - name: Sign-in on core 0.8.0
         # lib/sign-in.db.test.ts drives Better Auth's handler against a
         # database of its own on this server: refusals before the credential
         # check (an account pinned to another method, a disabled provider, a
@@ -219,6 +219,14 @@ jobs:
         # bearer token, signed bearer tokens only, the device routes, and the
         # session cap with a session waiting for its second factor exempt.
         run: pnpm exec vitest run lib/sign-in.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
+      - name: The emergency account against a real database
+        # lib/recovery.db.test.ts: an owner sets it up, it signs in only with
+        # password and code, every other route sees nobody, its three powers,
+        # the alerts to every owner and admin, removal and replacement.
+        run: pnpm exec vitest run lib/recovery.db.test.ts
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 

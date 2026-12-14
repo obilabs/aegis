@@ -29,6 +29,7 @@ vi.mock('@/lib/db', () => {
 vi.mock('pg', () => ({ Pool: class { async query() { return { rows: [{ count: '0' }], rowCount: 1 } } } }))
 vi.mock('@/lib/auth', () => ({
   auth: { api: { getSession: vi.fn(async () => null) }, handler: vi.fn() },
+  getSessionIncludingRecovery: vi.fn(async () => null),
   getSignupStatus: vi.fn(async () => ({ state: 'closed' })),
 }))
 vi.mock('@/lib/api-auth', async () => {

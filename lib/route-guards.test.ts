@@ -42,6 +42,8 @@ const GUARDS = [
   /\bisStaffRequest\(/,
   /\bisStaffIdentity\(/,
   /\bauthenticateAiCaller\(/,
+  /\brequireOwner\(/,
+  /\brequireRecoverySession\(/,
 ]
 
 const METHOD_RE = /export\s+async\s+function\s+(GET|POST|PUT|PATCH|DELETE)\s*\(/g

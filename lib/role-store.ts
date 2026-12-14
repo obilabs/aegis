@@ -194,6 +194,11 @@ export async function grantSignupDefaultRole(db: Db, accountId: string): Promise
  */
 export async function setAccountRoles(db: Db, accountId: string, roleIds: string[], grantedBy: string): Promise<void> {
   const want = [...new Set(roleIds)]
+  // The emergency account's role is given and taken only on Settings >
+  // Emergency access (app/api/v1/recovery), never from a role picker.
+  const recovery = await db.query(
+    `SELECT 1 FROM roles WHERE id = ANY ($1::uuid[]) AND is_built_in AND name = 'recovery'`, [want])
+  if ((recovery.rowCount ?? 0) > 0) throw new RecoveryRoleRefused()
   // Only an owner takes the owner role off an account. Core checks who
   // grants owner, and keeps the last owner, but lets any admin remove one.
   const removesOwner = await db.query(
@@ -225,6 +230,15 @@ export class OwnerRoleRefused extends Error {
   constructor() {
     super('Only an owner can remove the owner role.')
     this.name = 'OwnerRoleRefused'
+  }
+}
+
+/** Refusal: the recovery role is not granted from a role picker (SQLSTATE 42501). */
+export class RecoveryRoleRefused extends Error {
+  readonly code = '42501'
+  constructor() {
+    super('The emergency account is set up on Settings > Emergency access.')
+    this.name = 'RecoveryRoleRefused'
   }
 }
 

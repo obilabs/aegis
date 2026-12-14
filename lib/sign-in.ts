@@ -11,8 +11,8 @@
  *     against the pin.
  *   - `signInRefusal(...)`: core_sign_in_refusal. Its reason never reaches the
  *     person signing in: every refusal reads like a wrong password or code.
- *   - `throttleKeys`, `retryAfter`, `recordFailure`, `recordSuccess`: the
- *     throttle, keyed by an HMAC (install secret) of core's normalised email
+ *   - `throttleKeys`, `signInAttempt`, `recordSuccess`: the throttle (core
+ *     0.8.0's atomic attempt), keyed by an HMAC (install secret) of core's normalised email
  *     and address, so neither is stored.
  *   - `deviceLabel`, `roughLocation`: what the device list shows.
  */
@@ -137,17 +137,27 @@ export async function throttleKeys(
   return { orgId: row.org, emailKey, addressKey }
 }
 
-/** Seconds until the next attempt may be made, or 0 now (core_sign_in_retry_after). */
-export async function retryAfterSeconds(db: Db, keys: ThrottleKeys): Promise<number> {
-  const r = await db.query<{ wait: number | null }>(
-    `SELECT ceil(extract(epoch FROM core_sign_in_retry_after($1::uuid, $2, $3) - now()))::int AS wait`,
+/**
+ * One sign-in attempt (core_sign_in_attempt), made on its own before the
+ * credential is checked: in one statement core answers and counts it, so
+ * parallel guesses wait for each other. `wait` > 0 with `secondFactorOnly`
+ * false: refuse now (429), not counted. `wait` 0: go ahead, already counted
+ * (a success clears it, recordSuccess). `secondFactorOnly`: only this email's
+ * count from every address holds it back, at an address not known for the
+ * email; go ahead only to a sign-in that completes with a second factor,
+ * else answer exactly as for a wait (`wait` is the email's wait).
+ */
+export type SignInAttempt = { wait: number; secondFactorOnly: boolean }
+
+export async function signInAttempt(db: Db, keys: ThrottleKeys): Promise<SignInAttempt> {
+  const r = await db.query<{ wait: number | null; second_factor_only: boolean | null }>(
+    `SELECT ceil(extract(epoch FROM a.retry_after - now()))::int AS wait, a.second_factor_only
+       FROM core_sign_in_attempt($1::uuid, $2, $3) a`,
     [keys.orgId, keys.emailKey, keys.addressKey],
   )
-  return Math.max(0, r.rows[0]?.wait ?? 0)
-}
-
-export async function recordFailure(db: Db, keys: ThrottleKeys): Promise<void> {
-  await db.query('SELECT core_record_sign_in_failure($1::uuid, $2, $3)', [keys.orgId, keys.emailKey, keys.addressKey])
+  const row = r.rows[0]
+  // A wait that ran out between core's answer and now still answers as one.
+  return { wait: row?.wait == null ? 0 : Math.max(1, row.wait), secondFactorOnly: row?.second_factor_only === true }
 }
 
 export async function recordSuccess(db: Db, keys: ThrottleKeys): Promise<void> {

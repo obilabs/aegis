@@ -32,7 +32,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict atD7ElLTG4eFqrDesP5aXiCXvO1jRE2jsV0QLHB6CT91H0AbIAvFeOnF3eYBQDr
+\restrict dKrrw6JlY0gPPsmk3FzCsfyhr5teFnIwu4g6lNkfi2lJXBtkyD0sDWwkmRPtKyK
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
@@ -2627,6 +2627,22 @@ CREATE TABLE public.aegis_person_embeddings (
 --
 
 COMMENT ON TABLE public.aegis_person_embeddings IS 'Search vectors for people (AI search).';
+
+--
+-- Name: aegis_recovery_alerts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aegis_recovery_alerts (
+    audit_log_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    alerted_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: TABLE aegis_recovery_alerts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.aegis_recovery_alerts IS 'Recovery audit rows (action_category recovery) whose alert email to every owner and admin has been queued; claimed once per row (lib/recovery.ts sendRecoveryAlerts).';
 
 --
 -- Name: ai_chat_data_access_log; Type: TABLE; Schema: public; Owner: -
@@ -5732,6 +5748,13 @@ ALTER TABLE ONLY public.aegis_person_details
 
 ALTER TABLE ONLY public.aegis_person_embeddings
     ADD CONSTRAINT aegis_person_embeddings_pkey PRIMARY KEY (person_id);
+
+--
+-- Name: aegis_recovery_alerts aegis_recovery_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_recovery_alerts
+    ADD CONSTRAINT aegis_recovery_alerts_pkey PRIMARY KEY (audit_log_id);
 
 --
 -- Name: ai_chat_data_access_log ai_chat_data_access_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -8968,6 +8991,20 @@ ALTER TABLE ONLY public.aegis_person_embeddings
     ADD CONSTRAINT aegis_person_embeddings_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
 
 --
+-- Name: aegis_recovery_alerts aegis_recovery_alerts_audit_log_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_recovery_alerts
+    ADD CONSTRAINT aegis_recovery_alerts_audit_log_id_fkey FOREIGN KEY (audit_log_id) REFERENCES public.audit_logs(id) ON DELETE CASCADE;
+
+--
+-- Name: aegis_recovery_alerts aegis_recovery_alerts_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_recovery_alerts
+    ADD CONSTRAINT aegis_recovery_alerts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
 -- Name: ai_chat_data_access_log ai_chat_data_access_log_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10882,7 +10919,7 @@ ALTER TABLE ONLY public.user_tasks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict atD7ElLTG4eFqrDesP5aXiCXvO1jRE2jsV0QLHB6CT91H0AbIAvFeOnF3eYBQDr
+\unrestrict dKrrw6JlY0gPPsmk3FzCsfyhr5teFnIwu4g6lNkfi2lJXBtkyD0sDWwkmRPtKyK
 
 -- ======== END DUMP ========
 

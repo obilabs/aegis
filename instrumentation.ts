@@ -144,6 +144,16 @@ export async function register() {
         console.error('[cascade-recovery] Boot sweep failed:', err)
       }
 
+      // The emergency account's sign-ins and actions are emailed to every
+      // owner and admin right after they happen; this catches any row a
+      // restart left unsent, at boot and every five minutes.
+      {
+        const { alertRecoveryActivity } = await import('./lib/recovery')
+        const { pool } = await import('./lib/db')
+        await alertRecoveryActivity(pool)
+        setInterval(() => { void alertRecoveryActivity(pool) }, 5 * 60_000).unref()
+      }
+
       console.log('[instrumentation] All workers registered')
     } catch (error) {
       // Worker registration failure should not prevent the app from starting

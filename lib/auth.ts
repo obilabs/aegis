@@ -24,16 +24,16 @@ import {
   googleSignUpDomains,
   pinForNewAccount,
   pinnedProviderKey,
-  recordFailure,
   recordSuccess,
   requestAddress,
-  retryAfterSeconds,
   roughLocation,
+  signInAttempt,
   signInMethodFor,
   signInRefusal,
   throttleKeys,
   touchSession,
 } from '@/lib/sign-in'
+import { alertRecoveryActivity, holdsRecovery, withoutRecoverySessions } from '@/lib/recovery'
 import { PASSKEY_SCHEMA, TWO_FACTOR_SCHEMA } from '@/lib/auth-plugin-schema'
 import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
 import { resolveSecret } from '@/lib/secret-bootstrap'
@@ -128,14 +128,18 @@ export const auth = betterAuth({
               clientKind: 'web',
               signInMethod: method,
               pendingSecondFactor: pending,
+              secondFactor: pending ? null : secondFactorFor(path, ctx),
               deviceLabel: deviceLabel(session.userAgent),
               location: roughLocation(headers),
             },
           }
         },
         after: async (session) => {
-          if ((session as { pendingSecondFactor?: boolean }).pendingSecondFactor) return
-          await recordSignIn(pool, session as { userId?: string })
+          const pending = (session as { pendingSecondFactor?: boolean }).pendingSecondFactor
+          if (!pending) await recordSignIn(pool, session)
+          // Core audits every recovery session (started at the password,
+          // complete after the second factor); every owner and admin is told.
+          if (session.userId && (await holdsRecovery(pool, session.userId))) await alertRecoveryActivity(pool)
         },
       },
     },
@@ -397,26 +401,29 @@ export const auth = betterAuth({
       if (ctx.path === '/change-password') {
         return { context: { body: changePasswordBody(ctx.body) } }
       }
-      // Password and email-code sign-in: the throttle first (429 with
-      // Retry-After), then core's refusal, before Better Auth checks the
+      // Password and email-code sign-in: one throttle attempt first (core
+      // 0.8.0: answered and counted at once, so parallel guesses wait for
+      // each other), then core's refusal, before Better Auth checks the
       // credential. A refusal reads exactly like a wrong password or code,
       // so it never tells which emails have accounts (lib/sign-in.ts).
       if (ctx.path === '/sign-in/email' || ctx.path === '/sign-in/email-otp') {
         const body = (ctx.body || {}) as Record<string, unknown>
         const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+        const password = typeof body.password === 'string' ? body.password : ''
         const method = ctx.path === '/sign-in/email' ? 'credential' : 'email-code'
         const keys = await throttleKeys(pool, authSecret, email, requestAddress(ctx.request?.headers ?? ctx.headers))
-        if (keys) {
-          const wait = await retryAfterSeconds(pool, keys)
-          if (wait > 0) {
-            throw new APIError(
-              'TOO_MANY_REQUESTS',
-              { message: `Too many attempts. Try again in ${wait} seconds.`, code: 'TOO_MANY_ATTEMPTS' },
-              { 'Retry-After': String(wait) },
-            )
+        const attempt = keys ? await signInAttempt(pool, keys) : { wait: 0, secondFactorOnly: false }
+        if (attempt.wait > 0 && !attempt.secondFactorOnly) throw tooManyAttempts(attempt.wait)
+        const accountId = email ? await accountIdForEmail(pool, email) : null
+        // Only this email's count from every address holds the attempt back:
+        // it goes ahead only to a sign-in that completes with a second
+        // factor (password and code). Anything else answers exactly as a
+        // wait does, right password or not.
+        if (attempt.secondFactorOnly) {
+          if (method !== 'credential' || !accountId || !(await passwordOpensSecondFactor(ctx, accountId, password))) {
+            throw tooManyAttempts(attempt.wait)
           }
         }
-        const accountId = email ? await accountIdForEmail(pool, email) : null
         // A sign-in code by email is a single factor: with two-factor on, the
         // account signs in with password and code, or with a passkey. Refused
         // like any other, so it never tells which accounts have two-factor.
@@ -425,32 +432,28 @@ export const auth = betterAuth({
           (method === 'email-code' && (await hasTwoFactorOn(email)))
         )
         if (refused) {
-          if (keys) await recordFailure(pool, keys)
           // As long as a wrong password takes: the same hash work, so the
           // answer's timing does not tell an account that is refused.
-          if (method === 'credential') {
-            await ctx.context.password.hash(typeof body.password === 'string' ? body.password : '')
-          }
+          if (method === 'credential') await ctx.context.password.hash(password)
           throw refusedFor(ctx.path)
+        }
+        // The emergency account always gives its code: a device trusted
+        // earlier is forgotten before the password is checked.
+        if (accountId && method === 'credential' && (await holdsRecovery(pool, accountId))) {
+          await forgetTrustedDevices(accountId)
         }
         return
       }
       // Password reset by email code, and the code checks and requests that
-      // lead to it, go through the same throttle (keyed by email and address).
+      // lead to it, take a throttle attempt too (keyed by email and address).
+      // None completes with a second factor, so a second-factor-only answer
+      // is a wait here.
       if (OTP_THROTTLED_PATHS.has(ctx.path)) {
         const body = (ctx.body || {}) as Record<string, unknown>
         const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
         const keys = await throttleKeys(pool, authSecret, email, requestAddress(ctx.request?.headers ?? ctx.headers))
-        if (keys) {
-          const wait = await retryAfterSeconds(pool, keys)
-          if (wait > 0) {
-            throw new APIError(
-              'TOO_MANY_REQUESTS',
-              { message: `Too many attempts. Try again in ${wait} seconds.`, code: 'TOO_MANY_ATTEMPTS' },
-              { 'Retry-After': String(wait) },
-            )
-          }
-        }
+        const attempt = keys ? await signInAttempt(pool, keys) : { wait: 0, secondFactorOnly: false }
+        if (attempt.wait > 0) throw tooManyAttempts(attempt.wait)
         return
       }
       // A passkey is for an account that signs in with a password; an account
@@ -517,10 +520,11 @@ export const auth = betterAuth({
         const sessionUserId = newSession?.user?.id
         const sessionIdForDedup = newSession?.session?.id ?? oldSession?.session?.id ?? null
 
-        // A wrong reset code (or code check) counts as a failed attempt.
+        // A right reset code (or code check) clears the attempts; a wrong
+        // one was counted when it was made (hooks.before).
         if (path === '/email-otp/reset-password' || path === '/email-otp/check-verification-otp') {
           const keys = await throttleKeys(pool, authSecret, email ?? '', ip)
-          if (keys) await (isErrorShape || !returned ? recordFailure(pool, keys) : recordSuccess(pool, keys))
+          if (keys && !isErrorShape && returned) await recordSuccess(pool, keys)
           return
         }
 
@@ -593,9 +597,9 @@ export const auth = betterAuth({
             }
             // Signin success signal: newSession populated AND no error shape.
             const success = !!sessionUserId && !isErrorShape
-            if (path === '/sign-in/email') {
+            if (path === '/sign-in/email' && success) {
               const keys = await throttleKeys(pool, authSecret, sessionEmail || email, ip)
-              if (keys) await (success ? recordSuccess(pool, keys) : recordFailure(pool, keys))
+              if (keys) await recordSuccess(pool, keys)
             }
             const action = success ? 'auth.sign_in' : 'auth.sign_in.failure'
             if (!shouldEmitAuthEvent(action, sessionIdForDedup ?? email ?? null)) break
@@ -653,9 +657,9 @@ export const auth = betterAuth({
             // OTP verify success: newSession populated for sign-in path; ack
             // body for email-verification path. Either way, no error shape.
             const success = !isErrorShape && (!!sessionUserId || returned?.success === true)
-            if (path === '/sign-in/email-otp') {
+            if (path === '/sign-in/email-otp' && success) {
               const keys = await throttleKeys(pool, authSecret, sessionEmail || email, ip)
-              if (keys) await (success ? recordSuccess(pool, keys) : recordFailure(pool, keys))
+              if (keys) await recordSuccess(pool, keys)
             }
             if (!success) break
             if (!shouldEmitAuthEvent('auth.otp.verify', sessionIdForDedup ?? email ?? null)) break
@@ -736,6 +740,10 @@ export const auth = betterAuth({
       pendingSecondFactor: {
         type: 'boolean', fieldName: 'pending_second_factor', required: false, input: false, defaultValue: false,
       },
+      // The second factor that completed the session (core 0.8.0
+      // SECOND_FACTOR_METHODS: totp, backup_code); the recovery account's
+      // powers need one.
+      secondFactor: { type: 'string', fieldName: 'second_factor', required: false, input: false },
       deviceLabel: { type: 'string', fieldName: 'device_label', required: false, input: false },
       location: { type: 'string', fieldName: 'location', required: false, input: false },
     },
@@ -760,6 +768,15 @@ export const auth = betterAuth({
   // lockout risk.
   trustedOrigins: buildTrustedOrigins('http://localhost:3000', 'aegis'),
 })
+
+/**
+ * The server's own session lookup, recovery sessions included: only the
+ * recovery routes use it (lib/recovery-guard.ts). Everything else calls
+ * auth.api.getSession, which reads a recovery account's session as nobody
+ * signed in, so it is refused everywhere but its three powers.
+ */
+export const getSessionIncludingRecovery = auth.api.getSession
+;(auth.api as { getSession: typeof auth.api.getSession }).getSession = withoutRecoverySessions(auth.api.getSession, () => pool)
 
 export type Session = typeof auth.$Infer.Session
 export type User = typeof auth.$Infer.Session.user
@@ -787,6 +804,59 @@ const OTP_THROTTLED_PATHS = new Set([
   '/forget-password/email-otp',
   '/email-otp/send-verification-otp',
 ])
+
+function tooManyAttempts(wait: number): APIError {
+  return new APIError(
+    'TOO_MANY_REQUESTS',
+    { message: `Too many attempts. Try again in ${wait} seconds.`, code: 'TOO_MANY_ATTEMPTS' },
+    { 'Retry-After': String(wait) },
+  )
+}
+
+/**
+ * The second factor this new session was completed with: a code from the
+ * authenticator app or a backup code (core SECOND_FACTOR_METHODS). A new
+ * session from a password change keeps the one its session used.
+ */
+function secondFactorFor(path: string | null, ctx: unknown): 'totp' | 'backup_code' | null {
+  if (path === '/two-factor/verify-totp') return 'totp'
+  if (path === '/two-factor/verify-backup-code') return 'backup_code'
+  if (path === '/change-password') {
+    const used = (ctx as { context?: { session?: { session?: { secondFactor?: unknown } } } } | null)?.context?.session?.session?.secondFactor
+    return used === 'totp' || used === 'backup_code' ? used : null
+  }
+  return null
+}
+
+/**
+ * While only the email's count holds sign-in back: whether this password
+ * sign-in would go on to a second factor (the password is right and
+ * two-factor is on). Devices trusted earlier are forgotten, so the code is
+ * asked for. Does the hash work either way.
+ */
+async function passwordOpensSecondFactor(ctx: unknown, accountId: string, password: string): Promise<boolean> {
+  const c = ctx as { context: { password: { hash: (p: string) => Promise<string>; verify: (x: { hash: string; password: string }) => Promise<boolean> } } }
+  const r = await pool.query<{ hash: string | null; on: boolean }>(
+    `SELECT l.password AS hash, a.two_factor_enabled AS on FROM accounts a
+       LEFT JOIN auth_accounts l ON l.account_id = a.id AND l.provider_id = 'credential'
+      WHERE a.id = $1`,
+    [accountId],
+  )
+  const row = r.rows[0]
+  if (!row?.hash) {
+    await c.context.password.hash(password)
+    return false
+  }
+  const right = await c.context.password.verify({ hash: row.hash, password })
+  if (!right || !row.on) return false
+  await forgetTrustedDevices(accountId)
+  return true
+}
+
+/** Forget the devices the account chose to trust (the two-factor plugin's records). */
+async function forgetTrustedDevices(accountId: string): Promise<void> {
+  await pool.query(`DELETE FROM auth_verifications WHERE identifier LIKE 'trust-device-%' AND value = $1`, [accountId])
+}
 
 function refusedFor(path: string | null | undefined): APIError {
   if (path === '/sign-in/email') return new APIError('UNAUTHORIZED', { ...PASSWORD_REFUSAL })
