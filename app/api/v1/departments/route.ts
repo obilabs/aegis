@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireStaff } from '@/lib/access'
+import { requirePermission, requireStaff } from '@/lib/access'
 import { badRequest, created, listReply, readCoreBody, readListQuery, serverError } from '@/lib/api-reply'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
@@ -29,9 +29,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** POST /api/v1/departments: core departments.create. Staff only, as before (the pickers' "create new"). */
+/** POST /api/v1/departments: core departments.create. Needs departments:write, like PATCH. */
 export async function POST(request: NextRequest) {
-  const ctx = await requireStaff(request)
+  const ctx = await requirePermission(request, 'departments:write')
   if (ctx instanceof NextResponse) return ctx
   const body = await readCoreBody(request, 'departments.create')
   if (body instanceof NextResponse) return body

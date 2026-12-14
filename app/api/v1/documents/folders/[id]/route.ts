@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireStaff } from '@/lib/access'
+import { requirePermission, requireStaff } from '@/lib/access'
 import { folderAccess, folderAccessFilter } from '@/lib/folder-access'
 import { auth } from '@/lib/auth'
 import { query, queryOne } from '@/lib/db'
@@ -80,7 +80,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'documents:write')
   if (guard instanceof NextResponse) return guard
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {
@@ -160,7 +160,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'documents:delete')
   if (guard instanceof NextResponse) return guard
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {

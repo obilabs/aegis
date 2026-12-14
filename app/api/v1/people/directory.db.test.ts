@@ -257,8 +257,13 @@ suite('the directory under /api/v1 (database)', () => {
 
   describe('departments', () => {
     let it_ = ''
-    it('create keeps the code and description, and the reply is core departments.create', async () => {
+    it('create needs departments:write: a technician is refused', async () => {
       as('tess')
+      expect((await departments.POST(req('/api/v1/departments', 'POST', { name: 'Nope' }))).status).toBe(403)
+    })
+
+    it('create keeps the code and description, and the reply is core departments.create', async () => {
+      as('adam')
       const res = await departments.POST(req('/api/v1/departments', 'POST', { name: 'IT', code: 'IT-1', description: 'Support' }))
       expect(res.status).toBe(201)
       const { data } = parseCoreReply('departments.create', await res.json())

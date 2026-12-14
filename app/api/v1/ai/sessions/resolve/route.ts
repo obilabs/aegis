@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { authenticateAiCaller } from '@/lib/ai-caller'
 import { fail, ok } from '@/lib/api-reply'
-import { isAdminRequest, isAdminIdentity } from '@/lib/access'
 import { query, queryOne } from '@/lib/db'
-import { getAuthContext } from '@/lib/org'
-import { validateApiRequest } from '@/lib/api-auth'
-import { checkRateLimit, recordApiKeyUsage } from '@/lib/api-keys'
 import { z } from 'zod'
 
 const ResolveRequestSchema = z.object({
@@ -18,43 +15,10 @@ const ResolveRequestSchema = z.object({
  */
 export async function POST(request: NextRequest) {
   try {
-    // --- Dual-auth: session first, then API key fallback ---
-    let userId: string
-    let orgId: string
-    let apiKeyId: string | undefined
-    let authCtx: Awaited<ReturnType<typeof getAuthContext>> = null
-
-    const ctx = await getAuthContext(request)
-
-    if (ctx) {
-      authCtx = ctx
-      userId = ctx.userId
-      orgId = ctx.orgId
-    } else {
-      // Fall back to API key auth
-      const apiResult = await validateApiRequest(request)
-      if (apiResult instanceof NextResponse) {
-        return fail(401, 'unauthorized', 'Unauthorized')
-      }
-
-      userId = apiResult.userId
-      orgId = apiResult.orgId
-      apiKeyId = apiResult.keyId
-
-      // Rate limit check for API key requests
-      if (apiKeyId) {
-        const keyRow = await queryOne<{ rate_limit: number }>(
-          'SELECT rate_limit_per_minute AS rate_limit FROM api_keys WHERE id = $1',
-          [apiKeyId]
-        )
-        const limit = keyRow?.rate_limit ?? 0
-        if (!checkRateLimit(apiKeyId, limit)) {
-          return fail(429, 'rate_limited', 'Rate limit exceeded')
-        }
-        // Record usage (fire and forget)
-        recordApiKeyUsage(apiKeyId).catch(() => {})
-      }
-    }
+    // Session, or an API key holding ai:write (lib/ai-caller.ts).
+    const caller = await authenticateAiCaller(request)
+    if (caller instanceof NextResponse) return caller
+    const { userId, orgId } = caller
 
     const body = await request.json()
     const parseResult = ResolveRequestSchema.safeParse(body)
@@ -80,12 +44,7 @@ export async function POST(request: NextRequest) {
     const isOwner = chatSession.user_id === userId
 
     if (!isOwner) {
-      let isAdmin = false
-      if (authCtx) {
-        isAdmin = await isAdminRequest(request)
-      } else {
-        isAdmin = await isAdminIdentity(userId)
-      }
+      const isAdmin = await caller.seesOthers('admin')
 
       if (!isAdmin) {
         return fail(403, 'forbidden', 'Access denied')

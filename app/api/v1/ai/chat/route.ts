@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { fail, ok } from '@/lib/api-reply'
+import { asCoreError, fail, ok } from '@/lib/api-reply'
 import { auth } from '@/lib/auth'
 import { query, queryOne } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
 import { getPromptInstructions } from '@/lib/ai-prompts-store'
 import { buildSupportCorePrompt, generateTitlePrompt } from '@/lib/support-prompt'
-import { getUserPermissions } from '@/lib/permissions'
+import { getUserPermissions, type TicketAccess } from '@/lib/permissions'
 import { buildAIContext } from '@/lib/ai-context'
 import {
   determineAccessContext,
@@ -16,6 +16,8 @@ import {
 } from '@/lib/ai-chat-security'
 import type { AccessContext, DepthLevel } from '@/lib/access-context'
 import { validateApiRequest } from '@/lib/api-auth'
+import { checkScope } from '@/lib/require-scope'
+import { hasPermission as keyGrants, type AegisPermission } from '@obilabs/core'
 import { openApiKey } from '@/lib/ai-provider-keys'
 import { isFeatureOn } from '@/lib/feature-flags'
 
@@ -50,7 +52,17 @@ interface Source {
  * Returns user context or an error response.
  */
 async function authenticateChat(request: NextRequest): Promise<
-  | { userId: string; orgId: string; accessContext: AccessContext; contactId: string | null; apiKeyId?: string }
+  | {
+      userId: string
+      orgId: string
+      accessContext: AccessContext
+      contactId: string | null
+      apiKeyId?: string
+      /** A key's own scopes (a personal key's cut to its owner's role). */
+      keyPermissions?: AegisPermission[]
+      /** A personal key: the userId is the key's owner, not its issuer. */
+      personalKey?: boolean
+    }
   | NextResponse
 > {
   // Try session auth first
@@ -82,6 +94,10 @@ async function authenticateChat(request: NextRequest): Promise<
   if (apiResult instanceof NextResponse) {
     return fail(401, 'unauthorized', 'Unauthorized')
   }
+  // A key needs ai:write, and a vendor key the action headers, like every
+  // other v1 route (lib/require-scope.ts).
+  const scoped = await checkScope(request, apiResult, 'ai:write')
+  if (scoped instanceof NextResponse) return asCoreError(scoped)
 
   // When auth is via API key, the effective AccessContext is clamped:
   // depth = min(key.depth, user.depth); crossOrg = key.crossOrg OR user.crossOrg
@@ -114,7 +130,21 @@ async function authenticateChat(request: NextRequest): Promise<
     accessContext,
     contactId: userContact?.contact_id || null,
     apiKeyId: apiResult.keyId,
+    keyPermissions: apiResult.permissions,
+    personalKey: apiResult.keyType === 'personal',
   }
+}
+
+async function promptPermissions(
+  userId: string,
+  keyPermissions: AegisPermission[] | undefined,
+  personalKey: boolean | undefined,
+): Promise<{ permissions: AegisPermission[]; ticketAccess: TicketAccess }> {
+  if (!keyPermissions) return getUserPermissions(userId)
+  const ticketAccess: TicketAccess = keyGrants(keyPermissions, 'admin:full')
+    ? 'all'
+    : personalKey ? (await getUserPermissions(userId)).ticketAccess : 'own'
+  return { permissions: keyPermissions, ticketAccess }
 }
 
 /**
@@ -137,7 +167,7 @@ export async function POST(request: NextRequest) {
     const authResult = await authenticateChat(request)
     if (authResult instanceof NextResponse) return authResult
 
-    const { userId, orgId, accessContext, contactId, apiKeyId } = authResult
+    const { userId, orgId, accessContext, contactId, apiKeyId, keyPermissions, personalKey } = authResult
 
     const body = await request.json()
     const { message, history = [], session_id } = body
@@ -257,7 +287,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Build system prompt: base → user context → security context → strictness mode → KB articles context
-    const permissions = await getUserPermissions(userId)
+    // A session: the account's role. A key: its own scopes; an organization
+    // key's userId is the admin who issued it, whose role does not apply.
+    const permissions = await promptPermissions(userId, keyPermissions, personalKey)
 
     // Phase 7.2: Token limit truncation
     // Estimate tokens (rough: 1 token ≈ 4 chars) and truncate KB context if needed

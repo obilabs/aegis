@@ -40,8 +40,8 @@ const GUARDS = [
   /\brequestAllows\(/,
   /\bisAdminRequest\(/,
   /\bisStaffRequest\(/,
-  /\bisAdminIdentity\(/,
   /\bisStaffIdentity\(/,
+  /\bauthenticateAiCaller\(/,
 ]
 
 const METHOD_RE = /export\s+async\s+function\s+(GET|POST|PUT|PATCH|DELETE)\s*\(/g

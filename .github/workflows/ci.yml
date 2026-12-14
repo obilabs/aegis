@@ -221,6 +221,19 @@ jobs:
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
+      - name: AI routes by API key, document and department writes
+        # app/api/v1/ai/ai-key-access.db.test.ts: a key needs ai:write on the
+        # AI assistant routes, sees other people's chat sessions only with
+        # admin:full, and a vendor key's writes need the action headers;
+        # sessions unchanged. app/api/v1/documents/document-writes.db.test.ts:
+        # document writes need documents:write / documents:delete (technicians
+        # hold both), creating a department needs departments:write.
+        run: >-
+          pnpm exec vitest run app/api/v1/ai/ai-key-access.db.test.ts
+          app/api/v1/documents/document-writes.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
       - name: Ticket history rows
         # app/api/v1/tickets/[id]/ticket-history.db.test.ts: assign and the
         # first view add a ticket_history row with the table's own columns.

@@ -25,7 +25,6 @@ import {
   getUserPermissions,
   type UserPermissions,
 } from '@/lib/permissions'
-import { accountIsAdminSql } from '@/lib/roles'
 import { findAccessibleTicket } from '@/lib/ticket-attachments'
 import { pool } from '@/lib/db'
 import { guardRefusal } from '@/lib/api-reply'
@@ -126,18 +125,7 @@ export async function requestAllows(
 export const isAdminRequest = (request: Request) => requestAllows(request, { level: 'admin' })
 export const isStaffRequest = (request: Request) => requestAllows(request, { level: 'staff' })
 
-/** Admin check for an account id (API-key requests carry one). */
-export async function isAdminIdentity(id: string): Promise<boolean> {
-  const res = await pool.query(
-    `SELECT ${accountIsAdminSql('ac.id')} AS is_admin
-       FROM accounts ac
-      WHERE ac.id::text = $1 AND ac.status = 'active'`,
-    [id],
-  )
-  return res.rows[0]?.is_admin === true
-}
-
-/** Staff check for an account id (see isAdminIdentity). */
+/** Staff check for an account id (API-key requests carry one). */
 export async function isStaffIdentity(id: string): Promise<boolean> {
   const res = await pool.query(
     `SELECT aegis_account_is_staff(ac.id) AS staff
