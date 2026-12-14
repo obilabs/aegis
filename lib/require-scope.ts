@@ -107,6 +107,12 @@ export interface RequireScopeOptions {
    * detail on demand" (missing headers → 412 missing-action-context).
    */
   requireActorAssertion?: boolean
+  /**
+   * The call only reads, though the scope it requires is a write scope:
+   * the AI assistant has no read permission, so reading chat sessions
+   * requires `ai:write`. A read does not need the action headers.
+   */
+  readOnly?: boolean
 }
 
 export async function requireScope(
@@ -167,7 +173,8 @@ export async function checkScope(
   const keyTypeRequiresActorHeaders =
     ctx.keyType !== undefined && ACTOR_HEADER_KEY_TYPES.includes(ctx.keyType)
   const actorAssertionRequired =
-    scopeRequiresActorAssertion(required) || opts?.requireActorAssertion === true
+    (scopeRequiresActorAssertion(required) && opts?.readOnly !== true) ||
+    opts?.requireActorAssertion === true
   if (keyTypeRequiresActorHeaders && actorAssertionRequired) {
     const assertion = readActorAssertion(request)
     if (assertion.missing.length > 0 || assertion.invalid.length > 0) {
