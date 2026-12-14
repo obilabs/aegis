@@ -39,16 +39,25 @@ REVOKE UPDATE, DELETE, TRUNCATE ON TABLE audit_logs FROM aegis_app;
 | Who acted | `actor_type` | `actor_id` | `actor_email` | Also recorded |
 |---|---|---|---|---|
 | A signed-in person | `account` | the account | the account's email | |
-| A personal API key | `api_key` | the key | the key owner's email | `changes_after._audit.acting_account_id` (the owner), `key_type` |
-| A vendor key | `api_key` | the key | the person named in `X-Aegis-Acting-User-Email` | `_audit.action_ticket` (`X-Aegis-Action-Ticket`), `key_type` |
-| An MTP pairing key | `api_key` | the key | the MSP person named in `X-Aegis-Acting-User-Email` | `_audit.action_ticket`, `key_type`, and `acting_account_id` when that email has an account here |
+| A personal API key | `api_key` | the key | none (the owner is read through the key) | `changes_after._audit.key_type` |
 | A service key | `api_key` | the key | none | `key_type` |
+| A vendor key | `provider` | the key | the person named in `X-Aegis-Acting-User-Email`, as reported | `_audit.action_ticket` (`X-Aegis-Action-Ticket`), `key_type` |
+| An MTP pairing key | `provider` | the key | the MSP person named in `X-Aegis-Acting-User-Email`, as reported | `_audit.action_ticket`, `key_type` |
 | Aegis itself (retention purge, rules with no actor) | `system` | none | none | |
 
-Names are not stored. The Activity Log reads them from the directory with
-`person_display_name()`, so the history of an erased person reads "Deleted
-user". A failed action is `outcome = 'failure'`, with the reason in
-`changes_after._audit.error`.
+`provider` is core's actor type (0.5.0) for an outside firm acting through a
+vendor or MTP pairing key; core checks on insert that `actor_id` is such a key
+of the row's organization. Provider actions are ordinary rows: append-only
+and in the hash chain. There is no separate provider log.
+
+Names are not stored. The Activity Log (`GET /api/v1/audit-logs`, core
+`audit_logs.list`) reads them with core's read-time functions
+`audit_log_actor_name()`, `audit_log_actor_email()`,
+`audit_log_provider_name()` and `audit_log_changed_fields()`: an account (or
+a personal key's owner) through `person_display_name()`, so the history of an
+erased person reads "Deleted user" with no email; a provider as the email it
+reported, with the key's name as `provider_name`. A failed action is
+`outcome = 'failure'`, with the reason in `changes_after._audit.error`.
 
 ### Cascade revocation
 

@@ -2,13 +2,15 @@
  * Who an audit row names (core audit_logs actor_type / actor_id / actor_email).
  *
  *  - a session: the account;
- *  - a personal key: the key, with its owner as the person;
- *  - a vendor or MTP pairing key: the key, with the person the caller named in
- *    X-Aegis-Acting-User-Email and the X-Aegis-Action-Ticket;
+ *  - a personal or service key: the key (api_key), no email stored: core's
+ *    audit_log_actor_name() reads a personal key's owner at read time;
+ *  - a vendor or MTP pairing key: a provider (core 0.5.0), actor_id the key,
+ *    with the person the caller named in X-Aegis-Acting-User-Email and the
+ *    X-Aegis-Action-Ticket;
  *  - the system: nobody.
  *
- * Names are never stored: the Activity Log reads them from the directory
- * (lib/activity-log.ts), so a row written inside a transaction
+ * Names are never stored: the Activity Log reads them with core's read-time
+ * functions (lib/activity-log.ts), so a row written inside a transaction
  * (logAuditOnClient) names the person exactly as logAudit() does.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -43,7 +45,7 @@ describe('audit actor', () => {
     for (const col of ['chain_seq', 'hash_version', 'previous_hash', 'record_hash', 'actor_name', 'changed_fields']) {
       expect(AUDIT_INSERT_SQL).not.toContain(col)
     }
-    expect(AUDIT_INSERT_SQL).toContain("WHEN $2::text = 'api_key' THEN 'api_key'")
+    expect(AUDIT_INSERT_SQL).toContain("WHEN $2::text IN ('api_key', 'provider') THEN $2::text")
   })
 
   it('a session is the account', () => {
@@ -58,7 +60,7 @@ describe('audit actor', () => {
     expect(r).toMatchObject({ kind: 'account', lookupAccount: ACCOUNT, email: 'sam@example.test' })
   })
 
-  it('a personal key is the key, with its owner as the person', () => {
+  it('a personal key is the key; its owner is read at read time, never stored', () => {
     const actor = apiAuditActor(
       { userId: OWNER, authMethod: 'aegis_bearer', keyId: KEY, keyType: 'personal', keyOwnerUserId: OWNER },
       headers({ 'x-aegis-acting-user-email': 'ignored@else.test' }),
@@ -66,29 +68,32 @@ describe('audit actor', () => {
     const r = row(auditInsertParams({ ...base, actor, newValues: { subject: 'x' } }))
     expect(r.kind).toBe('api_key')
     expect(r.keyId).toBe(KEY)
-    // The owner's email is looked up from the owner's account; a header is never trusted for a personal key.
-    expect(r.lookupAccount).toBe(OWNER)
+    // A header is never trusted for a personal key, and no email of the owner
+    // is stored (core reads the owner through api_keys.account_id, so an
+    // erasure reaches it).
+    expect(r.lookupAccount).toBeNull()
     expect(r.email).toBeNull()
-    expect(r.after).toEqual({ subject: 'x', _audit: { key_type: 'personal', acting_account_id: OWNER } })
+    expect(r.after).toEqual({ subject: 'x', _audit: { key_type: 'personal' } })
   })
 
-  it('a vendor key is the key, with the asserted person and action ticket', () => {
+  it('a vendor key is a provider: the key, with the asserted person and action ticket', () => {
     const actor = apiAuditActor(
       { userId: ACCOUNT, authMethod: 'aegis_bearer', keyId: KEY, keyType: 'vendor', keyOwnerUserId: null },
       headers({ 'x-aegis-acting-user-email': 'dana@vendor.test', 'x-aegis-action-ticket': 'VND-42' }),
     )
     const r = row(auditInsertParams({ ...base, actor }))
-    expect(r).toMatchObject({ kind: 'api_key', keyId: KEY, lookupAccount: null, email: 'dana@vendor.test' })
+    expect(actor.type).toBe('provider')
+    expect(r).toMatchObject({ kind: 'provider', keyId: KEY, lookupAccount: null, email: 'dana@vendor.test' })
     expect(r.after).toEqual({ _audit: { key_type: 'vendor', action_ticket: 'VND-42' } })
   })
 
-  it('an MTP pairing key is the key, with the asserted MSP person and action ticket', () => {
+  it('an MTP pairing key is a provider: the key, with the asserted MSP person and action ticket', () => {
     const actor = apiAuditActor(
       { userId: ACCOUNT, authMethod: 'aegis_bearer', keyId: KEY, keyType: 'mtp_pairing', keyOwnerUserId: null },
       headers({ 'x-aegis-acting-user-email': 'tech@msp.test', 'x-aegis-action-ticket': 'MTP-1' }),
     )
     const r = row(auditInsertParams({ ...base, actor }))
-    expect(r).toMatchObject({ kind: 'api_key', keyId: KEY, email: 'tech@msp.test' })
+    expect(r).toMatchObject({ kind: 'provider', keyId: KEY, email: 'tech@msp.test' })
     expect(r.after._audit).toEqual({ key_type: 'mtp_pairing', action_ticket: 'MTP-1' })
   })
 

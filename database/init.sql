@@ -276,11 +276,11 @@ CREATE FUNCTION public.aegis_account_ticket_access(p_account_id uuid) RETURNS te
     LANGUAGE sql STABLE
     AS $$
   SELECT COALESCE(
-    (SELECT s.ticket_access
+    (SELECT COALESCE(r.ticket_access, 'own')
        FROM public.account_roles ar
-       JOIN public.aegis_role_settings s ON s.role_id = ar.role_id
+       JOIN public.roles r ON r.id = ar.role_id
       WHERE ar.account_id = p_account_id
-      ORDER BY CASE s.ticket_access WHEN 'all' THEN 3 WHEN 'team' THEN 2 ELSE 1 END DESC
+      ORDER BY CASE r.ticket_access WHEN 'all' THEN 3 WHEN 'team' THEN 2 ELSE 1 END DESC
       LIMIT 1),
     'own');
 $$;
@@ -2629,22 +2629,6 @@ CREATE TABLE public.aegis_person_embeddings (
 COMMENT ON TABLE public.aegis_person_embeddings IS 'Search vectors for people (AI search).';
 
 --
--- Name: aegis_role_settings; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.aegis_role_settings (
-    role_id uuid NOT NULL,
-    ticket_access character varying(10) DEFAULT 'own'::character varying NOT NULL,
-    CONSTRAINT aegis_role_settings_ticket_access_check CHECK (((ticket_access)::text = ANY (ARRAY[('own'::character varying)::text, ('team'::character varying)::text, ('all'::character varying)::text])))
-);
-
---
--- Name: TABLE aegis_role_settings; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.aegis_role_settings IS 'Aegis role setting: which tickets the role sees (own, team or all).';
-
---
 -- Name: ai_chat_data_access_log; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4589,40 +4573,6 @@ CREATE TABLE public.provider_access_grants (
 );
 
 --
--- Name: provider_action_log; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.provider_action_log (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    api_key_id uuid NOT NULL,
-    provider_name character varying(200),
-    provider_user_name character varying(200),
-    provider_user_email character varying(255),
-    action character varying(100) NOT NULL,
-    scope_used character varying(100),
-    resource_type character varying(50),
-    resource_id uuid,
-    resource_name character varying(500),
-    request_method character varying(10),
-    request_path character varying(500),
-    request_body_hash character varying(64),
-    response_status integer,
-    response_success boolean,
-    error_message text,
-    ip_address character varying(45),
-    user_agent text,
-    request_id character varying(100),
-    started_at timestamp with time zone DEFAULT now(),
-    completed_at timestamp with time zone,
-    duration_ms integer,
-    fields_accessed text[],
-    fields_modified text[],
-    changes_before jsonb,
-    changes_after jsonb
-);
-
---
 -- Name: provider_users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5784,13 +5734,6 @@ ALTER TABLE ONLY public.aegis_person_embeddings
     ADD CONSTRAINT aegis_person_embeddings_pkey PRIMARY KEY (person_id);
 
 --
--- Name: aegis_role_settings aegis_role_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.aegis_role_settings
-    ADD CONSTRAINT aegis_role_settings_pkey PRIMARY KEY (role_id);
-
---
 -- Name: ai_chat_data_access_log ai_chat_data_access_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6468,13 +6411,6 @@ ALTER TABLE ONLY public.projects
 
 ALTER TABLE ONLY public.provider_access_grants
     ADD CONSTRAINT provider_access_grants_pkey PRIMARY KEY (id);
-
---
--- Name: provider_action_log provider_action_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_action_log
-    ADD CONSTRAINT provider_action_log_pkey PRIMARY KEY (id);
 
 --
 -- Name: provider_users provider_users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -7974,30 +7910,6 @@ CREATE INDEX idx_provider_access_grants_active ON public.provider_access_grants 
 CREATE INDEX idx_provider_access_grants_provider ON public.provider_access_grants USING btree (provider_id);
 
 --
--- Name: idx_provider_action_log_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_action_log_key ON public.provider_action_log USING btree (api_key_id);
-
---
--- Name: idx_provider_action_log_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_action_log_org ON public.provider_action_log USING btree (organization_id);
-
---
--- Name: idx_provider_action_log_resource; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_action_log_resource ON public.provider_action_log USING btree (resource_type, resource_id);
-
---
--- Name: idx_provider_action_log_time; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_provider_action_log_time ON public.provider_action_log USING btree (started_at DESC);
-
---
 -- Name: idx_provider_users_email; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9054,13 +8966,6 @@ ALTER TABLE ONLY public.aegis_person_details
 
 ALTER TABLE ONLY public.aegis_person_embeddings
     ADD CONSTRAINT aegis_person_embeddings_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
-
---
--- Name: aegis_role_settings aegis_role_settings_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.aegis_role_settings
-    ADD CONSTRAINT aegis_role_settings_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.roles(id) ON DELETE CASCADE;
 
 --
 -- Name: ai_chat_data_access_log ai_chat_data_access_log_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10279,13 +10184,6 @@ ALTER TABLE ONLY public.provider_access_grants
 
 ALTER TABLE ONLY public.provider_access_grants
     ADD CONSTRAINT provider_access_grants_revoked_by_fkey FOREIGN KEY (revoked_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: provider_action_log provider_action_log_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.provider_action_log
-    ADD CONSTRAINT provider_action_log_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: provider_users provider_users_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

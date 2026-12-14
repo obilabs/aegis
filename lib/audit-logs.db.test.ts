@@ -6,13 +6,14 @@
  * (commitCascade, writeTicketUpdate) gets a savepoint inside it.
  *
  *   - rows land in audit_logs with the right actor for a session, a personal
- *     key, a vendor key and an MTP pairing key;
+ *     key (api_key), and a vendor or MTP pairing key (provider, core 0.5.0);
  *   - a cascade revocation is one transaction: its child rows are linked to
  *     the cascade (aegis_audit_cascades), the queue row names the parent, and
  *     a failure leaves no audit row, no link and no revoked key;
- *   - the Activity Log names people from the directory (an erased person reads
- *     "Deleted user", with no email), shows the key behind an API row, and
- *     lists the changed fields;
+ *   - the Activity Log reads names with core's read-time functions (an erased
+ *     person reads "Deleted user", with no email, also behind a personal key),
+ *     shows the provider behind a provider row, lists the changed fields and
+ *     filters by actor_type;
  *   - the chain verifies after the writes;
  *   - feature choices are core feature_flags rows.
  */
@@ -51,7 +52,7 @@ vi.mock('./db', () => {
 import { apiAuditActor, logAuditOnClient } from './audit'
 import { commitCascade } from './cascade-revoke'
 import { writeTicketUpdate } from './mtp-write'
-import { fetchActivity } from './activity-log'
+import { fetchActivity, sinceDays } from './activity-log'
 import { verifyAuditChain } from './audit-chain'
 import { featureChoices, isFeatureOn, setFeature } from './feature-flags'
 
@@ -124,7 +125,7 @@ suite('audit_logs (database)', () => {
     expect(r.actor_ip).toBe('198.51.100.7')
   })
 
-  it('a personal key row names the key, with its owner as the person', async () => {
+  it('a personal key row names the key and stores no email; the owner is read at read time', async () => {
     const k = await key('personal', 'Pat laptop', people.Pat.account)
     const id = await logAuditOnClient(db, {
       orgId,
@@ -132,11 +133,13 @@ suite('audit_logs (database)', () => {
       action: 'ticket.create', actionCategory: 'create', entityType: 'ticket',
     })
     const r = await auditRow(id)
-    expect(r).toMatchObject({ actor_type: 'api_key', actor_id: k, actor_email: people.Pat.email })
-    expect(r.changes_after._audit).toEqual({ key_type: 'personal', acting_account_id: people.Pat.account })
+    expect(r).toMatchObject({ actor_type: 'api_key', actor_id: k, actor_email: null })
+    expect(r.changes_after._audit).toEqual({ key_type: 'personal' })
+    const read = (await fetchActivity(orgId, { actor_id: k }, 10))[0]
+    expect(read).toMatchObject({ actor_type: 'api_key', actor_name: 'Pat Test', actor_email: null, provider_name: null })
   })
 
-  it('a vendor key row names the key, with the asserted person and ticket', async () => {
+  it('a vendor key row is a provider row: the key, with the asserted person and ticket', async () => {
     const k = await key('vendor', 'Printer vendor')
     const id = await logAuditOnClient(db, {
       orgId,
@@ -147,11 +150,11 @@ suite('audit_logs (database)', () => {
       action: 'ticket.create', actionCategory: 'create', entityType: 'ticket',
     })
     const r = await auditRow(id)
-    expect(r).toMatchObject({ actor_type: 'api_key', actor_id: k, actor_email: 'dana@vendor.test' })
+    expect(r).toMatchObject({ actor_type: 'provider', actor_id: k, actor_email: 'dana@vendor.test' })
     expect(r.changes_after._audit).toEqual({ key_type: 'vendor', action_ticket: 'VND-7' })
   })
 
-  it('an MTP pairing key write is audited in its transaction, naming the key and the MSP person', async () => {
+  it('an MTP pairing key write is audited in its transaction as a provider row, naming the key and the MSP person', async () => {
     const k = await key('mtp_pairing', 'Acme MSP')
     const t = await db.query(`INSERT INTO tickets (organization_id, subject, description) VALUES ($1, 'Printer', 'Jammed') RETURNING id`, [orgId])
     const result = await writeTicketUpdate(t.rows[0].id, {
@@ -162,9 +165,9 @@ suite('audit_logs (database)', () => {
       `SELECT * FROM audit_logs WHERE action = 'mtp.ticket.write' AND target_id = $1`, [t.rows[0].id],
     )).rows
     expect(r).toHaveLength(1)
-    expect(r[0]).toMatchObject({ actor_type: 'api_key', actor_id: k, actor_email: people.Mia.email })
-    // The asserted email matched a local account: it is recorded with the row.
-    expect(r[0].changes_after._audit).toEqual({ key_type: 'mtp_pairing', acting_account_id: people.Mia.account, action_ticket: 'MTP-99' })
+    expect(r[0]).toMatchObject({ actor_type: 'provider', actor_id: k, actor_email: people.Mia.email })
+    // The provider's person is recorded as reported (the email), never looked up by name.
+    expect(r[0].changes_after._audit).toEqual({ key_type: 'mtp_pairing', action_ticket: 'MTP-99' })
   })
 
   async function cascadeFixture() {
@@ -227,7 +230,7 @@ suite('audit_logs (database)', () => {
     })
   })
 
-  it('the Activity Log names people from the directory and the key behind an API row', async () => {
+  it('the Activity Log reads names at read time and the provider behind a provider row', async () => {
     const k = await key('vendor', 'Copier vendor')
     await logAuditOnClient(db, {
       orgId, userId: people.Ada.account, action: 'asset.update', actionCategory: 'update',
@@ -236,31 +239,49 @@ suite('audit_logs (database)', () => {
     })
     await logAuditOnClient(db, {
       orgId,
-      actor: { type: 'api_key', keyId: k, keyType: 'vendor', email: 'eve@copier.test', actionTicket: 'CP-1' },
+      actor: { type: 'provider', keyId: k, keyType: 'vendor', email: 'eve@copier.test', actionTicket: 'CP-1' },
       action: 'ticket.create', actionCategory: 'create', entityType: 'ticket', entityId: 'T-9',
     })
     await logAuditOnClient(db, { orgId, actor: { type: 'system' }, action: 'retention.purge', actionCategory: 'delete', entityType: 'assets' })
 
-    const rows = await fetchActivity(orgId, 1, 500)
+    const rows = await fetchActivity(orgId, { from: sinceDays(1) }, 500)
     const byAction = (a: string) => rows.find(r => r.action === a)
     expect(byAction('asset.update')).toMatchObject({
       actor_type: 'account', actor_name: 'Ada Test', actor_email: people.Ada.email,
       target_type: 'asset', target_id: 'A-1', target_name: 'Laptop', changed_fields: ['status'], outcome: 'success',
     })
     expect(rows.find(r => r.target_id === 'T-9')).toMatchObject({
-      actor_type: 'api_key', actor_name: 'eve@copier.test', provider_name: 'Copier vendor', changed_fields: null,
+      actor_type: 'provider', actor_id: k, actor_name: 'eve@copier.test', actor_email: 'eve@copier.test',
+      provider_name: 'Copier vendor', changed_fields: null,
     })
-    expect(byAction('retention.purge')).toMatchObject({ actor_type: 'system', actor_name: 'System', actor_email: '' })
+    expect(byAction('retention.purge')).toMatchObject({ actor_type: 'system', actor_name: 'System', actor_email: null })
+    // Core's reply shape: chain_seq a number, the hashes present.
+    expect(typeof byAction('asset.update')!.chain_seq).toBe('number')
+    expect(byAction('asset.update')!.record_hash).toBeTruthy()
+
+    // The actor_type filter: provider rows only.
+    const providers = await fetchActivity(orgId, { actor_type: 'provider' }, 500)
+    expect(providers.length).toBeGreaterThan(0)
+    expect(providers.every(r => r.actor_type === 'provider')).toBe(true)
+    expect(providers.some(r => r.target_id === 'T-9')).toBe(true)
   })
 
   it('the history of an erased person reads "Deleted user", without their email', async () => {
     const gone = await person('Gone')
     await logAuditOnClient(db, { orgId, userId: gone.account, action: 'kb_article.update', actionCategory: 'update', entityType: 'kb_article' })
+    const goneKey = await key('personal', 'Gone laptop', gone.account)
+    await logAuditOnClient(db, {
+      orgId, actor: { type: 'api_key', keyId: goneKey, keyType: 'personal' },
+      action: 'ticket.create', actionCategory: 'create', entityType: 'ticket', entityId: 'T-GONE',
+    })
     // Blank the person as erase_person does (the erasure itself is covered by
     // database/tests/person-erasure); the audit row keeps actor_email.
     await db.query(`UPDATE people SET deleted_at = now(), first_name = NULL, last_name = NULL, email = NULL, erased_at = now() WHERE id = $1`, [gone.person])
-    const row = (await fetchActivity(orgId, 1, 500)).find(r => r.action === 'kb_article.update')
-    expect(row).toMatchObject({ actor_type: 'account', actor_name: 'Deleted user', actor_email: '' })
+    const row = (await fetchActivity(orgId, { from: sinceDays(1) }, 500)).find(r => r.action === 'kb_article.update')
+    expect(row).toMatchObject({ actor_type: 'account', actor_name: 'Deleted user', actor_email: null })
+    // Behind their personal key too: no email of theirs was stored in the row.
+    const keyRow = (await fetchActivity(orgId, { target_id: 'T-GONE' }, 10))[0]
+    expect(keyRow).toMatchObject({ actor_type: 'api_key', actor_name: 'Deleted user', actor_email: null })
   })
 
   it('the chain verifies after the writes', async () => {

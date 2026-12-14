@@ -2,7 +2,7 @@
  * Role-Based Permission System
  *
  * Reads the caller's roles from the core tables (account_roles,
- * role_permissions, aegis_role_settings; lib/roles.ts): the union of their
+ * role_permissions, roles.ticket_access; lib/roles.ts): the union of their
  * roles' permissions and the widest ticket access.
  *
  * Permission names are the @obilabs/core list; `admin:full` grants every

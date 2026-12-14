@@ -49,9 +49,9 @@ describe('POST /api/v1/mtp/revoke — MSP self-revoke', () => {
     expect(logAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'api_key.revoke', actionCategory: 'delete', entityId: 'key-1' }),
     )
-    // The pairing key is the actor; the asserted MSP person and ticket ride with it.
+    // The provider acted through its pairing key; the asserted MSP person and ticket ride with it.
     expect(vi.mocked(logAudit).mock.calls[0][0].actor).toEqual({
-      type: 'api_key', keyId: 'key-1', keyType: 'mtp_pairing', accountId: null,
+      type: 'provider', keyId: 'key-1', keyType: 'mtp_pairing',
       email: 'tech@msp.example', actionTicket: 'MTP-123',
     })
   })

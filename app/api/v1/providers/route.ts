@@ -40,13 +40,25 @@ export async function GET(request: NextRequest) {
         GROUP BY provider_id
       ) pu ON sp.id = pu.provider_id
       LEFT JOIN (
+        -- Provider actions are core audit_logs rows with actor_type
+        -- 'provider', actor_id the vendor or MTP pairing key the firm acted
+        -- through. Counted per key, then summed per provider name (the key's
+        -- provider name, else the key's name).
         SELECT
-          provider_name,
-          COUNT(*) FILTER (WHERE started_at >= NOW() - INTERVAL '30 days') as total_actions_30d,
-          MAX(started_at) as last_activity_at
-        FROM provider_action_log
-        WHERE organization_id = $1
-        GROUP BY provider_name
+          COALESCE(d.provider_name, k.name) AS provider_name,
+          SUM(per_key.actions_30d) AS total_actions_30d,
+          MAX(per_key.last_at) AS last_activity_at
+        FROM (
+          SELECT a.actor_id,
+                 COUNT(*) FILTER (WHERE a.created_at >= NOW() - INTERVAL '30 days') AS actions_30d,
+                 MAX(a.created_at) AS last_at
+            FROM audit_logs a
+           WHERE a.organization_id = $1 AND a.actor_type = 'provider'
+           GROUP BY a.actor_id
+        ) per_key
+        JOIN api_keys k ON k.id = per_key.actor_id
+        LEFT JOIN aegis_api_key_details d ON d.api_key_id = k.id
+        GROUP BY COALESCE(d.provider_name, k.name)
       ) al ON sp.provider_name = al.provider_name
       WHERE sp.organization_id = $1
       ORDER BY sp.status ASC, sp.provider_name ASC

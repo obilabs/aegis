@@ -122,7 +122,7 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
     headers: hdr, data: { email: 'x-admin@e2e.example.com', first_name: 'X', last_name: 'Admin', role_id: adminRole.id },
   })).status()).toBe(403)
   expect((await r.patch(`/api/v1/roles/${hrRole.id}`, {
-    headers: hdr, data: { permissions: { permissions: ['admin:full'], ticket_access: 'all' } },
+    headers: hdr, data: { permissions: ['admin:full'], ticket_access: 'all' },
   })).status()).toBe(403)
   const session = await (await r.get('/api/auth/get-session')).json()
   expect((await r.post('/api/auth/admin/set-role', { headers: hdr, data: { userId: session.user.id, role: 'admin' } })).status()).toBe(403)

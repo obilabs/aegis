@@ -1,39 +1,35 @@
-import { auth } from '@/lib/auth'
-import { fetchActivity, clampDays } from '@/lib/activity-log'
-import { getOrgId, getAuthContext } from '@/lib/org'
-import { hasPermission } from '@/lib/permissions'
+import { auditLogQuery } from '@obilabs/core'
+import { fetchActivity } from '@/lib/activity-log'
+import { requirePermission } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
-import { fail, pageOf, readListQuery, serverError } from '@/lib/api-reply'
+import { badRequest, listReply, readListQuery, serverError } from '@/lib/api-reply'
 
 /**
- * GET /api/v1/audit-logs?days=30: the activity log (core audit_logs with
- * names read from the directory), newest first, `limit` (default 200) and
- * `cursor`. Needs audit:read.
+ * GET /api/v1/audit-logs: core audit_logs.list. The activity log, newest
+ * first, with names read at read time (lib/activity-log.ts). Filters are
+ * core's auditLogQuery: from, to, actor_type (account, api_key, provider,
+ * system), actor_id, action, target_type, target_id, outcome; `limit`
+ * (default 200) and `cursor`. Needs audit:read.
  */
 export async function GET(request: NextRequest) {
+  const ctx = await requirePermission(request, 'audit:read')
+  if (ctx instanceof NextResponse) return ctx
+
+  const parsed = auditLogQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams))
+  if (!parsed.success) {
+    return badRequest(
+      'The query does not match this endpoint.',
+      parsed.error.issues.map(i => ({ path: i.path.join('.'), message: i.message })),
+    )
+  }
+  const q = readListQuery(request, 200)
+  if (q instanceof NextResponse) return q
+  const { cursor: _cursor, limit: _limit, ...filters } = parsed.data
+
   try {
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (!session) {
-      return fail(401, 'unauthorized', 'Unauthorized')
-    }
-
-    const orgId = await getOrgId()
-
-    // Authorization (audit 2026-07-23): the org-wide audit log is a reporting
-    // surface (actor IPs, changed fields) — the reports:read permission required.
-    const ctx = await getAuthContext(request)
-    if (!ctx || !(await hasPermission(ctx.userId, 'audit:read'))) {
-      return fail(403, 'forbidden', 'Requires the audit:read permission')
-    }
-
-    const q = readListQuery(request, 200)
-    if (q instanceof NextResponse) return q
-    const days = clampDays(new URL(request.url).searchParams.get('days'))
-
-    // Newest first; the page's rows and one more, which says there is a next page.
-    const entries = await fetchActivity(orgId, days, q.offset + q.limit + 1)
-
-    return pageOf(entries, q)
+    // The page's rows and one more, which says there is a next page.
+    const rows = await fetchActivity(ctx.orgId, filters, q.limit + 1, q.offset)
+    return listReply(rows, q)
   } catch (error) {
     console.error('Error fetching activity log:', error)
     return serverError('Failed to fetch activity log', error)

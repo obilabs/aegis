@@ -11,7 +11,7 @@
  * It is a role setting, `ticket_access`.
  *
  * Stored on the core tables: a role's permissions are `role_permissions` rows,
- * its ticket access is `aegis_role_settings.ticket_access`, and an account
+ * its ticket access is core's `roles.ticket_access` (NULL reads as 'own'), and an account
  * holds roles through `account_roles` (lib/role-store.ts writes them). An
  * account's permissions are the union of its roles'; its ticket access is the
  * widest. In TypeScript a role reads as
@@ -37,6 +37,15 @@ export const RolePermissionsSchema = z.object({
   permissions: z.array(AegisPermissionSchema).default([]),
   ticket_access: z.enum(['own', 'team', 'all']).default('own'),
 }).strict()
+
+/**
+ * The names in a role body (core roles.create / roles.update, which accept
+ * any product's permission) that are not Aegis permissions. A role route
+ * refuses them.
+ */
+export function notAegisPermissions(names: readonly string[]): string[] {
+  return names.filter(n => !isPermission('aegis', n))
+}
 
 /** Read a stored role (jsonb) safely: unknown names are dropped. */
 export function parseRolePermissions(raw: unknown): RolePermissions {
@@ -81,8 +90,7 @@ export const roleShapeSql = (alias: string) =>
   `jsonb_build_object(
      'permissions', COALESCE((SELECT jsonb_agg(rp.permission ORDER BY rp.permission)
                                 FROM role_permissions rp WHERE rp.role_id = ${alias}.id), '[]'::jsonb),
-     'ticket_access', COALESCE((SELECT s.ticket_access FROM aegis_role_settings s
-                                 WHERE s.role_id = ${alias}.id), 'own'))`
+     'ticket_access', COALESCE(${alias}.ticket_access, 'own'))`
 
 /**
  * SQL: an account's permissions from all its roles, in the same shape.
@@ -112,8 +120,7 @@ export function canTriage(perms: Pick<UserPermissions, 'adminAccess' | 'ticketAc
 
 /** SQL twin of canTriage for a role row (`roles` alias). */
 export const roleCanTriageSql = (alias: string) =>
-  `(${roleIsAdminSql(alias)} OR EXISTS (SELECT 1 FROM aegis_role_settings s
-                                        WHERE s.role_id = ${alias}.id AND s.ticket_access = 'all'))`
+  `(${roleIsAdminSql(alias)} OR ${alias}.ticket_access = 'all')`
 
 /** SQL twin of canTriage for an account (database function aegis_account_can_triage). */
 export const accountCanTriageSql = (account: string) => `aegis_account_can_triage(${account})`

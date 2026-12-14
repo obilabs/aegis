@@ -291,18 +291,17 @@ export async function writeTicketUpdate(
     await client.query(`UPDATE tickets SET updated_at = NOW() WHERE id = $1`, [ticketId])
 
     // ---- audit, in the SAME transaction ------------------------------------
-    // The actor is the pairing key: it authenticates the FIRM. The asserted
-    // email is the firm's statement about which of its people acted, recorded
-    // verbatim in actor_email (and that person's local account, when there is
-    // one, in changes_after._audit); conflating the two would misrepresent
-    // what was actually proven.
+    // The actor is the provider (core actor_type 'provider'): actor_id is the
+    // pairing key, which authenticates the FIRM. The asserted email is the
+    // firm's statement about which of its people acted, recorded verbatim in
+    // actor_email; conflating the two would misrepresent what was actually
+    // proven.
     await logAuditOnClient(client, {
       orgId: ctx.orgId,
       actor: {
-        type: 'api_key',
+        type: 'provider',
         keyId: ctx.pairingKeyId,
         keyType: 'mtp_pairing',
-        accountId: actingUserId,
         email: ctx.actorEmail,
         actionTicket: ctx.actorTicketRef,
       },

@@ -2,32 +2,19 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import type { AuditLog } from '@obilabs/core'
 import { apiPage } from '@/lib/api-client'
 
-interface AuditEntry {
-  id: string
-  actor_type: 'account' | 'api_key' | 'system' | 'provider_user'
-  actor_name: string
-  actor_email: string
-  provider_name?: string
-  action: string
-  action_category: string
-  target_type: string | null
-  target_id: string | null
-  target_name?: string | null
-  changed_fields?: string[] | null
-  outcome: 'success' | 'failure' | 'partial' | 'blocked'
-  actor_ip?: string
-  created_at: string
-}
+/** A row of core's audit_logs.list (GET /api/v1/audit-logs). */
+type AuditEntry = AuditLog
 
-type FilterActorType = 'all' | 'account' | 'api_key' | 'provider_user' | 'system'
+type FilterActorType = 'all' | AuditEntry['actor_type']
 
 const ACTOR_LABEL: Record<AuditEntry['actor_type'], string> = {
   account: 'user',
   api_key: 'API key',
   system: 'system',
-  provider_user: 'MSP',
+  provider: 'MSP',
 }
 type FilterAction = 'all' | 'create' | 'read' | 'update' | 'delete' | 'login' | 'export'
 
@@ -44,16 +31,20 @@ export default function ActivityLogPage() {
 
   useEffect(() => {
     // The newest 200 entries of the period, as before; Export Log has them all.
-    apiPage<AuditEntry>(`/api/v1/audit-logs?days=${periodDays}&limit=200`)
+    // The actor type is core's actor_type filter, applied by the server.
+    const from = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000).toISOString()
+    const params = new URLSearchParams({ from, limit: '200' })
+    if (actorFilter !== 'all') params.set('actor_type', actorFilter)
+    apiPage<AuditEntry>(`/api/v1/audit-logs?${params}`)
       .then(page => setEntries(page.data))
       .catch(() => {})
       .finally(() => setLoading(false))
-  }, [dateRange])
+  }, [dateRange, actorFilter])
 
   const getActorTypeColor = (type: string) => {
     switch (type) {
       case 'account': return 'bg-blue-500/20 text-blue-400'
-      case 'provider_user': return 'bg-purple-500/20 text-purple-400'
+      case 'provider': return 'bg-purple-500/20 text-purple-400'
       case 'system': return 'bg-slate-500/20 text-slate-400'
       case 'api_key': return 'bg-cyan-500/20 text-cyan-400'
       default: return 'bg-slate-500/20 text-slate-400'
@@ -110,14 +101,13 @@ export default function ActivityLogPage() {
   const entityTypes = ['all', ...new Set(entries.map(e => e.target_type ?? 'other'))]
 
   const filteredEntries = entries.filter(entry => {
-    if (actorFilter !== 'all' && entry.actor_type !== actorFilter) return false
     if (actionFilter !== 'all' && entry.action !== actionFilter) return false
     if (entityFilter !== 'all' && (entry.target_type ?? 'other') !== entityFilter) return false
     if (searchQuery) {
       const query = searchQuery.toLowerCase()
       return (
         entry.actor_name.toLowerCase().includes(query) ||
-        entry.actor_email.toLowerCase().includes(query) ||
+        (entry.actor_email ?? '').toLowerCase().includes(query) ||
         entry.target_name?.toLowerCase().includes(query) ||
         entry.provider_name?.toLowerCase().includes(query)
       )
@@ -125,7 +115,7 @@ export default function ActivityLogPage() {
     return true
   })
 
-  const providerActionCount = entries.filter(e => e.actor_type === 'provider_user').length
+  const providerActionCount = entries.filter(e => e.actor_type === 'provider').length
   const failedActionCount = entries.filter(e => e.outcome !== 'success').length
 
   if (loading) {
@@ -147,7 +137,7 @@ export default function ActivityLogPage() {
         {/* A plain download link: the server builds the CSV for the chosen period,
             not just the rows this page has loaded. */}
         <a
-          href={`/api/v1/audit-logs/export?days=${periodDays}`}
+          href={`/api/v1/audit-logs/export?days=${periodDays}${actorFilter === 'all' ? '' : `&actor_type=${actorFilter}`}`}
           download
           title="Download every entry in the selected period as CSV"
           className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-medium transition-colors"
@@ -178,7 +168,7 @@ export default function ActivityLogPage() {
         </div>
         <div className="bg-slate-900 rounded-lg border border-slate-800 p-4">
           <p className="text-xs font-medium text-slate-500 uppercase">Unique Actors</p>
-          <p className="text-2xl font-bold text-blue-400 mt-1">{new Set(entries.map(e => e.actor_email)).size}</p>
+          <p className="text-2xl font-bold text-blue-400 mt-1">{new Set(entries.map(e => `${e.actor_type}:${e.actor_id ?? e.actor_email ?? ''}`)).size}</p>
           <p className="text-xs text-slate-500 mt-1">Users & providers</p>
         </div>
       </div>
@@ -231,7 +221,7 @@ export default function ActivityLogPage() {
             <option value="all">All Actors</option>
             <option value="account">Internal Users</option>
             <option value="api_key">API keys</option>
-            <option value="provider_user">Provider Users (MSP)</option>
+            <option value="provider">Providers (MSP and vendors)</option>
             <option value="system">System</option>
           </select>
 
@@ -320,7 +310,7 @@ export default function ActivityLogPage() {
                   )}
 
                   <div className="flex items-center gap-4 mt-2 text-xs text-slate-600">
-                    <span>{entry.actor_email}</span>
+                    {entry.actor_email && <span>{entry.actor_email}</span>}
                     {entry.actor_ip && (
                       <>
                         <span>•</span>
