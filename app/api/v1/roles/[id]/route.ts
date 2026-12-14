@@ -1,263 +1,130 @@
-import { auth } from '@/lib/auth'
 import { requireStaff } from '@/lib/access'
-import { query, queryOne, pool } from '@/lib/db'
-import { getOrgId } from '@/lib/org'
-import { isAdmin } from '@/lib/permissions'
-import { RolePermissionsSchema, parseRolePermissions, roleShapeSql } from '@/lib/roles'
-import { loadRolePermissions, saveRolePermissions } from '@/lib/role-store'
+import { pool } from '@/lib/db'
+import { requireAdmin } from '@/lib/require-admin'
+import { loadRolePermissions, loadRoleReply, saveRolePermissions } from '@/lib/role-store'
+import { notAegisPermissions } from '@/lib/roles'
 import { logAudit, getClientIp } from '@/lib/audit'
 import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
-import { fail, ok } from '@/lib/api-reply'
+import { badRequest, conflict, noContent, notFound, ok, readCoreBody, serverError } from '@/lib/api-reply'
 
-const UpdateRoleSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  description: z.string().max(500).optional(),
-  permissions: RolePermissionsSchema.optional(),
-})
+type Params = { params: Promise<{ id: string }> }
 
-async function requireAdmin(request: NextRequest): Promise<{ userId: string; orgId: string } | NextResponse> {
-  const session = await auth.api.getSession({ headers: request.headers })
-  if (!session) {
-    return fail(401, 'unauthorized', 'Unauthorized')
-  }
-  const orgId = await getOrgId()
-  const userIsAdmin = await isAdmin(session.user.id)
-  if (!userIsAdmin) {
-    return fail(403, 'forbidden', 'Admin access required')
-  }
-  return { userId: session.user.id, orgId }
-}
-
-/**
- * GET /api/v1/roles/[id] — get a single role with user count
- */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const guard = await requireStaff(request)
-  if (guard instanceof NextResponse) return guard
-  const session = await auth.api.getSession({ headers: request.headers })
-  if (!session) {
-    return fail(401, 'unauthorized', 'Unauthorized')
-  }
-
+/** GET /api/v1/roles/{id}: core roles.get. Staff, as the list. */
+export async function GET(request: NextRequest, { params }: Params) {
+  const ctx = await requireStaff(request)
+  if (ctx instanceof NextResponse) return ctx
   const { id } = await params
-  const orgId = await getOrgId()
-
-  const role = await queryOne<{
-    id: string
-    name: string
-    description: string | null
-    permissions: Record<string, unknown>
-    is_system: boolean
-    created_at: Date
-    updated_at: Date
-    account_count: string
-  }>(
-    `SELECT
-      r.id,
-      r.name,
-      r.description,
-      ${roleShapeSql('r')} AS permissions,
-      r.is_built_in AS is_system,
-      r.created_at,
-      r.updated_at,
-      (SELECT COUNT(*) FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
-        WHERE ar.role_id = r.id AND ac.status <> 'deleted')::text AS account_count
-    FROM roles r
-    WHERE r.id = $1 AND r.organization_id = $2`,
-    [id, orgId]
-  )
-
-  if (!role) {
-    return fail(404, 'not_found', 'Role not found')
+  try {
+    const role = await loadRoleReply(pool, id, ctx.orgId)
+    if (!role) return notFound('Role not found')
+    return ok(role)
+  } catch (error) {
+    console.error('Error fetching role:', error)
+    return serverError('Failed to fetch role', error)
   }
-
-  return ok({
-    role: {
-      id: role.id,
-      name: role.name,
-      description: role.description,
-      permissions: parseRolePermissions(role.permissions),
-      isSystem: role.is_system,
-      accountCount: parseInt(role.account_count, 10),
-      createdAt: role.created_at,
-      updatedAt: role.updated_at,
-    },
-  })
 }
 
 /**
- * PATCH /api/v1/roles/[id] — update a role's permissions
+ * PATCH /api/v1/roles/{id}: core roles.update. Administrators only.
  *
- * Built-in roles (core's owner, admin, technician, reader, member): their permissions and ticket access are set by
- * Aegis (lib/roles.ts) and cannot be changed; only the description can.
- * Custom roles: can change everything.
+ * Built-in roles (core's owner, admin, technician, reader, member): their
+ * permissions and ticket access are set by Aegis (lib/roles.ts) and cannot be
+ * changed, nor their name; only the description can. Custom roles: anything.
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const adminCheck = await requireAdmin(request)
-  if (adminCheck instanceof NextResponse) return adminCheck
-
-  const { orgId } = adminCheck
+export async function PATCH(request: NextRequest, { params }: Params) {
+  const admin = await requireAdmin(request)
+  if (admin instanceof NextResponse) return admin
+  const body = await readCoreBody(request, 'roles.update')
+  if (body instanceof NextResponse) return body
   const { id } = await params
 
-  const body = await request.json()
-  const parsed = UpdateRoleSchema.safeParse(body)
-  if (!parsed.success) {
-    return fail(400, 'invalid_request', 'Validation failed', parsed.error.flatten())
+  if (body.permissions !== undefined) {
+    const unknown = notAegisPermissions(body.permissions)
+    if (unknown.length) return badRequest('These permissions are not Aegis permissions.', unknown)
   }
-
-  const existing = await queryOne<{
-    id: string
-    is_system: boolean
-  }>(
-    'SELECT id, is_built_in AS is_system FROM roles WHERE id = $1 AND organization_id = $2',
-    [id, orgId]
-  )
-
-  if (!existing) {
-    return fail(404, 'not_found', 'Role not found')
-  }
-
-  const updates: string[] = []
-  const values: unknown[] = []
-  let paramIndex = 1
-
-  if (parsed.data.name !== undefined) {
-    if (existing.is_system) {
-      return fail(400, 'invalid_request', 'Built-in roles cannot be renamed')
-    }
-    updates.push(`name = $${paramIndex++}`)
-    values.push(parsed.data.name)
-  }
-
-  if (parsed.data.description !== undefined) {
-    updates.push(`description = $${paramIndex++}`)
-    values.push(parsed.data.description)
-  }
-
-  if (parsed.data.permissions !== undefined) {
-    if (existing.is_system) {
-      return fail(400, 'invalid_request', 'The permissions of a built-in role are set by Aegis. Create a custom role to change them.')
-    }
-  }
-
-  if (updates.length === 0 && parsed.data.permissions === undefined) {
-    return fail(400, 'invalid_request', 'No updates provided')
-  }
-
-  values.push(id, orgId)
+  if (body.name !== undefined && !body.name.trim()) return badRequest('Name cannot be empty')
+  if (Object.keys(body).length === 0) return badRequest('No updates provided')
 
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const before = await loadRolePermissions(client, id)
-    const result = await client.query(
-      `UPDATE roles SET ${updates.length ? updates.join(', ') : 'name = name'}
-       WHERE id = $${paramIndex++} AND organization_id = $${paramIndex}
-       RETURNING id, name, description, is_built_in AS is_system, created_at, updated_at`,
-      values
+    const existing = await client.query(
+      'SELECT is_built_in FROM roles WHERE id = $1 AND organization_id = $2 FOR UPDATE',
+      [id, admin.orgId],
     )
-    if (result.rows.length === 0) {
+    if (existing.rows.length === 0) {
       await client.query('ROLLBACK')
-      return fail(404, 'not_found', 'Role not found')
+      return notFound('Role not found')
     }
-    if (parsed.data.permissions !== undefined) {
-      await saveRolePermissions(client, id, parsed.data.permissions)
+    if (existing.rows[0].is_built_in) {
+      if (body.name !== undefined) {
+        await client.query('ROLLBACK')
+        return badRequest('Built-in roles cannot be renamed')
+      }
+      if (body.permissions !== undefined || body.ticket_access !== undefined) {
+        await client.query('ROLLBACK')
+        return badRequest('The permissions of a built-in role are set by Aegis. Create a custom role to change them.')
+      }
     }
-    const after = await loadRolePermissions(client, id)
+
+    const before = await loadRolePermissions(client, id)
+    const sets: string[] = ['updated_at = now()']
+    const values: unknown[] = [id, admin.orgId]
+    if (body.name !== undefined) {
+      values.push(body.name.trim())
+      sets.push(`name = $${values.length}`)
+    }
+    if (body.description !== undefined) {
+      values.push(body.description?.trim() || null)
+      sets.push(`description = $${values.length}`)
+    }
+    await client.query(`UPDATE roles SET ${sets.join(', ')} WHERE id = $1 AND organization_id = $2`, values)
+    await saveRolePermissions(client, id, { permissions: body.permissions, ticket_access: body.ticket_access })
+    const role = await loadRoleReply(client, id, admin.orgId)
     await client.query('COMMIT')
 
-    const r = { ...result.rows[0], permissions: after }
     logAudit({
-      orgId, userId: adminCheck.userId, action: 'role.update', actionCategory: 'settings',
-      entityType: 'roles', entityId: id, entityName: r.name,
+      orgId: admin.orgId, userId: admin.userId, action: 'role.update', actionCategory: 'settings',
+      entityType: 'roles', entityId: id, entityName: role.name,
       oldValues: before as unknown as Record<string, unknown>,
-      newValues: parsed.data as Record<string, unknown>,
+      newValues: body as Record<string, unknown>,
       actorIp: getClientIp(request.headers),
     })
-
-    return ok({
-      role: {
-        id: r.id,
-        name: r.name,
-        description: r.description,
-        permissions: parseRolePermissions(r.permissions),
-        isSystem: r.is_system,
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      },
-    })
+    return ok(role)
   } catch (err: unknown) {
     await client.query('ROLLBACK').catch(() => {})
-    if ((err as { code?: string })?.code === '23505') {
-      return fail(409, 'conflict', 'A role with that name already exists')
-    }
-    throw err
+    if ((err as { code?: string })?.code === '23505') return conflict('A role with that name already exists')
+    console.error('Error updating role:', err)
+    return serverError('Failed to update role', err)
   } finally {
     client.release()
   }
 }
 
 /**
- * DELETE /api/v1/roles/[id] — delete a custom role
- *
- * System roles cannot be deleted.
- * Users with this role must be reassigned first (returns error if any users have this role).
+ * DELETE /api/v1/roles/{id}: core roles.delete (204). A custom role that no
+ * account holds; built-in roles cannot be deleted. Administrators only.
  */
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const adminCheck = await requireAdmin(request)
-  if (adminCheck instanceof NextResponse) return adminCheck
-
-  const { orgId } = adminCheck
+export async function DELETE(request: NextRequest, { params }: Params) {
+  const admin = await requireAdmin(request)
+  if (admin instanceof NextResponse) return admin
   const { id } = await params
-
-  const existing = await queryOne<{
-    id: string
-    is_system: boolean
-    name: string
-  }>(
-    'SELECT id, is_built_in AS is_system, name FROM roles WHERE id = $1 AND organization_id = $2',
-    [id, orgId]
-  )
-
-  if (!existing) {
-    return fail(404, 'not_found', 'Role not found')
+  try {
+    const role = await loadRoleReply(pool, id, admin.orgId)
+    if (!role) return notFound('Role not found')
+    if (role.is_built_in) return badRequest('Built-in roles cannot be deleted')
+    if (role.account_count > 0) {
+      return conflict(`Cannot delete role "${role.name}" — ${role.account_count} user(s) still have this role. Reassign them first.`)
+    }
+    await pool.query('DELETE FROM roles WHERE id = $1 AND organization_id = $2 AND NOT is_built_in', [id, admin.orgId])
+    logAudit({
+      orgId: admin.orgId, userId: admin.userId, action: 'role.delete', actionCategory: 'delete',
+      entityType: 'roles', entityId: id, entityName: role.name,
+      actorIp: getClientIp(request.headers),
+    })
+    return noContent()
+  } catch (error) {
+    console.error('Error deleting role:', error)
+    return serverError('Failed to delete role', error)
   }
-
-  if (existing.is_system) {
-    return fail(400, 'invalid_request', 'Built-in roles cannot be deleted')
-  }
-
-  // Check if any users have this role
-  const accountCount = await queryOne<{ count: string }>(
-    `SELECT COUNT(*)::text as count FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
-      WHERE ar.role_id = $1 AND ac.organization_id = $2 AND ac.status <> 'deleted'`,
-    [id, orgId]
-  )
-
-  if (accountCount && parseInt(accountCount.count, 10) > 0) {
-    return fail(409, 'conflict', `Cannot delete role "${existing.name}" — ${accountCount.count} user(s) still have this role. Reassign them first.`)
-  }
-
-  await pool.query(
-    'DELETE FROM roles WHERE id = $1 AND organization_id = $2 AND NOT is_built_in',
-    [id, orgId]
-  )
-
-  logAudit({
-    orgId, userId: adminCheck.userId, action: 'role.delete', actionCategory: 'delete',
-    entityType: 'roles', entityId: id, entityName: existing.name,
-    actorIp: getClientIp(request.headers),
-  })
-
-  return ok({ success: true })
 }

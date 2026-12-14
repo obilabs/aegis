@@ -105,8 +105,9 @@ local build along with everything else; omit it in the inner loop.
   only Aegis needs live in side tables keyed to the core row:
   `aegis_person_details`, `aegis_account_details`,
   `aegis_account_preferences`, `aegis_organization_details` (instance id,
-  telemetry tier, settings), `aegis_role_settings` (ticket access),
-  `aegis_api_key_details`, `aegis_person_embeddings`. Never add a column or
+  telemetry tier, settings), `aegis_api_key_details`,
+  `aegis_person_embeddings`. A role's ticket access is core's
+  `roles.ticket_access` (0.5.0). Never add a column or
   trigger to a core table: the CI `check-core` job fails.
 
   **Regenerating init.sql:** build a database (core SQL + current init.sql),
@@ -335,10 +336,11 @@ the resource the route takes core's path: `/api/v1/roles`,
 `/api/v1/settings/{email,telemetry}`. The job-title, email, telemetry and
 audit-log `/verify` routes answer core's bodies
 (`app/api/v1/settings/settings.contract.test.ts`); telemetry's tier, effective
-consent and logs are Aegis's, at `/api/v1/settings/telemetry/details`. Roles,
-API keys and the audit-log list keep Aegis's fields inside the core envelope
-until core has the fields they need (ticket access, the key details in
-`aegis_api_key_details`, actor names and MSP actions). The caller's own things are
+consent and logs are Aegis's, at `/api/v1/settings/telemetry/details`. Roles
+(`app/api/v1/roles/roles.contract.test.ts`) and the audit-log list
+(`app/api/v1/audit-logs/audit-logs.contract.test.ts`) answer core's shapes
+too; API keys keep Aegis's fields inside the core envelope until core has the
+key details in `aegis_api_key_details`. The caller's own things are
 `/api/v1/me/*` (personal keys, stand-ins), `/api/v1/notes`,
 `/api/v1/notifications`, `/api/v1/dashboard/*` and `/api/v1/banners`;
 `/api/v1/people/trash`, `/api/v1/people/bulk/*` and
@@ -698,8 +700,8 @@ role. Validate with `AegisPermissionSchema` (`lib/roles.ts`). Old names
 
 **Roles.** Core's `roles`, `role_permissions` (core permission names) and
 `account_roles` (an account may hold several; the widest wins). Ticket
-access (`own` / `team` / `all`) is `aegis_role_settings.ticket_access`, not
-a permission; triage = `admin:full` or ticket access `all` (`canTriage`).
+access (`own` / `team` / `all`) is core's `roles.ticket_access` (NULL reads
+as `own`; the starting roles set it), not a permission; triage = `admin:full` or ticket access `all` (`canTriage`).
 Administrator = holds `admin:full`. The starting roles (core's built-in
 owner, admin, technician, reader, member, plus HR as an ordinary role) are
 defined once in `lib/roles.ts`; `syncBuiltInRoles` gives the built-ins those
@@ -724,10 +726,15 @@ core does not know. Audit actions are `thing.verb`
 **Audit log** is core's `audit_logs` (append-only, hash-chained by core's
 triggers). Write through `lib/audit.ts` only: `logAudit()` (fire and
 forget) or `logAuditOnClient()` inside a transaction. The actor is an
-`account`, an `api_key` (vendor and MTP pairing keys also record the asserted
-person and action ticket; build it with `apiAuditActor()`), or `system`.
-Names are never stored; the Activity Log reads them with
-`person_display_name()`. See `docs/AUDIT_LOG_INTEGRITY.md`.
+`account`, an `api_key` (personal or service key; no email stored), a
+`provider` (a vendor or MTP pairing key: actor_id the key, actor_email the
+person the provider reported, plus the action ticket; build it with
+`apiAuditActor()`), or `system`. MSP and vendor actions are ordinary
+`audit_logs` rows; there is no separate provider log. Names are never
+stored; the Activity Log (`lib/activity-log.ts`) reads them with core's
+`audit_log_actor_name()` / `audit_log_actor_email()` /
+`audit_log_provider_name()` / `audit_log_changed_fields()`. See
+`docs/AUDIT_LOG_INTEGRITY.md`.
 
 **Don't:**
 - Inline-check `permissions.includes(...)` in a v1 handler. Use

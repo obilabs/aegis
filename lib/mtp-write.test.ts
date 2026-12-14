@@ -147,7 +147,7 @@ describe('atomicity', () => {
     const { calls } = mockClient()
     await writeTicketUpdate('t-1', CTX, { comment: { body: 'done', isInternal: false } })
     const audit = find(calls, 'INSERT INTO audit_logs')!
-    expect(audit.params[1]).toBe('api_key')        // actor_type
+    expect(audit.params[1]).toBe('provider')       // actor_type (core 0.5.0)
     expect(audit.params[2]).toBe('key-1')          // actor_id = the pairing key
     expect(audit.params[4]).toBe('dana@msp.test')  // actor_email = asserted person
     expect(audit.params[6]).toBe('mtp.ticket.write')

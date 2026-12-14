@@ -12,7 +12,7 @@ A fresh install is built in two steps, in this order:
    services, ...) and its side tables keyed to the core rows
    (`aegis_person_details`, `aegis_account_details`,
    `aegis_account_preferences`, `aegis_organization_details`,
-   `aegis_role_settings`, `aegis_api_key_details`, ...).
+   `aegis_api_key_details`, ...).
 
 `docker-entrypoint.sh` does both on an empty database; nothing is run by
 hand. The CI `check-core` job fails if `init.sql` changes, drops or replaces
@@ -38,7 +38,8 @@ psql -v ON_ERROR_STOP=1 -f database/init.sql
   writes the audit row. History (tickets, approvals, ...) keeps pointing at
   the anonymised person.
 - **Roles** are core's `roles` / `role_permissions` / `account_roles`; a
-  role's ticket access (own / team / all) is `aegis_role_settings`. Core's
+  role's ticket access (own / team / all) is core's `roles.ticket_access`
+  (NULL reads as own; the starting roles set it). Core's
   triggers decide who may grant a role.
 
 ## Regenerating init.sql

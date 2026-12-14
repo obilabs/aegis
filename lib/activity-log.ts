@@ -1,80 +1,65 @@
 import { pool } from '@/lib/db'
+import type { AuditLogQuery } from '@obilabs/core'
 
 /**
- * The organisation's activity log: core audit_logs (staff, API keys, the
- * system) and MSP actions (provider_action_log) in one list, newest first.
- * Used by the Activity page and by its CSV export, so both show the same thing.
+ * The organisation's activity log: core audit_logs rows in core's auditLog
+ * reply shape, newest first. Used by GET /api/v1/audit-logs (core
+ * audit_logs.list) and by the CSV export, so both show the same thing.
  *
- * Names come from the directory, never from the audit row: an account's
- * person through core's person_display_name(), so an erased person reads
- * "Deleted user" and their email is not shown. An API key row names the
- * person behind the key (a personal key's owner, or the person a vendor or
- * MTP pairing key named) and the key itself as provider_name.
+ * Names are never stored; core's read-time functions give them:
+ * audit_log_actor_name() (an erased person reads "Deleted user", a personal
+ * key its owner, a provider the person it reported, else its key's name),
+ * audit_log_actor_email() (NULL once the person is erased),
+ * audit_log_provider_name() (the key's name on a provider row, else NULL) and
+ * audit_log_changed_fields(). MSP and vendor actions are ordinary rows with
+ * actor_type 'provider'.
  */
-export async function fetchActivity(orgId: string, days: number, limit: number) {
-  const result = await pool.query(`
-      (
-        SELECT
-          a.id,
-          a.actor_type,
-          CASE
-            WHEN a.actor_type = 'system' THEN 'System'
-            WHEN p.id IS NOT NULL THEN person_display_name(p)
-            ELSE COALESCE(NULLIF(a.actor_email, ''), k.name, 'Unknown')
-          END AS actor_name,
-          CASE WHEN p.erased_at IS NOT NULL THEN '' ELSE COALESCE(a.actor_email, '') END AS actor_email,
-          CASE WHEN a.actor_type = 'api_key' THEN COALESCE(k.name, 'API key') END AS provider_name,
-          a.action,
-          a.action_category,
-          a.target_type,
-          a.target_id,
-          a.target_name,
-          CASE WHEN a.changes_before IS NOT NULL AND a.changes_after IS NOT NULL THEN
-            ARRAY(SELECT f FROM jsonb_object_keys(a.changes_after - '_audit') f
-                   WHERE a.changes_before -> f IS DISTINCT FROM a.changes_after -> f
-                   ORDER BY f)
-          END AS changed_fields,
-          a.outcome,
-          host(a.actor_ip) AS actor_ip,
-          a.created_at
-        FROM audit_logs a
-        LEFT JOIN api_keys k ON a.actor_type = 'api_key' AND k.id = a.actor_id
-        LEFT JOIN accounts ac ON ac.id = CASE
-            WHEN a.actor_type = 'account' THEN a.actor_id
-            WHEN a.actor_type = 'api_key' THEN COALESCE(
-              CASE WHEN (a.changes_after -> '_audit' ->> 'acting_account_id') ~* '^[0-9a-f-]{36}$'
-                   THEN (a.changes_after -> '_audit' ->> 'acting_account_id')::uuid END,
-              k.account_id)
-          END
-        LEFT JOIN people p ON p.id = ac.person_id
-        WHERE a.organization_id = $1
-          AND a.created_at >= NOW() - ($2 || ' days')::interval
-      )
-      UNION ALL
-      (
-        SELECT
-          id,
-          'provider_user' as actor_type,
-          provider_user_name as actor_name,
-          provider_user_email as actor_email,
-          provider_name,
-          action,
-          scope_used as action_category,
-          resource_type as target_type,
-          resource_id::text as target_id,
-          resource_name as target_name,
-          fields_modified as changed_fields,
-          CASE WHEN response_success IS FALSE THEN 'failure' ELSE 'success' END as outcome,
-          ip_address::text as actor_ip,
-          started_at as created_at
-        FROM provider_action_log
-        WHERE organization_id = $1
-          AND started_at >= NOW() - ($2 || ' days')::interval
-      )
-      ORDER BY created_at DESC
-      LIMIT $3
-    `, [orgId, days.toString(), limit])
-  return result.rows
+export type ActivityFilters = Omit<AuditLogQuery, 'cursor' | 'limit'>
+
+export const ACTIVITY_COLUMNS = `
+  a.id, a.actor_type, a.actor_id,
+  audit_log_actor_name(a) AS actor_name,
+  audit_log_actor_email(a) AS actor_email,
+  host(a.actor_ip) AS actor_ip,
+  audit_log_provider_name(a) AS provider_name,
+  a.action, a.action_category, a.target_type, a.target_id, a.target_name,
+  a.changes_before, a.changes_after,
+  audit_log_changed_fields(a) AS changed_fields,
+  a.outcome, a.created_at, a.chain_seq, a.previous_hash, a.record_hash`
+
+export async function fetchActivity(orgId: string, filters: ActivityFilters, limit: number, offset = 0) {
+  const where: string[] = ['a.organization_id = $1']
+  const values: unknown[] = [orgId]
+  const add = (column: string, value: unknown, cast = '') => {
+    values.push(value)
+    where.push(`${column} $${values.length}${cast}`)
+  }
+  if (filters.from) add('a.created_at >=', filters.from, '::timestamptz')
+  if (filters.to) add('a.created_at <', filters.to, '::timestamptz')
+  if (filters.actor_type) add('a.actor_type =', filters.actor_type)
+  if (filters.actor_id) add('a.actor_id =', filters.actor_id, '::uuid')
+  if (filters.action) add('a.action =', filters.action)
+  if (filters.target_type) add('a.target_type =', filters.target_type)
+  if (filters.target_id) add('a.target_id =', filters.target_id)
+  if (filters.outcome) add('a.outcome =', filters.outcome)
+  values.push(limit, offset)
+  const result = await pool.query(
+    `SELECT ${ACTIVITY_COLUMNS}
+       FROM audit_logs a
+      WHERE ${where.join(' AND ')}
+      ORDER BY a.created_at DESC, a.chain_seq DESC
+      LIMIT $${values.length - 1} OFFSET $${values.length}`,
+    values,
+  )
+  // chain_seq is a bigint, which pg returns as a string; core's reply has a number.
+  return result.rows.map(r => ({ ...r, chain_seq: Number(r.chain_seq) }))
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** The start of the last `days` days, for the `from` filter. */
+export function sinceDays(days: number, now = new Date()): string {
+  return new Date(now.getTime() - days * DAY_MS).toISOString()
 }
 
 /** ?days= from the query string, kept to 1 day .. 10 years; default 7. */

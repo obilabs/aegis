@@ -8,7 +8,7 @@
 --   T03  DELETE of an account a ticket names as creator or assignee fails
 --   T04  every foreign key to organizations, people, accounts and companies
 --        is RESTRICT / NO ACTION (none SET NULL or CASCADE)
---   T05  a role's ticket_access (aegis_role_settings) drives
+--   T05  a role's ticket_access (core roles.ticket_access; NULL reads own) drives
 --        aegis_account_ticket_access and aegis_account_can_triage:
 --        admin:full -> can triage; 'all' -> can triage; 'team' -> cannot
 --   T06  only an active owner or admin grants a role; nobody grants
@@ -102,7 +102,8 @@ BEGIN
     SELECT id, 'admin:full' FROM roles WHERE organization_id = o AND name = 'admin';
   INSERT INTO roles (organization_id, name) VALUES (o, 'RR Desk') RETURNING id INTO r_desk;
   INSERT INTO roles (organization_id, name) VALUES (o, 'RR Squad') RETURNING id INTO r_squad;
-  INSERT INTO aegis_role_settings (role_id, ticket_access) VALUES (r_desk, 'all'), (r_squad, 'team');
+  UPDATE roles SET ticket_access = 'all' WHERE id = r_desk;
+  UPDATE roles SET ticket_access = 'team' WHERE id = r_squad;
 
   PERFORM pg_temp.t_grant(a_owner, 'owner', NULL);      -- the bootstrap owner
   PERFORM pg_temp.t_grant(a_adam,  'admin', a_owner);
@@ -181,7 +182,7 @@ END $$;
 
 -- ===========================================================================
 -- T05: ticket access comes from the role setting.
---      Fails if aegis_account_ticket_access stops reading aegis_role_settings
+--      Fails if aegis_account_ticket_access stops reading roles.ticket_access
 --      (Dana and Tom would read 'own'), or aegis_account_can_triage stops
 --      honouring admin:full (Adam) or 'all' (Dana), or starts letting 'team'
 --      triage (Tom).
@@ -200,7 +201,7 @@ BEGIN
   ASSERT aegis_account_ticket_access(tom) = 'team', format('T05: Squad reads %s, not team', aegis_account_ticket_access(tom));
   ASSERT NOT aegis_account_can_triage(tom), 'T05: ticket_access team triages';
 
-  ASSERT aegis_account_ticket_access(mo) = 'own', format('T05: a role with no setting reads %s, not own', aegis_account_ticket_access(mo));
+  ASSERT aegis_account_ticket_access(mo) = 'own', format('T05: a role with no ticket_access (NULL) reads %s, not own', aegis_account_ticket_access(mo));
   ASSERT NOT aegis_account_can_triage(mo), 'T05: a member triages';
 
   -- The widest of an account's roles wins.
@@ -209,7 +210,7 @@ BEGIN
   ASSERT aegis_account_can_triage(tom), 'T05: team + all does not triage';
 
   -- Changing the role's setting changes everyone holding it.
-  UPDATE aegis_role_settings SET ticket_access = 'team' WHERE role_id = pg_temp.rr_v('r_desk');
+  UPDATE roles SET ticket_access = 'team' WHERE id = pg_temp.rr_v('r_desk');
   ASSERT aegis_account_ticket_access(dana) = 'team', 'T05: the role setting change did not reach Dana';
   ASSERT NOT aegis_account_can_triage(dana), 'T05: Dana still triages after Desk became team';
   RAISE NOTICE 'T05 passed (ticket access and triage follow the role setting)';

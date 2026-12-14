@@ -67,22 +67,27 @@ type KeyType = 'personal' | 'service' | 'vendor' | 'mtp_pairing'
  *    With no account but an email (a failed sign-in for an unknown address)
  *    actor_id is NULL and actor_email holds the address tried. Neither is
  *    recorded as `system`.
- *  - `api_key`: a request made with an API key. actor_id = the key. The person
- *    behind it goes in actor_email: a personal key's owner, or for a vendor or
- *    MTP pairing key the person the caller named in X-Aegis-Acting-User-Email.
- *    The key type, that person's account (when there is one) and the
- *    X-Aegis-Action-Ticket go in changes_after._audit.
+ *  - `api_key`: a request made with a personal or service key. actor_id = the
+ *    key; no email is stored. Core's audit_log_actor_name() reads a personal
+ *    key's owner from api_keys.account_id at read time, so an erased owner
+ *    reads "Deleted user" and no email of theirs sits in the row.
+ *  - `provider` (core 0.5.0): an outside firm acting through a vendor or MTP
+ *    pairing key. actor_id = the key (core checks it is a vendor or
+ *    mtp_pairing key of the row's organization); actor_email = the person the
+ *    caller named in X-Aegis-Acting-User-Email, as reported. The firm's
+ *    person is not looked up or stored by name.
+ *  The key type and, for a provider, the X-Aegis-Action-Ticket go in
+ *  changes_after._audit.
  *  - `system`: Aegis itself (retention purge, scheduled work).
  */
 export type AuditActor =
   | { type: 'account'; accountId: string | null; email?: string | null }
+  | { type: 'api_key'; keyId: string; keyType: 'personal' | 'service' }
   | {
-      type: 'api_key'
+      type: 'provider'
       keyId: string
-      keyType: KeyType
-      /** The person's account: a personal key's owner, or the account the asserted email belongs to. */
-      accountId?: string | null
-      /** The asserted acting person (vendor / MTP pairing keys). */
+      keyType: 'vendor' | 'mtp_pairing'
+      /** The asserted acting person, as the provider reported them. */
       email?: string | null
       actionTicket?: string | null
     }
@@ -134,15 +139,16 @@ export function apiAuditActor(
   if (ctx.authMethod !== 'aegis_bearer' || !ctx.keyId || !ctx.keyType) {
     return { type: 'account', accountId: ctx.userId }
   }
-  const asserted = ctx.keyType === 'vendor' || ctx.keyType === 'mtp_pairing'
-  return {
-    type: 'api_key',
-    keyId: ctx.keyId,
-    keyType: ctx.keyType,
-    accountId: ctx.keyType === 'personal' ? ctx.keyOwnerUserId ?? null : null,
-    email: asserted ? headers?.get('x-aegis-acting-user-email')?.trim() || null : null,
-    actionTicket: asserted ? headers?.get('x-aegis-action-ticket')?.trim() || null : null,
+  if (ctx.keyType === 'vendor' || ctx.keyType === 'mtp_pairing') {
+    return {
+      type: 'provider',
+      keyId: ctx.keyId,
+      keyType: ctx.keyType,
+      email: headers?.get('x-aegis-acting-user-email')?.trim() || null,
+      actionTicket: headers?.get('x-aegis-action-ticket')?.trim() || null,
+    }
   }
+  return { type: 'api_key', keyId: ctx.keyId, keyType: ctx.keyType }
 }
 
 /**
@@ -150,9 +156,10 @@ export function apiAuditActor(
  * hash_version, previous_hash, record_hash, created_at) are absent: core's
  * BEFORE INSERT trigger sets them and is the only thing entitled to.
  *
- * $2 actor kind ('account' | 'api_key' | 'system'), $3 the key id, $4 the
- * account to look up (session account, personal-key owner or the acting
- * person's account), $5 an email given by the caller. actor_ip goes through
+ * $2 actor kind ('account' | 'api_key' | 'provider' | 'system'), $3 the key
+ * id, $4 the account to look up (a session's account), $5 an email given by
+ * the caller (an account's, or a provider's reported person). An api_key row
+ * stores no email: core reads the key's owner at read time. actor_ip goes through
  * aegis_inet_or_null: a forwarded-for header is whatever the client sent.
  */
 export const AUDIT_INSERT_SQL = `INSERT INTO audit_logs (
@@ -160,12 +167,13 @@ export const AUDIT_INSERT_SQL = `INSERT INTO audit_logs (
      action, action_category, target_type, target_id, target_name,
      changes_before, changes_after, outcome)
    SELECT $1,
-          CASE WHEN $2::text = 'api_key' THEN 'api_key'
+          CASE WHEN $2::text IN ('api_key', 'provider') THEN $2::text
                WHEN $2::text = 'account' AND (ac.id IS NOT NULL OR $5::text IS NOT NULL) THEN 'account'
                ELSE 'system' END,
-          CASE WHEN $2::text = 'api_key' THEN $3::uuid
+          CASE WHEN $2::text IN ('api_key', 'provider') THEN $3::uuid
                WHEN $2::text = 'account' THEN ac.id END,
-          CASE WHEN $2::text = 'system' THEN NULL ELSE COALESCE($5::text, ac.email) END,
+          CASE WHEN $2::text = 'account' THEN COALESCE($5::text, ac.email)
+               WHEN $2::text = 'provider' THEN $5::text END,
           aegis_inet_or_null($6),
           $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14
      FROM (SELECT 1) AS one
@@ -178,11 +186,8 @@ export function auditInsertParams(opts: AuditOptions & { actorEmail?: string | n
     ?? (opts.userId ? { type: 'account', accountId: opts.userId, email: opts.actorEmail ?? null } : { type: 'system' })
 
   const context: Record<string, unknown> = {}
-  if (actor.type === 'api_key') {
-    context.key_type = actor.keyType
-    if (actor.accountId) context.acting_account_id = actor.accountId
-    if (actor.actionTicket) context.action_ticket = actor.actionTicket
-  }
+  if (actor.type === 'api_key' || actor.type === 'provider') context.key_type = actor.keyType
+  if (actor.type === 'provider' && actor.actionTicket) context.action_ticket = actor.actionTicket
   if (opts.errorMessage) context.error = opts.errorMessage
   const after = Object.keys(context).length > 0
     ? { ...(opts.newValues ?? {}), _audit: context }
@@ -191,9 +196,10 @@ export function auditInsertParams(opts: AuditOptions & { actorEmail?: string | n
   return [
     opts.orgId,
     actor.type,
-    actor.type === 'api_key' ? actor.keyId : null,
-    actor.type === 'system' ? null : uuidOrNull(actor.accountId),
-    actor.type === 'system' ? null : actor.email ?? opts.actorEmail ?? null,
+    actor.type === 'api_key' || actor.type === 'provider' ? actor.keyId : null,
+    actor.type === 'account' ? uuidOrNull(actor.accountId) : null,
+    actor.type === 'account' ? actor.email ?? opts.actorEmail ?? null
+      : actor.type === 'provider' ? actor.email ?? null : null,
     opts.actorIp || null,
     opts.action,
     opts.actionCategory,

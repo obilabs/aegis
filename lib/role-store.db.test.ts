@@ -57,7 +57,13 @@ suite('role store (database)', () => {
       const stored = await loadRolePermissions(db, await roleId(def.name))
       expect([...stored.permissions].sort()).toEqual([...def.permissions].sort())
       expect(stored.ticket_access).toBe(def.ticket_access)
+      // Stored on core's roles.ticket_access (0.5.0), set explicitly for every starting role.
+      const col = await db.query(`SELECT ticket_access FROM roles WHERE id = $1`, [await roleId(def.name)])
+      expect(col.rows[0].ticket_access).toBe(def.ticket_access)
     }
+    // The Aegis side table is gone: core holds the setting.
+    const side = await db.query(`SELECT to_regclass('public.aegis_role_settings') AS t`)
+    expect(side.rows[0].t).toBeNull()
     // Fails if the sync rewrites rows that already match (startup would then
     // churn role_permissions on every boot).
     expect(await syncBuiltInRoles(db, orgId)).toEqual([])

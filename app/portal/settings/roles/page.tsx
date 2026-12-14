@@ -13,7 +13,7 @@ import {
   LockClosedIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline'
-import { AEGIS_PERMISSIONS, type AegisPermission } from '@obilabs/core'
+import { AEGIS_PERMISSIONS, type AegisPermission, type Role } from '@obilabs/core'
 import { GRANTABLE_PERMISSIONS } from '@/lib/roles'
 import { api, apiAll, messageOf } from '@/lib/api-client'
 
@@ -33,23 +33,20 @@ const TICKET_ACCESS_OPTIONS = [
   { value: 'all', label: 'All', description: 'Can see all tickets in the organization' },
 ] as const
 
+type TicketAccess = 'own' | 'team' | 'all'
+
 interface RolePermissions {
   permissions: AegisPermission[]
-  ticket_access: 'own' | 'team' | 'all'
+  ticket_access: TicketAccess
 }
 
-const isAdminRole = (p: RolePermissions) => p.permissions.includes('admin:full')
-
-interface Role {
-  id: string
-  name: string
-  description: string | null
-  permissions: RolePermissions
-  isSystem: boolean
-  accountCount: number
-  createdAt: string
-  updatedAt: string
-}
+/** A role as /api/v1/roles serves it: core's role shape. */
+const isAdminRole = (r: { permissions: readonly string[] }) => r.permissions.includes('admin:full')
+/** A role without ticket access set (NULL) sees its own tickets. */
+const accessOf = (r: Pick<Role, 'ticket_access'>): TicketAccess => r.ticket_access ?? 'own'
+/** The role's permissions that Aegis knows. */
+const aegisPermissionsOf = (r: Pick<Role, 'permissions'>): AegisPermission[] =>
+  r.permissions.filter((p): p is AegisPermission => p in AEGIS_PERMISSIONS)
 
 export default function RolesPage() {
   const [roles, setRoles] = useState<Role[]>([])
@@ -96,36 +93,35 @@ export default function RolesPage() {
   }
 
   const handlePermissionToggle = async (permission: AegisPermission) => {
-    if (!selectedRole || selectedRole.isSystem) return
-    const perms = selectedRole.permissions
-    const next = perms.permissions.includes(permission)
-      ? perms.permissions.filter(p => p !== permission)
-      : [...perms.permissions, permission]
-    await updateRole(selectedRole.id, { permissions: { ...perms, permissions: next } })
+    if (!selectedRole || selectedRole.is_built_in) return
+    const held = selectedRole.permissions
+    const next = held.includes(permission)
+      ? held.filter(p => p !== permission)
+      : [...held, permission]
+    await updateRole(selectedRole.id, { permissions: next })
   }
 
   const handleTicketAccessChange = async (access: 'own' | 'team' | 'all') => {
-    if (!selectedRole || selectedRole.isSystem) return
-    const newPerms = { ...selectedRole.permissions, ticket_access: access }
-    await updateRole(selectedRole.id, { permissions: newPerms })
+    if (!selectedRole || selectedRole.is_built_in) return
+    await updateRole(selectedRole.id, { ticket_access: access })
   }
 
   const handleAdminToggle = async () => {
-    if (!selectedRole || selectedRole.isSystem) return
-    const perms = selectedRole.permissions
-    const next: AegisPermission[] = isAdminRole(perms)
-      ? perms.permissions.filter(p => p !== 'admin:full')
-      : [...perms.permissions, 'admin:full']
-    await updateRole(selectedRole.id, { permissions: { ...perms, permissions: next } })
+    if (!selectedRole || selectedRole.is_built_in) return
+    const held = selectedRole.permissions
+    const next = isAdminRole(selectedRole)
+      ? held.filter(p => p !== 'admin:full')
+      : [...held, 'admin:full' as const]
+    await updateRole(selectedRole.id, { permissions: next })
   }
 
-  const updateRole = async (roleId: string, updates: Partial<{ name: string; description: string; permissions: RolePermissions }>) => {
+  const updateRole = async (roleId: string, updates: Partial<{ name: string; description: string; permissions: Role['permissions']; ticket_access: TicketAccess }>) => {
     setSaving(true)
     setError(null)
     try {
-      const data = await api<{ role: Partial<Role> }>(`/api/v1/roles/${roleId}`, { method: 'PATCH', json: updates })
-      setRoles(prev => prev.map(r => r.id === roleId ? { ...r, ...data.role } : r))
-      setSelectedRole(prev => prev?.id === roleId ? { ...prev, ...data.role } : prev)
+      const role = await api<Role>(`/api/v1/roles/${roleId}`, { method: 'PATCH', json: updates })
+      setRoles(prev => prev.map(r => r.id === roleId ? role : r))
+      setSelectedRole(prev => prev?.id === roleId ? role : prev)
     } catch (err) {
       setError(messageOf(err, 'Failed to update role'))
     } finally {
@@ -141,16 +137,17 @@ export default function RolesPage() {
     setSaving(true)
     setError(null)
     try {
-      const data = await api<{ role: Role }>('/api/v1/roles', {
+      const role = await api<Role>('/api/v1/roles', {
         method: 'POST',
         json: {
           name: newRoleName.trim(),
           description: newRoleDescription.trim() || undefined,
-          permissions: newRolePermissions,
+          permissions: newRolePermissions.permissions,
+          ticket_access: newRolePermissions.ticket_access,
         },
       })
-      setRoles(prev => [...prev, data.role])
-      setSelectedRole(data.role)
+      setRoles(prev => [...prev, role])
+      setSelectedRole(role)
       setShowCreateForm(false)
       setNewRoleName('')
       setNewRoleDescription('')
@@ -323,22 +320,22 @@ export default function RolesPage() {
                 >
                   <div className="flex items-center gap-3">
                     <div className={`w-3 h-3 rounded-full ${
-                      isAdminRole(role.permissions) ? 'bg-red-500' :
-                      role.permissions.ticket_access === 'all' ? 'bg-blue-500' :
-                      role.permissions.ticket_access === 'team' ? 'bg-purple-500' :
+                      isAdminRole(role) ? 'bg-red-500' :
+                      accessOf(role) === 'all' ? 'bg-blue-500' :
+                      accessOf(role) === 'team' ? 'bg-purple-500' :
                       'bg-slate-500'
                     }`} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <p className="font-medium text-slate-200 truncate">{role.name}</p>
-                        {role.isSystem && (
+                        {role.is_built_in && (
                           <LockClosedIcon className="h-3 w-3 text-slate-500 flex-shrink-0" title="Built-in role" />
                         )}
                       </div>
                       <p className="text-xs text-slate-500 truncate">{role.description}</p>
                     </div>
                     <div className="text-right flex-shrink-0">
-                      <p className="text-sm text-slate-300">{role.accountCount}</p>
+                      <p className="text-sm text-slate-300">{role.account_count}</p>
                       <p className="text-xs text-slate-500">users</p>
                     </div>
                   </div>
@@ -358,7 +355,7 @@ export default function RolesPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h2 className="text-xl font-bold text-slate-100">{selectedRole.name}</h2>
-                      {selectedRole.isSystem && (
+                      {selectedRole.is_built_in && (
                         <span className="px-2 py-0.5 text-xs bg-slate-700 text-slate-400 rounded">
                           Built-in
                         </span>
@@ -366,7 +363,7 @@ export default function RolesPage() {
                     </div>
                     <p className="text-slate-400 mt-1">{selectedRole.description || 'No description'}</p>
                   </div>
-                  {!selectedRole.isSystem && (
+                  {!selectedRole.is_built_in && (
                     <button
                       onClick={() => handleDeleteRole(selectedRole.id)}
                       disabled={saving}
@@ -380,21 +377,21 @@ export default function RolesPage() {
                 <div className="flex items-center gap-6 mt-3 text-sm">
                   <div className="flex items-center gap-2">
                     <UserGroupIcon className="h-4 w-4 text-slate-500" />
-                    <span className="text-slate-300">{selectedRole.accountCount} users</span>
+                    <span className="text-slate-300">{selectedRole.account_count} users</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <ShieldCheckIcon className="h-4 w-4 text-slate-500" />
                     <span className="text-slate-300">
-                      {isAdminRole(selectedRole.permissions) ? 'All permissions' : `${selectedRole.permissions.permissions.length} permissions`}
+                      {isAdminRole(selectedRole) ? 'All permissions' : `${selectedRole.permissions.length} permissions`}
                     </span>
                   </div>
                   <span className={`px-2 py-0.5 text-xs rounded ${
-                    selectedRole.permissions.ticket_access === 'all' ? 'bg-blue-500/20 text-blue-400' :
-                    selectedRole.permissions.ticket_access === 'team' ? 'bg-purple-500/20 text-purple-400' :
+                    accessOf(selectedRole) === 'all' ? 'bg-blue-500/20 text-blue-400' :
+                    accessOf(selectedRole) === 'team' ? 'bg-purple-500/20 text-purple-400' :
                     'bg-slate-700 text-slate-400'
                   }`}>
-                    {selectedRole.permissions.ticket_access === 'all' ? 'All Tickets' :
-                     selectedRole.permissions.ticket_access === 'team' ? 'Team Tickets' :
+                    {accessOf(selectedRole) === 'all' ? 'All Tickets' :
+                     accessOf(selectedRole) === 'team' ? 'Team Tickets' :
                      'Own Tickets'}
                   </span>
                 </div>
@@ -413,7 +410,7 @@ export default function RolesPage() {
                       <ChevronRightIcon className="h-4 w-4 text-slate-400" />
                     )}
                     <span className="font-semibold text-slate-100">Permissions</span>
-                    {selectedRole.isSystem && (
+                    {selectedRole.is_built_in && (
                       <LockClosedIcon className="h-3 w-3 text-slate-500" title="Set by Aegis on built-in roles" />
                     )}
                   </div>
@@ -421,13 +418,13 @@ export default function RolesPage() {
 
                 {expandedSections.has('permissions') && (
                   <div className="space-y-2 pl-6">
-                    {shownPermissions(selectedRole.permissions.permissions).map(name => {
-                      const isGranted = isAdminRole(selectedRole.permissions) || selectedRole.permissions.permissions.includes(name)
+                    {shownPermissions(aegisPermissionsOf(selectedRole)).map(name => {
+                      const isGranted = isAdminRole(selectedRole) || selectedRole.permissions.includes(name)
                       return (
                         <button
                           key={name}
                           onClick={() => handlePermissionToggle(name)}
-                          disabled={saving || selectedRole.isSystem || isAdminRole(selectedRole.permissions)}
+                          disabled={saving || selectedRole.is_built_in || isAdminRole(selectedRole)}
                           className={`w-full flex items-center gap-3 p-2.5 rounded-lg text-left transition-colors disabled:opacity-50 ${
                             isGranted ? 'bg-brand-500/10 hover:bg-brand-500/20' : 'bg-slate-900/50 hover:bg-slate-800'
                           }`}
@@ -463,7 +460,7 @@ export default function RolesPage() {
                       <ChevronRightIcon className="h-4 w-4 text-slate-400" />
                     )}
                     <span className="font-semibold text-slate-100">Ticket Access</span>
-                    {selectedRole.isSystem && (
+                    {selectedRole.is_built_in && (
                       <LockClosedIcon className="h-3 w-3 text-slate-500" title="Set by Aegis on built-in roles" />
                     )}
                   </div>
@@ -472,15 +469,15 @@ export default function RolesPage() {
                 {expandedSections.has('access') && (
                   <div className="space-y-2 pl-6">
                     {TICKET_ACCESS_OPTIONS.map(opt => {
-                      const isSelected = selectedRole.permissions.ticket_access === opt.value
+                      const isSelected = accessOf(selectedRole) === opt.value
                       return (
                         <button
                           key={opt.value}
                           onClick={() => handleTicketAccessChange(opt.value as 'own' | 'team' | 'all')}
-                          disabled={saving || selectedRole.isSystem}
+                          disabled={saving || selectedRole.is_built_in}
                           className={`w-full flex items-center gap-3 p-2.5 rounded-lg text-left transition-colors disabled:opacity-50 ${
                             isSelected ? 'bg-brand-500/10 border border-brand-500/30' : 'bg-slate-900/50 hover:bg-slate-800 border border-transparent'
-                          } ${selectedRole.isSystem ? 'cursor-not-allowed' : ''}`}
+                          } ${selectedRole.is_built_in ? 'cursor-not-allowed' : ''}`}
                         >
                           <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
                             isSelected ? 'border-brand-500' : 'border-slate-600'
@@ -511,7 +508,7 @@ export default function RolesPage() {
                       <ChevronRightIcon className="h-4 w-4 text-slate-400" />
                     )}
                     <span className="font-semibold text-slate-100">Administrator</span>
-                    {selectedRole.isSystem && (
+                    {selectedRole.is_built_in && (
                       <LockClosedIcon className="h-3 w-3 text-slate-500" title="Set by Aegis on built-in roles" />
                     )}
                   </div>
@@ -521,23 +518,23 @@ export default function RolesPage() {
                   <div className="pl-6">
                     <button
                       onClick={handleAdminToggle}
-                      disabled={saving || selectedRole.isSystem}
+                      disabled={saving || selectedRole.is_built_in}
                       className={`w-full flex items-center gap-3 p-2.5 rounded-lg text-left transition-colors disabled:opacity-50 ${
-                        isAdminRole(selectedRole.permissions)
+                        isAdminRole(selectedRole)
                           ? 'bg-red-500/10 hover:bg-red-500/20'
                           : 'bg-slate-900/50 hover:bg-slate-800'
-                      } ${selectedRole.isSystem ? 'cursor-not-allowed' : ''}`}
+                      } ${selectedRole.is_built_in ? 'cursor-not-allowed' : ''}`}
                     >
                       <div className={`w-10 h-5 rounded-full relative transition-colors ${
-                        isAdminRole(selectedRole.permissions) ? 'bg-red-500' : 'bg-slate-600'
+                        isAdminRole(selectedRole) ? 'bg-red-500' : 'bg-slate-600'
                       }`}>
                         <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-                          isAdminRole(selectedRole.permissions) ? 'translate-x-5' : 'translate-x-0.5'
+                          isAdminRole(selectedRole) ? 'translate-x-5' : 'translate-x-0.5'
                         }`} />
                       </div>
                       <div>
-                        <p className={`text-sm ${isAdminRole(selectedRole.permissions) ? 'text-red-400' : 'text-slate-400'}`}>
-                          {isAdminRole(selectedRole.permissions) ? 'Administrator' : 'Not an administrator'}
+                        <p className={`text-sm ${isAdminRole(selectedRole) ? 'text-red-400' : 'text-slate-400'}`}>
+                          {isAdminRole(selectedRole) ? 'Administrator' : 'Not an administrator'}
                         </p>
                         <p className="text-xs text-slate-500">
                           {AEGIS_PERMISSIONS['admin:full']} (<code>admin:full</code>)

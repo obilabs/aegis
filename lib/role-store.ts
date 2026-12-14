@@ -1,6 +1,6 @@
 /**
- * Roles on the core tables: `roles`, `role_permissions`, `account_roles`,
- * plus Aegis's `aegis_role_settings` (ticket access). Every write to a role's
+ * Roles on the core tables: `roles` (with core's `ticket_access`; NULL reads
+ * as 'own'), `role_permissions` and `account_roles`. Every write to a role's
  * permissions or to a grant goes through here.
  *
  * Core enforces the grant rules in the database: only an active owner or
@@ -11,33 +11,65 @@
  */
 import type { PoolClient } from 'pg'
 import { pool } from '@/lib/db'
-import { STARTING_ROLES, parseRolePermissions, roleShapeSql, type RolePermissions } from '@/lib/roles'
+import { STARTING_ROLES, parseRolePermissions, roleShapeSql, type RolePermissions, type TicketAccess } from '@/lib/roles'
 
 type Db = Pick<PoolClient, 'query'>
 
 /**
- * Make a role's stored permissions and ticket access equal `next`. Only the
- * difference is written, so saving an unchanged role changes no row.
+ * Make a role's stored permissions and ticket access equal `next`; a field
+ * left out is not touched. Only the difference is written, so saving an
+ * unchanged role changes no row. ticket_access is core's roles.ticket_access:
+ * NULL reads as 'own', and every starting role sets it explicitly.
  */
-export async function saveRolePermissions(db: Db, roleId: string, next: RolePermissions): Promise<boolean> {
-  const want = [...new Set(next.permissions)]
-  const removed = await db.query(
-    `DELETE FROM role_permissions WHERE role_id = $1 AND NOT (permission = ANY ($2::text[]))`,
-    [roleId, want],
+export async function saveRolePermissions(
+  db: Db,
+  roleId: string,
+  next: { permissions?: readonly string[]; ticket_access?: TicketAccess | null },
+): Promise<boolean> {
+  let changed = 0
+  if (next.permissions !== undefined) {
+    const want = [...new Set(next.permissions)]
+    const removed = await db.query(
+      `DELETE FROM role_permissions WHERE role_id = $1 AND NOT (permission = ANY ($2::text[]))`,
+      [roleId, want],
+    )
+    const added = await db.query(
+      `INSERT INTO role_permissions (role_id, permission)
+       SELECT $1, p FROM unnest($2::text[]) AS p
+       ON CONFLICT DO NOTHING`,
+      [roleId, want],
+    )
+    changed += (removed.rowCount ?? 0) + (added.rowCount ?? 0)
+  }
+  if (next.ticket_access !== undefined) {
+    const access = await db.query(
+      `UPDATE roles SET ticket_access = $2 WHERE id = $1 AND ticket_access IS DISTINCT FROM $2`,
+      [roleId, next.ticket_access],
+    )
+    changed += access.rowCount ?? 0
+  }
+  return changed > 0
+}
+
+/**
+ * The columns of core's role reply (CORE_ENDPOINTS roles.*) for a `roles`
+ * alias: permissions as names, ticket_access as stored (NULL allowed),
+ * account_count from core's role_account_count().
+ */
+export const roleReplyColumns = (alias: string) =>
+  `${alias}.id, ${alias}.name, ${alias}.description, ${alias}.is_built_in,
+   COALESCE((SELECT array_agg(rp.permission ORDER BY rp.permission)
+               FROM role_permissions rp WHERE rp.role_id = ${alias}.id), '{}'::text[]) AS permissions,
+   ${alias}.ticket_access, role_account_count(${alias}.id) AS account_count,
+   ${alias}.created_at, ${alias}.updated_at`
+
+/** One role of the organization in core's reply shape, or null. */
+export async function loadRoleReply(db: Db, roleId: string, orgId: string) {
+  const r = await db.query(
+    `SELECT ${roleReplyColumns('r')} FROM roles r WHERE r.id = $1 AND r.organization_id = $2`,
+    [roleId, orgId],
   )
-  const added = await db.query(
-    `INSERT INTO role_permissions (role_id, permission)
-     SELECT $1, p FROM unnest($2::text[]) AS p
-     ON CONFLICT DO NOTHING`,
-    [roleId, want],
-  )
-  const access = await db.query(
-    `INSERT INTO aegis_role_settings (role_id, ticket_access) VALUES ($1, $2)
-     ON CONFLICT (role_id) DO UPDATE SET ticket_access = EXCLUDED.ticket_access
-       WHERE aegis_role_settings.ticket_access IS DISTINCT FROM EXCLUDED.ticket_access`,
-    [roleId, next.ticket_access],
-  )
-  return (removed.rowCount ?? 0) + (added.rowCount ?? 0) + (access.rowCount ?? 0) > 0
+  return r.rows[0] ?? null
 }
 
 /** A role's stored permissions and ticket access. */

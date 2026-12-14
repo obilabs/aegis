@@ -25,11 +25,12 @@ test('accounts:write without admin cannot grant roles, to others or to itself', 
     data: {
       name: 'E2E User Manager',
       description: 'accounts:write permission, not an administrator',
-      permissions: { permissions: ['accounts:read', 'accounts:write'], ticket_access: 'all' },
+      permissions: ['accounts:read', 'accounts:write'],
+      ticket_access: 'all',
     },
   })
   expect(roleRes.status(), await roleRes.text()).toBe(201)
-  const managerRoleId = (await roleRes.json()).data.role.id
+  const managerRoleId = (await roleRes.json()).data.id
 
   const roles = (await (await admin.request.get('/api/v1/roles')).json()).data as Array<{
     id: string
