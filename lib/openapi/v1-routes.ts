@@ -231,7 +231,7 @@ const directory: Array<{ method: 'get' | 'post' | 'patch' | 'put' | 'delete'; pa
   { method: 'get', path: '/api/v1/companies/{id}/address', tag: 'People', summary: "A company's address", description: 'Staff. Read from the company site (core locations).' },
   { method: 'put', path: '/api/v1/companies/{id}/address', tag: 'People', summary: "Set a company's address", description: 'Staff. Writes the company site.' },
   { method: 'get', path: '/api/v1/departments', tag: 'People', summary: 'List departments (core departments.list)', description: 'Staff. Active departments; build the tree from parent_id.' },
-  { method: 'post', path: '/api/v1/departments', tag: 'People', summary: 'Create a department (core departments.create)', description: 'Staff.' },
+  { method: 'post', path: '/api/v1/departments', tag: 'People', summary: 'Create a department (core departments.create)', description: 'departments:write.' },
   { method: 'patch', path: '/api/v1/departments/{id}', tag: 'People', summary: 'Update a department (core departments.update)', description: 'departments:write.' },
   { method: 'delete', path: '/api/v1/departments/{id}', tag: 'People', summary: 'Delete a department (core departments.delete)', description: 'departments:delete. Refused while it has sub-departments.' },
   { method: 'get', path: '/api/v1/accounts', tag: 'Accounts', summary: 'List accounts (core accounts.list)', description: 'Staff. status (repeatable) and assignable=true.' },

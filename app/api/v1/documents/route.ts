@@ -1,5 +1,5 @@
 import { toSafeHtml } from '@/lib/article-render'
-import { requireStaff, requireUser } from '@/lib/access'
+import { requirePermission, requireUser } from '@/lib/access'
 import { folderAccess, folderAccessFilter } from '@/lib/folder-access'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'documents:write')
   if (guard instanceof NextResponse) return guard
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {

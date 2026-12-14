@@ -159,6 +159,7 @@ export const GRANTABLE_PERMISSIONS = [
   'credentials:delete',
   'licenses:read',
   'documents:write',
+  'documents:delete',
   'reports:read',
   'audit:read',
   'settings:read',
@@ -202,11 +203,12 @@ export const STARTING_ROLES: readonly RoleDefinition[] = [
   },
   {
     name: 'technician',
-    description: 'Does the day-to-day work: tickets, knowledge base, assets and the credential vault.',
+    description: 'Does the day-to-day work: tickets, knowledge base, documents, assets and the credential vault.',
     is_built_in: true,
     permissions: [
       'tickets:read', 'tickets:write', 'tickets:delete',
       'kb:read', 'kb:write', 'kb:delete',
+      'documents:write', 'documents:delete',
       'assets:read', 'assets:write', 'assets:delete',
       'people:read', 'people:write',
       'companies:read',
