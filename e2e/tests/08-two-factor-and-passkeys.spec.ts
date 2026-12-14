@@ -167,11 +167,13 @@ test('two-factor turns on from My Account, sign-in then asks for a code, and it 
   await page.waitForURL(/\/portal\/dashboard/, { timeout: 30_000 })
   await expectPortalRendered(page)
 
-  // A sign-in code by email does not skip the second factor.
+  // A sign-in code by email does not skip the second factor, and the answer
+  // reads like any wrong code (it does not say two-factor is on).
   await signOutHere(page)
   await page.goto('/portal/login')
   const otp = await pageFetch(page, '/api/auth/sign-in/email-otp', { email: ADMIN.email, otp: '000000' })
-  expect(otp.status, otp.text).toBe(403)
+  expect(otp.status, otp.text).toBe(400)
+  expect(otp.text).toContain('Invalid OTP')
   await submitPassword(page)
   await page.waitForURL(/\/portal\/two-factor/, { timeout: 30_000 })
   await page.locator('#code').fill(await freshCode())
