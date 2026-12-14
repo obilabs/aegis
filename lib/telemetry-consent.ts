@@ -24,7 +24,7 @@
  * runtime. The cost of re-reading `process.env` is negligible.
  */
 
-import { query, queryOne } from '@/lib/db'
+import { pool, query, queryOne } from '@/lib/db'
 
 export type EffectiveSource = 'env' | 'db' | 'default'
 export type EffectiveState = 'on' | 'off'
@@ -107,11 +107,13 @@ export async function setTelemetryEnabled(
     : newValue ? 'enabled'
     : 'disabled'
 
-  // Atomic update + log append. If either fails, both roll back.
-  // pg-pool handles a single client across the transaction.
-  await query('BEGIN')
+  // Atomic update + log append on one client: BEGIN and COMMIT through the
+  // shared pool could land on different connections, leaving the setting
+  // changed without its log row.
+  const client = await pool.connect()
   try {
-    await query(
+    await client.query('BEGIN')
+    await client.query(
       `INSERT INTO telemetry_settings (organization_id, enabled, updated_at, updated_by)
        VALUES ($1, $2, NOW(), $3)
        ON CONFLICT (organization_id) DO UPDATE SET
@@ -120,16 +122,18 @@ export async function setTelemetryEnabled(
          updated_by = EXCLUDED.updated_by`,
       [organizationId, newValue, userId],
     )
-    await query(
+    await client.query(
       `INSERT INTO telemetry_consent_log
          (organization_id, user_id, action, source, prev_state, new_state, reason)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [organizationId, userId, action, source, prevState, newState, reason ?? null],
     )
-    await query('COMMIT')
+    await client.query('COMMIT')
   } catch (err) {
-    await query('ROLLBACK')
+    await client.query('ROLLBACK').catch(() => {})
     throw err
+  } finally {
+    client.release()
   }
 }
 
