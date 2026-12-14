@@ -6,30 +6,13 @@ name: E2E walk-through
 # attachments, knowledge base, companies/contacts/assets, settings, and a stack
 # restart. See e2e/README.md. Same script locally: bash e2e/run.sh
 #
-# Heavier than ci.yml (image build + full stack), so it runs on PRs that touch
-# the app, the image or the suite, and on demand.
+# Heavier than ci.yml (image build + full stack). It runs on every PR because
+# "Browser walk-through (fresh install)" is a required check: a path filter
+# would leave a docs-only PR waiting forever for a check that never starts.
 
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - 'app/**'
-      - 'components/**'
-      - 'lib/**'
-      - 'middleware.ts'
-      - 'instrumentation.ts'
-      - 'database/**'
-      - 'nginx/**'
-      - 'scripts/seed-admin.mjs'
-      - 'Dockerfile'
-      - 'docker-entrypoint.sh'
-      - 'docker-compose.yml'
-      - 'env.example'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'next.config.js'
-      - 'e2e/**'
-      - '.github/workflows/e2e.yml'
 
 concurrency:
   group: e2e-${{ github.ref }}
