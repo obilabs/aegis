@@ -32,11 +32,6 @@
 -- PostgreSQL database dump
 --
 
-\restrict dKrrw6JlY0gPPsmk3FzCsfyhr5teFnIwu4g6lNkfi2lJXBtkyD0sDWwkmRPtKyK
-
--- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
--- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
-
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
@@ -10918,8 +10913,6 @@ ALTER TABLE ONLY public.user_tasks
 --
 -- PostgreSQL database dump complete
 --
-
-\unrestrict dKrrw6JlY0gPPsmk3FzCsfyhr5teFnIwu4g6lNkfi2lJXBtkyD0sDWwkmRPtKyK
 
 -- ======== END DUMP ========
 

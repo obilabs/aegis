@@ -191,6 +191,16 @@ jobs:
             psql -q -c "INSERT INTO schema_migrations (version) VALUES ('$name');"
           done
 
+      - name: init.sql is exactly what the schema regenerates
+        # One source of truth: database/init.sql is generated
+        # (scripts/build-init-sql.mjs), never edited by hand. Dumps the schema
+        # just built with the service's own pg_dump and fails on any
+        # difference from the committed file.
+        run: >-
+          docker exec ${{ job.services.postgres.id }}
+          pg_dump -U aegis --schema-only --no-owner --no-privileges --exclude-schema=pgboss aegis
+          | node scripts/build-init-sql.mjs --check
+
       - name: Roles on the core tables
         # lib/role-store.db.test.ts: built-in roles get lib/roles.ts's
         # permissions and a second sync changes nothing; grants are checked

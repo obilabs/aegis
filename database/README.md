@@ -56,6 +56,11 @@ The script replaces the dump section of `init.sql` and leaves out every
 object the core SQL creates. Always `--exclude-schema=pgboss`: pg-boss
 creates its own schema at runtime.
 
+`init.sql` is never edited by hand. CI rebuilds the schema, pipes its dump
+into `node scripts/build-init-sql.mjs --check` and fails on any difference.
+The output leaves out the lines that change between runs (the `\restrict`
+key and the pg_dump version), so the same schema always gives the same file.
+
 ## Tests
 
 `database/tests/*.integration.test.sql` run against a fresh install in the CI
