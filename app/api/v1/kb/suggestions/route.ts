@@ -46,8 +46,7 @@ export async function GET(request: NextRequest) {
       SELECT
         tc.name as category,
         tc.id as category_id,
-        COUNT(DISTINCT t.id) as ticket_count,
-        COALESCE(ka.article_count, 0) as article_count
+        COUNT(DISTINCT t.id) as ticket_count
       FROM tickets t
       JOIN ticket_categories tc ON t.category_id = tc.id
       WHERE t.organization_id = $1

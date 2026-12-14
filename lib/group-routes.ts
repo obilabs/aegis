@@ -143,7 +143,7 @@ export function listRoutes(kind: GroupKind) {
     try {
       const r = await pool.query(
         `SELECT ${groupSelectSql(cfg)} FROM ${cfg.groups} g WHERE g.organization_id = $1
-          ORDER BY (${kind === 'people' ? 'g.builtin_key IS NULL' : 'true'}), lower(g.name), g.id`,
+          ORDER BY ${kind === 'people' ? 'g.builtin_key IS NULL, ' : ''}lower(g.name), g.id`,
         [ctx.orgId],
       )
       return pageOf(r.rows, q)

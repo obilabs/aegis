@@ -241,6 +241,17 @@ jobs:
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
+      - name: Permission matrix
+        # app/api/v1/access-matrix.db.test.ts: every /api/v1 handler called as
+        # every caller kind in lib/access-matrix.ts (each starting role, a
+        # guest, signed out, API keys by type with and without the scope and
+        # the action headers) allows or refuses exactly as the matrix says.
+        # docs/access-matrix.md is generated from the same file. Its own step:
+        # it holds one transaction open.
+        run: pnpm exec vitest run app/api/v1/access-matrix.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
       - name: Admin seeded from ADMIN_PASSWORD
         # scripts/seed-admin.mjs on a fresh database of its own: the account
         # and its password row must exist afterwards, and a failure must exit

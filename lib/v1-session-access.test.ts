@@ -6,8 +6,8 @@
  * member (role permissions kb:read and ai:write, ticket access own) and
  * requires a 401 or 403 with no database read. A new v1 handler that answers
  * a member fails here unless it is public or limited to the caller's own rows
- * (ALLOWED, lib/route-access-allowed.ts) or listed in MEMBER_MAY_CALL below,
- * each with the reason. The list endpoints are then
+ * (ALLOWED, lib/route-access-allowed.ts) or the access matrix
+ * (lib/access-matrix.ts) allows a member, each with the reason. The list endpoints are then
  * checked for the rows a person may see: a session or personal key gets the
  * account's ticket access; an org-owned key does not.
  */
@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import type { ApiAuthContext } from '@/lib/api-auth'
 import { ALLOWED } from '@/lib/route-access-allowed'
+import { CALLERS, expected, handlers } from '@/lib/access-matrix'
 
 const dbCalls: string[] = []
 let roleShape: { permissions: string[]; ticket_access: string } = { permissions: [], ticket_access: 'own' }
@@ -81,21 +82,16 @@ beforeEach(() => {
 const files = routeFiles(V1)
 
 /**
- * v1 handlers that call a guard and still answer a member, because a member
- * holding kb:read and ai:write may use them. Exact: a stale entry fails.
+ * v1 handlers that call a guard and still answer a member: those the access
+ * matrix (lib/access-matrix.ts) allows the member role, with the reason in
+ * its notes. The matrix's database test calls each of them as a member.
  */
-const MEMBER_MAY_CALL: Record<string, string> = {
-  'v1/ai/chat POST': 'a member chats with the assistant in the end-user context',
-  'v1/ai/escalate POST': "turns the caller's own chat session into a ticket (owner checked)",
-  'v1/ai/sessions GET': "the caller's own chat sessions (every session only for an administrator)",
-  'v1/ai/sessions/[id]/messages GET': "the caller's own chat session (owner checked)",
-  'v1/ai/sessions/resolve POST': "marks the caller's own chat session resolved (owner checked)",
-  'v1/permissions GET': "the caller's own role permissions and ticket access, for the navigation",
-  'v1/kb/public/article/[slug] GET': 'a published article the viewer may read (kb-visibility); others are 404',
-  'v1/tickets GET': "the caller's tickets by their role's ticket access (own for a member), as on the ticket pages",
-  'v1/tickets POST': 'a member raises a ticket for themselves (change and problem tickets stay staff only)',
-  'v1/tickets/counts GET': "counts over the tickets the caller's ticket access shows (own for a member)",
-}
+const memberCaller = CALLERS.find(c => c.id === 'member')!
+const MEMBER_MAY_CALL = new Set(
+  handlers()
+    .filter(h => !(h.key in ALLOWED) && expected(h.route, h.rule, memberCaller) === 'allow')
+    .map(h => h.key),
+)
 
 function handlerKey(file: string, method: string): string {
   return relative(join(ROOT, 'app', 'api'), file).split(sep).slice(0, -1).join('/') + ' ' + method
@@ -113,7 +109,7 @@ describe('every /api/v1 handler refuses a member session', () => {
         const handler = mod[method]
         if (typeof handler !== 'function') return
         const key = handlerKey(file, method)
-        if (key in ALLOWED || key in MEMBER_MAY_CALL) return
+        if (key in ALLOWED || MEMBER_MAY_CALL.has(key)) return
         as({ permissions: ['kb:read', 'ai:write'] })
         const req = new NextRequest(urlFor(file), {
           method,
@@ -136,8 +132,12 @@ describe('the member exceptions', () => {
       const mod = await import(/* @vite-ignore */ file)
       for (const method of METHODS) if (typeof mod[method] === 'function') present.add(handlerKey(file, method))
     }
-    expect(Object.keys(MEMBER_MAY_CALL).filter(k => !present.has(k))).toEqual([])
-    expect(Object.keys(MEMBER_MAY_CALL).filter(k => k in ALLOWED)).toEqual([])
+    expect([...MEMBER_MAY_CALL].filter(k => !present.has(k))).toEqual([])
+    expect([...MEMBER_MAY_CALL].filter(k => k in ALLOWED)).toEqual([])
+    // The handlers a member reaches through the key-or-session check.
+    for (const k of ['v1/tickets GET', 'v1/tickets POST', 'v1/tickets/counts GET', 'v1/ai/chat POST']) {
+      expect(MEMBER_MAY_CALL.has(k), k).toBe(true)
+    }
   })
 })
 
