@@ -76,7 +76,7 @@ BEGIN
   ASSERT v_seq2 > v_seq1, 'T02: chain_seq did not advance';
 
   INSERT INTO audit_logs (organization_id, actor_type, action, action_category, target_type)
-    VALUES (v_org_id, 'system', 'test.append_three', 'settings', 'audit_log')
+    VALUES (v_org_id, 'system', 'test.append_three', 'settings', 'audit_logs')
     RETURNING id INTO v_id3;
 
   SELECT ok, checked_rows, first_break_reason

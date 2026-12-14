@@ -12,7 +12,7 @@
 
 import { pool } from './db'
 import { generateEmbedding } from './embeddings'
-import { contactTypeSql } from './people-sql'
+import { personKindSql } from './people-sql'
 import { getTicketAccessFilter } from './permissions'
 
 export type SearchTable = 'kb_articles' | 'tickets' | 'contacts'
@@ -149,7 +149,7 @@ async function ftsSearchKBArticles(
     LEFT JOIN kb_categories c ON a.category_id = c.id
     WHERE a.organization_id = $1
       AND a.status = 'published'
-      AND a.is_deleted = false
+      AND a.deleted_at IS NULL
       AND (a.expires_at IS NULL OR a.expires_at > NOW())
       ${visibilityFilter}
       ${categoryFilter}
@@ -219,7 +219,7 @@ async function ftsSearchTickets(
     FROM tickets t
     LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
     WHERE t.organization_id = $1
-      AND t.is_deleted = false
+      AND t.deleted_at IS NULL
       ${statusFilter}
       ${access.clause}
       AND (
@@ -259,8 +259,8 @@ async function ftsSearchContacts(
       person_display_name(p) as title,
       COALESCE(p.email, '') || CASE WHEN jt.name IS NOT NULL THEN ' - ' || jt.name ELSE '' END as excerpt,
       p.email,
-      jt.name as job_title,
-      ${contactTypeSql('p', 'co')} as contact_type,
+      jt.name as job_title_name,
+      ${personKindSql('p', 'co')} as person_kind,
       ts_rank(
         to_tsvector('english',
           COALESCE(p.first_name, '') || ' ' || COALESCE(p.preferred_name, '') || ' ' ||
@@ -296,8 +296,8 @@ async function ftsSearchContacts(
     score: r.relevance,
     metadata: {
       email: r.email,
-      jobTitle: r.job_title,
-      contactType: r.contact_type,
+      jobTitleName: r.job_title_name,
+      personKind: r.person_kind,
       url: `/portal/contacts/${r.id}`,
       ftsRank: i + 1,
     },
@@ -371,7 +371,7 @@ async function vectorSearchKBArticles(
       LEFT JOIN kb_categories c ON a.category_id = c.id
       WHERE a.organization_id = $1
         AND a.status = 'published'
-        AND a.is_deleted = false
+        AND a.deleted_at IS NULL
         AND a.embedding IS NOT NULL
         AND a.embedding_status = 'complete'
         AND (a.expires_at IS NULL OR a.expires_at > NOW())
@@ -393,7 +393,7 @@ async function vectorSearchKBArticles(
       LEFT JOIN kb_categories c ON a.category_id = c.id
       WHERE ch.organization_id = $1
         AND a.status = 'published'
-        AND a.is_deleted = false
+        AND a.deleted_at IS NULL
         AND ch.embedding IS NOT NULL
         AND ch.embedding_status = 'complete'
         AND (a.expires_at IS NULL OR a.expires_at > NOW())
@@ -467,7 +467,7 @@ async function vectorSearchTickets(
     FROM tickets t
     LEFT JOIN ticket_statuses ts ON t.status_id = ts.id
     WHERE t.organization_id = $1
-      AND t.is_deleted = false
+      AND t.deleted_at IS NULL
       AND t.embedding IS NOT NULL
       AND t.embedding_status = 'complete'
       ${statusFilter}
@@ -505,8 +505,8 @@ async function vectorSearchContacts(
       person_display_name(p) as title,
       COALESCE(p.email, '') || CASE WHEN jt.name IS NOT NULL THEN ' - ' || jt.name ELSE '' END as excerpt,
       p.email,
-      jt.name as job_title,
-      ${contactTypeSql('p', 'co')} as contact_type,
+      jt.name as job_title_name,
+      ${personKindSql('p', 'co')} as person_kind,
       (e.embedding <=> $2::vector) as distance
     FROM people p
     JOIN aegis_person_embeddings e ON e.person_id = p.id
@@ -529,8 +529,8 @@ async function vectorSearchContacts(
     score: 1 - r.distance,
     metadata: {
       email: r.email,
-      jobTitle: r.job_title,
-      contactType: r.contact_type,
+      jobTitleName: r.job_title_name,
+      personKind: r.person_kind,
       url: `/portal/contacts/${r.id}`,
       vectorRank: i + 1,
       cosineDistance: r.distance,

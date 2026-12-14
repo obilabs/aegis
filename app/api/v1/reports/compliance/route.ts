@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
        WHERE a.organization_id = $1
          AND a.requires_acknowledgment = true
          AND a.status = 'published'
-         AND a.is_deleted = false
+         AND a.deleted_at IS NULL
        GROUP BY a.id, a.title, a.slug, a.tags, a.content_version, a.updated_at
        ORDER BY a.title`,
       [orgId]

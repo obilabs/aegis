@@ -9,7 +9,7 @@
  *   - 20 most-recent ticket headlines with extended per-ticket
  *     detail (SLA state, triage score, queue metadata,
  *     escalation context, body_preview)
- *   - asset_count + user_count for the dashboard
+ *   - asset_count + user_count for the dashboard (MTP wire field, kept: vocabulary-allow)
  *
  * Bearer-auth via MTP pairing key. Org-scoped: every query filters by
  * `pairing.organization_id`.
@@ -39,7 +39,7 @@ interface AggregateRow {
   ticket_count_closed_today: number
   oldest_open_ticket_age_hours: number | null
   asset_count: number
-  user_count: number
+  user_count: number // vocabulary-allow: MTP wire field, never renamed
 }
 
 interface RecentTicketRow {
@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
        EXTRACT(EPOCH FROM (NOW() - MIN(t.created_at) FILTER (WHERE ts.base_status = 'open')))::numeric / 3600
          AS oldest_open_ticket_age_hours,
        (SELECT COUNT(*) FROM assets WHERE organization_id = $1)::int AS asset_count,
-       (SELECT COUNT(*) FROM accounts WHERE organization_id = $1 AND status <> 'deleted')::int AS user_count
+       (SELECT COUNT(*) FROM accounts WHERE organization_id = $1 AND status <> 'deleted')::int AS user_count -- vocabulary-allow: MTP wire field
      FROM tickets t
      LEFT JOIN ticket_statuses ts ON ts.id = t.status_id
      WHERE t.organization_id = $1`,
@@ -211,7 +211,7 @@ export async function GET(request: NextRequest) {
     ticket_count_closed_today: 0,
     oldest_open_ticket_age_hours: null,
     asset_count: 0,
-    user_count: 0,
+    user_count: 0, // vocabulary-allow: MTP wire field, never renamed
   }
 
   // Escalation context per ticket — one lookup per ticket to keep
@@ -271,7 +271,7 @@ export async function GET(request: NextRequest) {
           ? Number(Number(agg.oldest_open_ticket_age_hours).toFixed(2))
           : null,
       asset_count: agg.asset_count,
-      user_count: agg.user_count,
+      user_count: agg.user_count, // vocabulary-allow: MTP wire field, never renamed
     },
     recent_tickets: recentMapped,
   })

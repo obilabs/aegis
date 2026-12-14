@@ -176,7 +176,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     await client.query('BEGIN')
     const articles = await client.query(
       `SELECT id, title FROM kb_articles
-        WHERE category_id = $1 AND organization_id = $2 AND is_deleted = false
+        WHERE category_id = $1 AND organization_id = $2 AND deleted_at IS NULL
         FOR UPDATE`,
       [id, ctx.orgId],
     )
@@ -270,13 +270,13 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       movedTo = target.rows[0]
       await client.query(
         `UPDATE kb_articles SET category_id = $1, updated_at = NOW()
-          WHERE category_id = $2 AND organization_id = $3 AND is_deleted = false`,
+          WHERE category_id = $2 AND organization_id = $3 AND deleted_at IS NULL`,
         [choice.move_to, id, ctx.orgId],
       )
     } else if (affected.length > 0 && choice?.articles === 'delete') {
       await client.query(
-        `UPDATE kb_articles SET is_deleted = true, updated_at = NOW()
-          WHERE category_id = $1 AND organization_id = $2 AND is_deleted = false`,
+        `UPDATE kb_articles SET deleted_at = NOW(), updated_at = NOW()
+          WHERE category_id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
         [id, ctx.orgId],
       )
     }

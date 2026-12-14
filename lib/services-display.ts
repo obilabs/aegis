@@ -31,6 +31,49 @@ export const LICENSE_HOLDER_KIND_LABELS: Record<LicenseHolderKind, string> = {
   devices: 'Devices',
 }
 
+/** What one seat counts when nobody says otherwise (shared vocabulary: seat_unit). */
+export const DEFAULT_SEAT_UNIT = 'seat'
+
+/**
+ * Where a license or a seat link came from: a person entered it, or the
+ * integration named in `source` created it (shared vocabulary).
+ */
+export const MANUAL_SOURCE = 'manual'
+
+/**
+ * The fields an integration fills on a license it created. On such a license
+ * they are read-only on screen; the database refuses a person's change to
+ * them, and refuses a sync's change to anything else (licenses_sync_rule()).
+ * lib/license-sync-rule.test.ts keeps this list and the trigger in step.
+ */
+export const SYNC_FILLED_LICENSE_FIELDS = ['name', 'seat_limit', 'seat_count', 'seat_unit', 'assigned_to', 'is_active'] as const
+export type SyncFilledLicenseField = (typeof SYNC_FILLED_LICENSE_FIELDS)[number]
+
+/** Where a license came from, as stored. */
+export interface LicenseSource {
+  source: string
+  last_synced_at: string | Date | null
+}
+
+/** True when an integration created the license (its filled fields are read-only). */
+export function isSynced(l: LicenseSource): boolean {
+  return l.source !== MANUAL_SOURCE
+}
+
+/** "from <integration>, synced <time>" for a synced license; null for one a person entered. */
+export function sourceLabel(l: LicenseSource): string | null {
+  if (!isSynced(l)) return null
+  const at = l.last_synced_at ? new Date(l.last_synced_at) : null
+  return at && !Number.isNaN(at.getTime())
+    ? `from ${l.source}, synced ${at.toLocaleString()}`
+    : `from ${l.source}`
+}
+
+/** Said when a person tries to change what a sync fills. */
+export function syncFilledMessage(source: string): string {
+  return `This license comes from ${source}: its name, seats and status are filled by the sync and cannot be changed here`
+}
+
 /** What the seat functions need to know about a license. */
 export interface SeatCount {
   seat_limit: SeatLimit

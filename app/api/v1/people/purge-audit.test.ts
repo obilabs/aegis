@@ -32,8 +32,8 @@ const CTX = {
 
 const CONTACT = {
   id: '22222222-2222-4222-8222-222222222222',
-  contact_type: 'employee',
-  is_deleted: true,
+  person_kind: 'employee',
+  deleted_at: '2026-12-01T00:00:00Z',
   legal_hold: false,
 }
 
@@ -145,7 +145,7 @@ describe('DELETE /api/v1/people/[id]/purge', () => {
     expect(audit.params).toContain('Deleted user')
     const payload = payloadOf(audit)
     expect(payload).toEqual({
-      contact_type: 'employee',
+      person_kind: 'employee',
       removed: { team_members: 1 },
       core_audit_log_id: 'core-audit-1',
     })

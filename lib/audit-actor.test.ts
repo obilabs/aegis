@@ -38,7 +38,7 @@ function headers(h: Record<string, string>) {
 }
 
 describe('audit actor', () => {
-  it('writes to core audit_logs, never the retired audit_log, and leaves the chain to the database', () => {
+  it('writes to core audit_logs, never the retired audit_log, and leaves the chain to the database', () => { // vocabulary-allow: the retired name, quoted to refuse it
     expect(AUDIT_INSERT_SQL).toMatch(/INSERT INTO audit_logs \(/)
     for (const col of ['chain_seq', 'hash_version', 'previous_hash', 'record_hash', 'actor_name', 'changed_fields']) {
       expect(AUDIT_INSERT_SQL).not.toContain(col)

@@ -2,7 +2,9 @@ import { allows, requireStaff } from '@/lib/access'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { requireAdmin } from '@/lib/require-admin'
-import { HOLDERS_KIND_LOCKED, getLicense, isUuid, licenseHasHolders, parseLicense, refusalMessage, setClause } from '@/lib/services'
+import {
+  HOLDERS_KIND_LOCKED, getLicense, isUuid, licenseHasHolders, parseLicense, refusalMessage, setClause, syncFilledChanges, syncFilledMessage,
+} from '@/lib/services'
 import { NextRequest, NextResponse } from 'next/server'
 import { fail, ok, refuse, serverError } from '@/lib/api-reply'
 
@@ -11,8 +13,10 @@ import { fail, ok, refuse, serverError } from '@/lib/api-reply'
  *
  *   GET     staff    the license and seats used (holders: the license's People)
  *   PATCH   admins   change any field; who holds it (assigned_to) only while
- *                    nobody holds a seat
- *   DELETE  admins   deactivate; the people holding a seat keep their links
+ *                    nobody holds a seat. On a license a sync created, the
+ *                    fields it fills (SYNC_FILLED_LICENSE_FIELDS) are read-only
+ *   DELETE  admins   deactivate (not a synced license: the sync decides);
+ *                    the people holding a seat keep their links
  */
 
 type Params = { params: Promise<{ id: string; licenseId: string }> }
@@ -40,15 +44,18 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const parsed = parseLicense(await request.json().catch(() => null), false)
     if (!parsed.ok) return fail(400, 'invalid_request', parsed.error)
     const before = await pool.query(
-      'SELECT * FROM service_licenses WHERE id = $1 AND service_id = $2 AND organization_id = $3', [licenseId, id, admin.orgId])
+      'SELECT * FROM licenses WHERE id = $1 AND service_id = $2 AND organization_id = $3', [licenseId, id, admin.orgId])
     if (!before.rows[0]) return notFound()
+    if (syncFilledChanges(before.rows[0], parsed.value).length > 0) {
+      return fail(409, 'conflict', syncFilledMessage(before.rows[0].source))
+    }
     if (parsed.value.assigned_to !== undefined && parsed.value.assigned_to !== before.rows[0].assigned_to
         && await licenseHasHolders(admin.orgId, licenseId)) {
       return fail(409, 'conflict', HOLDERS_KIND_LOCKED)
     }
     const set = setClause(parsed.value, 4)
     await pool.query(
-      `UPDATE service_licenses SET ${set.sql} WHERE id = $1 AND service_id = $2 AND organization_id = $3`,
+      `UPDATE licenses SET ${set.sql} WHERE id = $1 AND service_id = $2 AND organization_id = $3`,
       [licenseId, id, admin.orgId, ...set.values])
     logAudit({
       orgId: admin.orgId, userId: admin.userId, action: 'license.update', actionCategory: 'update',
@@ -71,8 +78,14 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const { id, licenseId } = await params
     if (!isUuid(id) || !isUuid(licenseId)) return notFound()
+    const found = await pool.query(
+      'SELECT source FROM licenses WHERE id = $1 AND service_id = $2 AND organization_id = $3', [licenseId, id, admin.orgId])
+    if (!found.rows[0]) return notFound()
+    if (syncFilledChanges(found.rows[0], { is_active: false }).length > 0) {
+      return fail(409, 'conflict', syncFilledMessage(found.rows[0].source))
+    }
     const res = await pool.query(
-      `UPDATE service_licenses SET is_active = false, updated_at = now()
+      `UPDATE licenses SET is_active = false, updated_at = now()
         WHERE id = $1 AND service_id = $2 AND organization_id = $3 RETURNING name`, [licenseId, id, admin.orgId])
     if (!res.rows[0]) return notFound()
     logAudit({
@@ -82,6 +95,8 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     })
     return ok({ success: true })
   } catch (error) {
+    const r = refusalMessage(error, 'license')
+    if (r) return refuse(r.status, r.error)
     console.error('Error deactivating license:', error)
     return serverError('Failed to deactivate the license', error)
   }

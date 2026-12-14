@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
          WHERE organization_id = $1
            AND requires_acknowledgment = true
            AND status = 'published'
-           AND is_deleted = false`,
+           AND deleted_at IS NULL`,
         [orgId]
       )
       if (parseInt(policyCount?.count || '0', 10) > 0) {

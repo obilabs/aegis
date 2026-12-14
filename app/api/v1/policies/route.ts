@@ -18,7 +18,7 @@ import { fail, pageOf, readListQuery } from '@/lib/api-reply'
  * Pre-rewrite, `total_assigned` only honored a contact group audience
  * (removed in migration 116) and silently fell back to "every user in the org" — producing wrong
  * compliance percentages for any policy targeting a subset by role,
- * department, job_title, etc.
+ * department, job title, etc.
  */
 export async function GET(request: NextRequest) {
   const q = readListQuery(request)
@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
       LEFT JOIN kb_categories kc ON ka.category_id = kc.id
       WHERE ka.organization_id = $1
         AND ka.article_type IN ('policy', 'procedure')
-        AND ka.is_deleted = false
+        AND ka.deleted_at IS NULL
       ORDER BY ka.article_type, ka.title`,
       [orgId],
     )

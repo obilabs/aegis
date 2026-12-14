@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       `SELECT f.id, f.name, f.description, f.parent_id, f.icon, f.display_order,
         COUNT(d.id)::int AS document_count
        FROM folders f
-       LEFT JOIN documents d ON d.folder_id = f.id AND d.is_deleted = false
+       LEFT JOIN documents d ON d.folder_id = f.id AND d.deleted_at IS NULL
        WHERE f.organization_id = $1 ${folder.clause}
        GROUP BY f.id, f.name, f.description, f.parent_id, f.icon, f.display_order
        ORDER BY f.display_order, f.name`,

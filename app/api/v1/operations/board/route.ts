@@ -55,11 +55,11 @@ export async function GET(request: NextRequest) {
         obreq.created_at,
         CONCAT(c.first_name, ' ', c.last_name) as person_name,
         c.email as person_email,
-        m.name as manager_name,
+        person_display_name(m) as reports_to_name,
         b.name as buddy_name
       FROM onboarding_requests obreq
       LEFT JOIN people c ON obreq.contact_id = c.id
-      LEFT JOIN accounts m ON obreq.manager_id = m.id
+      LEFT JOIN people m ON obreq.reports_to_id = m.id
       LEFT JOIN accounts b ON obreq.buddy_id = b.id
       WHERE obreq.organization_id = $1
         AND obreq.status = ANY($2)
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
       job_title_name: row.job_title_name,
       department: row.department,
       start_date: row.start_date,
-      manager_name: row.manager_name,
+      reports_to_name: row.reports_to_name,
       buddy_name: row.buddy_name,
       status: row.status,
       progress: {

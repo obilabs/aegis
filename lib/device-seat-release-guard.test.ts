@@ -3,7 +3,7 @@
  * licenses.
  *
  * A device seat is a device_license link from an asset to a license
- * (migration 113). When an asset is soft-deleted (assets.is_deleted = true) or
+ * (migration 113). When an asset is soft-deleted (assets.deleted_at IS NOT NULL) or
  * given a status that means it is out of use (RETIRED_ASSET_STATUSES in
  * lib/asset-schema.ts), its device seats are released by
  * releaseDeviceSeatsOfAssets() in lib/services.ts, in the same transaction, so
@@ -45,7 +45,8 @@ function setClauses(src: string): string[] {
 /** Why this file takes an asset out of use, or null when it does not. */
 function retires(src: string): string | null {
   const sets = setClauses(src)
-  if (sets.some(set => /\bis_deleted\s*=\s*(true|\$\d+)/i.test(set))) return 'soft-deletes an asset'
+  // Soft delete: deleted_at set to anything but NULL (NULL is a restore).
+  if (sets.some(set => /\bdeleted_at\s*=\s*(?!NULL\b)\S/i.test(set))) return 'soft-deletes an asset'
   const retired = RETIRED_ASSET_STATUSES.join('|')
   if (sets.some(set => new RegExp(`\\bstatus\\s*=\\s*'(${retired})'`, 'i').test(set))) return 'retires an asset (status)'
   if (sets.some(set => /\bstatus\s*=\s*\$\d+/i.test(set))) return 'sets an asset status from a parameter'
@@ -75,10 +76,11 @@ describe('device licenses are given back when an asset is retired or deleted', (
   })
 
   it('does not count a restore or a filter as retiring', () => {
-    expect(retires("UPDATE assets SET is_deleted = false, deleted_at = NULL WHERE id = $1")).toBeNull()
+    expect(retires("UPDATE assets SET deleted_at = NULL, restored_at = NOW() WHERE id = $1")).toBeNull()
     expect(retires("UPDATE assets SET status = 'active' WHERE id = $1")).toBeNull()
-    expect(retires("SELECT * FROM assets WHERE is_deleted = true")).toBeNull()
-    expect(retires("UPDATE assets SET is_deleted = true, deleted_at = NOW() WHERE id = $1")).not.toBeNull()
+    expect(retires("SELECT * FROM assets WHERE deleted_at IS NOT NULL")).toBeNull()
+    expect(retires("UPDATE assets SET deleted_at = NOW() WHERE id = $1")).not.toBeNull()
+    expect(retires("UPDATE assets SET deleted_at = $2, deleted_by = $3 WHERE id = $1")).not.toBeNull()
     expect(retires("UPDATE assets SET status = 'disposed' WHERE id = $1")).not.toBeNull()
     expect(retires("UPDATE public.assets SET status = 'retired', updated_at = now() WHERE id = $1")).not.toBeNull()
   })

@@ -25,7 +25,7 @@ export function createContactTools(pool: Pool) {
             c.last_name,
             c.email,
             c.work_phone as phone,
-            jt.name as job_title,
+            jt.name as job_title_name,
             cl.name as company_name,
             (SELECT COUNT(*) FROM tickets t WHERE t.contact_id = c.id) as ticket_count
           FROM people c

@@ -18,11 +18,11 @@ interface DeletedContact {
   first_name: string
   last_name: string
   email: string
-  contact_type: string
+  person_kind: string
   deleted_at: string
   deleted_by_user_name: string | null
   deleted_by_name: string | null
-  delete_reason: string | null
+  deleted_reason: string | null
   legal_hold: boolean
 }
 
@@ -283,7 +283,7 @@ export default function ContactsTrashPage() {
                     {contact.deleted_by_user_name || contact.deleted_by_name || '—'}
                   </td>
                   <td className="px-4 py-3 text-slate-400 max-w-[200px] truncate">
-                    {contact.delete_reason || '—'}
+                    {contact.deleted_reason || '—'}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">

@@ -140,7 +140,7 @@ async function handleTriageSweep(): Promise<void> {
      FROM tickets t
      JOIN ticket_statuses ts ON t.status_id = ts.id
      WHERE ts.base_status IN ('open', 'pending')
-       AND COALESCE(t.is_deleted, false) = false
+       AND t.deleted_at IS NULL
      ORDER BY t.updated_at DESC
      LIMIT 500`
   )
@@ -184,7 +184,7 @@ async function handleSlaCheck(): Promise<void> {
      LEFT JOIN ticket_types tt ON t.type_id = tt.id
      LEFT JOIN accounts u ON t.assigned_to = u.id
      WHERE ts.base_status IN ('open', 'pending')
-       AND COALESCE(t.is_deleted, false) = false
+       AND t.deleted_at IS NULL
        AND (tt.sla_response_minutes IS NOT NULL OR tt.sla_resolution_minutes IS NOT NULL)
        AND COALESCE(t.sla_breached, false) = false`
   )

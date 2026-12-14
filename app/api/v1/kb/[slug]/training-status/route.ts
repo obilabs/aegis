@@ -31,7 +31,7 @@ export async function GET(
     }>(
       `SELECT a.id, a.article_type, a.assessment, a.passing_score
        FROM kb_articles a
-       WHERE a.organization_id = $1 AND a.slug = $2 AND a.is_deleted = false
+       WHERE a.organization_id = $1 AND a.slug = $2 AND a.deleted_at IS NULL
          AND ${vis.sql}`,
       [orgId, slug, ...vis.params]
     )

@@ -61,7 +61,6 @@ export const ALLOWED: Readonly<Record<string, string>> = {
   'v1/tasks/[id] PATCH': "caller's own personal tasks (owner in WHERE)",
   'v1/settings/telemetry/consent-banner GET': 'returns only whether to show the consent banner',
   'v1/ticket-statuses GET': 'status names and colours',
-  'v1/settings/portal GET': 'one display flag (portal guidance on/off)',
   'v1/support/conversations DELETE': "caller's own support conversations (owner in WHERE)",
   'v1/support/conversations GET': "caller's own support conversations",
   'v1/support/conversations/[id]/messages GET': "caller's own conversation (owner checked)",

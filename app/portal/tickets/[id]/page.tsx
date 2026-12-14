@@ -69,7 +69,7 @@ interface Ticket {
     last_name: string
     email: string
     phone: string
-    is_deleted: boolean
+    deleted_at: string | null
   } | null
   assigned_to: {
     id: string
@@ -114,7 +114,7 @@ interface TicketReply {
     name: string
     email: string
     department?: string | null
-    job_title?: string | null
+    job_title_name?: string | null
     company?: string | null
   } | null
   // Present only when the reply was written by a paired MSP. Such a reply has
@@ -924,7 +924,7 @@ export default function TicketDetailPage() {
 
   const ticketNumber = `${ticket.prefix || 'TKT'}-${String(ticket.ticket_number).padStart(4, '0')}`
   const contactName = ticket.contact
-    ? `${ticket.contact.first_name} ${ticket.contact.last_name}${ticket.contact.is_deleted ? ' (Deleted)' : ''}`
+    ? `${ticket.contact.first_name} ${ticket.contact.last_name}${ticket.contact.deleted_at ? ' (deleted)' : ''}`
     : null
   const creatorName = ticket.created_by?.name || null
   const openedByName = contactName || creatorName || 'Unknown'
@@ -1564,7 +1564,7 @@ export default function TicketDetailPage() {
                             )}
                             {isStaff && (
                               <Badge tone="brand" className="max-w-[18rem] truncate">
-                                {[reply.user?.job_title, reply.user?.department, reply.user?.company].filter(Boolean).join(' · ') || 'Staff'}
+                                {[reply.user?.job_title_name, reply.user?.department, reply.user?.company].filter(Boolean).join(' · ') || 'Staff'}
                               </Badge>
                             )}
                             {reply.is_internal && <Badge tone="amber">Internal Note</Badge>}

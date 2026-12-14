@@ -31,7 +31,7 @@ export async function GET(
      FROM document_attachments da
      JOIN documents d ON da.document_id = d.id
      LEFT JOIN folders f ON d.folder_id = f.id
-     WHERE da.id = $1 AND da.document_id = $2 AND da.organization_id = $3 AND d.is_deleted = false ${folder.clause}`,
+     WHERE da.id = $1 AND da.document_id = $2 AND da.organization_id = $3 AND d.deleted_at IS NULL ${folder.clause}`,
     [attachmentId, id, orgId, ...folder.params]
   )
 

@@ -1,5 +1,5 @@
 /**
- * /api/admin/kb/reseed — built-in knowledge-base articles.
+ * /api/v1/admin/kb/reseed — built-in knowledge-base articles.
  *
  * GET  → how this install compares with what this release ships
  *        (lib/kb-builtin.ts): guide and templates, each with total, current,

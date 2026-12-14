@@ -32,7 +32,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict r8L9Oku4OCeVuOAK8gta8vzLf5qBXQanl50mzyz8ztKXW0TZECnkgN2t3uFVy7w
+\restrict atD7ElLTG4eFqrDesP5aXiCXvO1jRE2jsV0QLHB6CT91H0AbIAvFeOnF3eYBQDr
 
 -- Dumped from database version 16.15 (Debian 16.15-1.pgdg12+2)
 -- Dumped by pg_dump version 16.15 (Debian 16.15-1.pgdg12+2)
@@ -738,7 +738,7 @@ BEGIN
     v_sql := 'SELECT id FROM public.people WHERE organization_id = $1 AND deleted_at IS NULL';
   ELSIF p_table = 'assets' THEN
     IF NOT (p_field = ANY (public.aegis_asset_group_rule_fields())) THEN RETURN NULL; END IF;
-    v_sql := 'SELECT id FROM public.assets WHERE organization_id = $1 AND COALESCE(is_deleted, false) = false';
+    v_sql := 'SELECT id FROM public.assets WHERE organization_id = $1 AND deleted_at IS NULL';
   ELSE
     RAISE EXCEPTION 'aegis_group_rule_matches: unknown table %', p_table;
   END IF;
@@ -877,6 +877,31 @@ BEGIN
   RETURN true;
 END;
 $$;
+
+--
+-- Name: aegis_sync_writer(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.aegis_sync_writer() RETURNS text
+    LANGUAGE plpgsql STABLE
+    AS $_$
+DECLARE
+  v text := NULLIF(btrim(current_setting('aegis.sync_source', true)), '');
+BEGIN
+  IF v IS NULL THEN RETURN 'manual'; END IF;
+  IF v !~ '^[a-z][a-z0-9_]*$' THEN
+    RAISE EXCEPTION 'aegis.sync_source must be an integration name, got %', v
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  RETURN v;
+END;
+$_$;
+
+--
+-- Name: FUNCTION aegis_sync_writer(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.aegis_sync_writer() IS 'The writer of this transaction: manual (a person), or the integration named by SET LOCAL aegis.sync_source.';
 
 --
 -- Name: aegis_write_audit(uuid, uuid, text, text, text, text, text, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -1415,7 +1440,7 @@ BEGIN
 
   IF p_role IN ('license_holder', 'device_license') THEN
     v_license := CASE WHEN p_a_type = 'license' THEN p_a_id ELSE p_b_id END;
-    SELECT l.assigned_to INTO v_assigned FROM public.service_licenses l WHERE l.id = v_license;
+    SELECT l.assigned_to INTO v_assigned FROM public.licenses l WHERE l.id = v_license;
     IF p_role = 'license_holder' AND v_assigned = 'devices' THEN
       problem := 'this license is held by devices, not people: give it to an asset from the license page';
       RETURN;
@@ -1497,7 +1522,7 @@ BEGIN
         FROM public.services t WHERE t.id = p_id;
     WHEN 'license' THEN
       SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
-        FROM public.service_licenses t WHERE t.id = p_id;
+        FROM public.licenses t WHERE t.id = p_id;
     WHEN 'kb_article' THEN
       SELECT true, t.organization_id, NULL::uuid INTO item_exists, org_id, company_id
         FROM public.kb_articles t WHERE t.id = p_id;
@@ -1605,6 +1630,42 @@ END;
 $$;
 
 --
+-- Name: item_links_sync_rule(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.item_links_sync_rule() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_writer text := public.aegis_sync_writer();
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.source IS DISTINCT FROM v_writer THEN
+      RAISE EXCEPTION 'item_links: a % writer may only add links with source %, not %', v_writer, v_writer, NEW.source
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF v_writer <> 'manual' AND OLD.source <> v_writer THEN
+    RAISE EXCEPTION 'item_links: % may only change or remove the seats it gave (this link is %)', v_writer, OLD.source
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  IF NEW.source IS DISTINCT FROM OLD.source THEN
+    RAISE EXCEPTION 'item_links: source never changes'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+--
+-- Name: FUNCTION item_links_sync_rule(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.item_links_sync_rule() IS 'The sync rule on seat links: a sync adds, changes and removes only links whose source is its own; a manual link is never touched by a sync.';
+
+--
 -- Name: item_links_validate(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1659,7 +1720,7 @@ DECLARE
   v_location uuid;
 BEGIN
   SELECT * INTO a FROM kb_articles WHERE id = p_article_id;
-  IF NOT FOUND OR a.is_deleted = true THEN
+  IF NOT FOUND OR a.deleted_at IS NOT NULL THEN
     RETURN false;
   END IF;
   IF a.required_for_audience_kind = 'none' THEN
@@ -1767,6 +1828,88 @@ BEGIN
 
   RETURN NEW;
 END $$;
+
+--
+-- Name: licenses_seat_rules(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.licenses_seat_rules() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.seat_limit IS NULL THEN
+    NEW.seat_limit := CASE WHEN NEW.seat_count IS NULL THEN 'not_entered' ELSE 'fixed' END;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.assigned_to IS DISTINCT FROM OLD.assigned_to
+     AND EXISTS (SELECT 1 FROM public.item_links il
+                  WHERE il.organization_id = OLD.organization_id
+                    AND il.b_type = 'license' AND il.b_id = OLD.id
+                    AND il.role IN ('license_holder', 'device_license')) THEN
+    RAISE EXCEPTION 'licenses: the license has holders; take back every seat before changing who holds it'
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+--
+-- Name: licenses_sync_rule(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.licenses_sync_rule() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  v_writer text := public.aegis_sync_writer();
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.source IS DISTINCT FROM v_writer THEN
+      RAISE EXCEPTION 'licenses: a % writer may only add licenses with source %, not %', v_writer, v_writer, NEW.source
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF v_writer <> 'manual' AND OLD.source <> v_writer THEN
+      RAISE EXCEPTION 'licenses: % may only remove the licenses it created (this one is %)', v_writer, OLD.source
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF NEW.source IS DISTINCT FROM OLD.source THEN
+    RAISE EXCEPTION 'licenses: source never changes'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF v_writer <> 'manual' THEN
+    IF OLD.source <> v_writer THEN
+      RAISE EXCEPTION 'licenses: % may only change the licenses it created (this one is %)', v_writer, OLD.source
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    -- What a person enters stays theirs, on a synced license too.
+    IF (NEW.service_id, NEW.cost, NEW.currency_code, NEW.billing_period, NEW.renews_on, NEW.notes)
+       IS DISTINCT FROM (OLD.service_id, OLD.cost, OLD.currency_code, OLD.billing_period, OLD.renews_on, OLD.notes) THEN
+      RAISE EXCEPTION 'licenses: a sync never changes service, cost, currency, billing period, renewal or notes'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  ELSIF OLD.source <> 'manual' THEN
+    -- A person may not change what the sync fills.
+    IF (NEW.name, NEW.seat_limit, NEW.seat_count, NEW.seat_unit, NEW.assigned_to, NEW.is_active, NEW.external_id, NEW.last_synced_at)
+       IS DISTINCT FROM (OLD.name, OLD.seat_limit, OLD.seat_count, OLD.seat_unit, OLD.assigned_to, OLD.is_active, OLD.external_id, OLD.last_synced_at) THEN
+      RAISE EXCEPTION 'licenses: % fills the name, seats and status of this license; they are read-only', OLD.source
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+--
+-- Name: FUNCTION licenses_sync_rule(); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.licenses_sync_rule() IS 'The sync rule: a sync adds, changes and removes only licenses whose source is its own, never the fields a person enters; a person cannot change the fields a sync fills.';
 
 --
 -- Name: log_ai_data_access(uuid, character varying, uuid, character varying, text, integer, boolean, text, text[]); Type: FUNCTION; Schema: public; Owner: -
@@ -1993,7 +2136,7 @@ BEGIN
     LEFT JOIN kb_categories c ON a.category_id = c.id
     WHERE a.organization_id = p_organization_id
       AND a.status = 'published'
-      AND a.is_deleted = false
+      AND a.deleted_at IS NULL
       AND (a.expires_at IS NULL OR a.expires_at > NOW())
       AND (p_category_id IS NULL OR a.category_id = p_category_id)
       AND (
@@ -2204,29 +2347,6 @@ BEGIN
         -- ChromeOS
         (p_organization_id, 'chromeos', 'ChromeOS', NULL, 60)
     ON CONFLICT DO NOTHING;
-END;
-$$;
-
---
--- Name: service_licenses_seat_rules(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.service_licenses_seat_rules() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  IF NEW.seat_limit IS NULL THEN
-    NEW.seat_limit := CASE WHEN NEW.seat_count IS NULL THEN 'not_entered' ELSE 'fixed' END;
-  END IF;
-  IF TG_OP = 'UPDATE' AND NEW.assigned_to IS DISTINCT FROM OLD.assigned_to
-     AND EXISTS (SELECT 1 FROM public.item_links il
-                  WHERE il.organization_id = OLD.organization_id
-                    AND il.b_type = 'license' AND il.b_id = OLD.id
-                    AND il.role IN ('license_holder', 'device_license')) THEN
-    RAISE EXCEPTION 'service_licenses: the license has holders; take back every seat before changing who holds it'
-      USING ERRCODE = 'integrity_constraint_violation';
-  END IF;
-  RETURN NEW;
 END;
 $$;
 
@@ -2459,7 +2579,6 @@ CREATE TABLE public.aegis_organization_details (
     instance_id character varying(50),
     license_key character varying(25),
     telemetry_tier integer DEFAULT 0 NOT NULL,
-    portal_guidance_enabled boolean DEFAULT true NOT NULL,
     ui_mode character varying(20) DEFAULT 'standard'::character varying NOT NULL,
     settings jsonb DEFAULT '{}'::jsonb NOT NULL,
     migration_banner_dismissed_at timestamp with time zone,
@@ -3105,18 +3224,17 @@ CREATE TABLE public.assets (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     is_requestable boolean DEFAULT false,
-    is_deleted boolean DEFAULT false,
     deleted_at timestamp with time zone,
-    deleted_by_user_id uuid,
+    deleted_by uuid,
     deleted_by_provider_id uuid,
     deleted_by_name character varying(200),
-    delete_reason text,
+    deleted_reason text,
     created_by_provider_id uuid,
     created_by_provider_name character varying(200),
     last_modified_by_provider_id uuid,
     last_modified_by_provider_name character varying(200),
     restored_at timestamp with time zone,
-    restored_by_user_id uuid,
+    restored_by uuid,
     subtype_id uuid,
     model_id uuid,
     external_source character varying(50),
@@ -3230,7 +3348,6 @@ CREATE TABLE public.catalog_items (
     cost_type character varying(20),
     cost_amount numeric(10,2),
     currency_code character varying(3) DEFAULT 'USD'::character varying,
-    cost_center character varying(100),
     track_inventory boolean DEFAULT false,
     available_quantity integer,
     request_form jsonb DEFAULT '[]'::jsonb,
@@ -3413,18 +3530,17 @@ CREATE TABLE public.credentials (
     updated_by uuid,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
-    is_deleted boolean DEFAULT false,
     deleted_at timestamp with time zone,
-    deleted_by_user_id uuid,
+    deleted_by uuid,
     deleted_by_provider_id uuid,
     deleted_by_name character varying(200),
-    delete_reason text,
+    deleted_reason text,
     created_by_provider_id uuid,
     created_by_provider_name character varying(200),
     last_modified_by_provider_id uuid,
     last_modified_by_provider_name character varying(200),
     restored_at timestamp with time zone,
-    restored_by_user_id uuid,
+    restored_by uuid,
     legal_hold boolean DEFAULT false
 );
 
@@ -3583,18 +3699,17 @@ CREATE TABLE public.documents (
     updated_by uuid,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
-    is_deleted boolean DEFAULT false,
     deleted_at timestamp with time zone,
-    deleted_by_user_id uuid,
+    deleted_by uuid,
     deleted_by_provider_id uuid,
     deleted_by_name character varying(200),
-    delete_reason text,
+    deleted_reason text,
     created_by_provider_id uuid,
     created_by_provider_name character varying(200),
     last_modified_by_provider_id uuid,
     last_modified_by_provider_name character varying(200),
     restored_at timestamp with time zone,
-    restored_by_user_id uuid,
+    restored_by uuid,
     legal_hold boolean DEFAULT false
 );
 
@@ -3812,10 +3927,13 @@ CREATE TABLE public.item_links (
     note text,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source character varying(50) DEFAULT 'manual'::character varying NOT NULL,
     CONSTRAINT item_links_a_type_check CHECK ((a_type = ANY (ARRAY['application'::text, 'asset'::text, 'catalog_item'::text, 'credential'::text, 'contact'::text, 'kb_article'::text, 'document'::text, 'domain'::text, 'website'::text, 'certificate'::text, 'network'::text, 'location'::text, 'service'::text, 'license'::text, 'ticket'::text, 'recurring_ticket'::text, 'project'::text, 'company'::text]))),
     CONSTRAINT item_links_b_type_check CHECK ((b_type = ANY (ARRAY['application'::text, 'asset'::text, 'catalog_item'::text, 'credential'::text, 'contact'::text, 'kb_article'::text, 'document'::text, 'domain'::text, 'website'::text, 'certificate'::text, 'network'::text, 'location'::text, 'service'::text, 'license'::text, 'ticket'::text, 'recurring_ticket'::text, 'project'::text, 'company'::text]))),
     CONSTRAINT item_links_canonical_order CHECK ((((a_type COLLATE "C") < (b_type COLLATE "C")) OR ((a_type = b_type) AND (a_id < b_id)))),
-    CONSTRAINT item_links_role_check CHECK (((role IS NULL) OR ((length(btrim(role)) >= 1) AND (length(btrim(role)) <= 50))))
+    CONSTRAINT item_links_role_check CHECK (((role IS NULL) OR ((length(btrim(role)) >= 1) AND (length(btrim(role)) <= 50)))),
+    CONSTRAINT item_links_source_check CHECK (((source)::text ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT item_links_source_seat_check CHECK ((((source)::text = 'manual'::text) OR (role = ANY (ARRAY['license_holder'::text, 'device_license'::text]))))
 );
 
 --
@@ -3823,6 +3941,12 @@ CREATE TABLE public.item_links (
 --
 
 COMMENT ON TABLE public.item_links IS 'Every link between two items (migration 107). Stored once in canonical order; read from both sides via lib/item-links.ts.';
+
+--
+-- Name: COLUMN item_links.source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.item_links.source IS 'manual (a person gave the seat) or the integration that created a seat link (license_holder, device_license). Never changes.';
 
 --
 -- Name: job_title_entitlements; Type: TABLE; Schema: public; Owner: -
@@ -3967,14 +4091,13 @@ CREATE TABLE public.kb_articles (
     acknowledgment_days integer,
     last_modified_by_provider_id uuid,
     last_modified_by_provider_name character varying(255),
-    is_deleted boolean DEFAULT false,
     deleted_at timestamp with time zone,
-    deleted_by_user_id uuid,
+    deleted_by uuid,
     deleted_by_provider_id uuid,
     deleted_by_name character varying(255),
-    delete_reason text,
+    deleted_reason text,
     restored_at timestamp with time zone,
-    restored_by_user_id uuid,
+    restored_by uuid,
     is_system boolean DEFAULT false,
     content_version integer DEFAULT 1,
     article_type character varying(20) DEFAULT 'standard'::character varying,
@@ -4048,7 +4171,6 @@ CREATE TABLE public.kb_contributors (
     display_name character varying(100),
     bio text,
     expertise_areas character varying(100)[],
-    avatar_url character varying(500),
     articles_published integer DEFAULT 0,
     articles_drafted integer DEFAULT 0,
     total_views integer DEFAULT 0,
@@ -4157,6 +4279,91 @@ CREATE TABLE public.kb_permissions (
 );
 
 --
+-- Name: licenses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.licenses (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    service_id uuid NOT NULL,
+    name character varying(255) NOT NULL,
+    cost numeric(10,2),
+    currency_code character varying(3),
+    billing_period character varying(10),
+    seat_count integer,
+    renews_on date,
+    notes text,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    seat_limit character varying(20) NOT NULL,
+    assigned_to character varying(10) DEFAULT 'people'::character varying NOT NULL,
+    seat_unit character varying(30) DEFAULT 'seat'::character varying NOT NULL,
+    source character varying(50) DEFAULT 'manual'::character varying NOT NULL,
+    external_id character varying(255),
+    last_synced_at timestamp with time zone,
+    CONSTRAINT licenses_assigned_to_check CHECK (((assigned_to)::text = ANY (ARRAY[('people'::character varying)::text, ('devices'::character varying)::text]))),
+    CONSTRAINT licenses_billing_period_check CHECK (((billing_period IS NULL) OR ((billing_period)::text = ANY (ARRAY[('month'::character varying)::text, ('year'::character varying)::text, ('once'::character varying)::text])))),
+    CONSTRAINT licenses_cost_check CHECK (((cost IS NULL) OR (cost >= (0)::numeric))),
+    CONSTRAINT licenses_currency_check CHECK (((currency_code IS NULL) OR ((currency_code)::text ~ '^[A-Z]{3}$'::text))),
+    CONSTRAINT licenses_manual_not_synced_check CHECK ((((source)::text <> 'manual'::text) OR (last_synced_at IS NULL))),
+    CONSTRAINT licenses_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT licenses_seat_count_check CHECK (((seat_count IS NULL) OR (seat_count >= 0))),
+    CONSTRAINT licenses_seat_limit_check CHECK (((seat_limit)::text = ANY (ARRAY[('fixed'::character varying)::text, ('unlimited'::character varying)::text, ('not_entered'::character varying)::text]))),
+    CONSTRAINT licenses_seat_limit_count_check CHECK ((((seat_limit)::text = 'fixed'::text) = (seat_count IS NOT NULL))),
+    CONSTRAINT licenses_seat_unit_check CHECK (((seat_unit)::text ~ '^[a-z][a-z0-9_]*$'::text)),
+    CONSTRAINT licenses_source_check CHECK (((source)::text ~ '^[a-z][a-z0-9_]*$'::text))
+);
+
+--
+-- Name: TABLE licenses; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.licenses IS 'A license of a service (the paperwork: what the organization pays for): cost, seats and renewal. Who holds a seat is a license_holder or device_license link. source is manual (entered by a person) or the integration that created the row; see licenses_sync_rule().';
+
+--
+-- Name: COLUMN licenses.seat_count; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.licenses.seat_count IS 'The number of seats when seat_limit is fixed; empty otherwise (migration 113).';
+
+--
+-- Name: COLUMN licenses.seat_limit; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.licenses.seat_limit IS 'fixed (seat_count seats), unlimited, or not_entered (nobody entered the number yet). seat_count is set exactly when fixed (migration 113).';
+
+--
+-- Name: COLUMN licenses.assigned_to; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.licenses.assigned_to IS 'Who holds a seat: people (license_holder links from contacts) or devices (device_license links from assets). Migration 113.';
+
+--
+-- Name: COLUMN licenses.seat_unit; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.licenses.seat_unit IS 'What one seat counts: seat (default), device, employee, ...';
+
+--
+-- Name: COLUMN licenses.source; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.licenses.source IS 'manual (a person entered it) or the name of the integration that created it. Never changes.';
+
+--
+-- Name: COLUMN licenses.external_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.licenses.external_id IS 'The integration''s own id for this license.';
+
+--
+-- Name: COLUMN licenses.last_synced_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.licenses.last_synced_at IS 'When the integration last wrote this row; empty for manual rows.';
+
+--
 -- Name: master_data_settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4237,7 +4444,7 @@ CREATE TABLE public.onboarding_requests (
     job_title_name character varying(255),
     department character varying(255),
     start_date date NOT NULL,
-    manager_id uuid,
+    reports_to_id uuid,
     buddy_id uuid,
     initiated_by uuid NOT NULL,
     location_id uuid,
@@ -4344,7 +4551,6 @@ CREATE TABLE public.projects (
     percent_complete integer DEFAULT 0,
     hours_logged numeric(10,2) DEFAULT 0,
     amount_spent numeric(12,2) DEFAULT 0,
-    manager_id uuid,
     team_members uuid[],
     parent_project_id uuid,
     tags character varying(100)[],
@@ -4412,8 +4618,8 @@ CREATE TABLE public.provider_action_log (
     duration_ms integer,
     fields_accessed text[],
     fields_modified text[],
-    old_values jsonb,
-    new_values jsonb
+    changes_before jsonb,
+    changes_after jsonb
 );
 
 --
@@ -4544,60 +4750,6 @@ CREATE TABLE public.service_categories (
     display_order integer DEFAULT 0,
     created_at timestamp with time zone DEFAULT now()
 );
-
---
--- Name: service_licenses; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.service_licenses (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    service_id uuid NOT NULL,
-    name character varying(255) NOT NULL,
-    cost numeric(10,2),
-    currency_code character varying(3),
-    billing_period character varying(10),
-    seat_count integer,
-    renews_on date,
-    notes text,
-    is_active boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    seat_limit character varying(20) NOT NULL,
-    assigned_to character varying(10) DEFAULT 'people'::character varying NOT NULL,
-    CONSTRAINT service_licenses_assigned_to_check CHECK (((assigned_to)::text = ANY (ARRAY[('people'::character varying)::text, ('devices'::character varying)::text]))),
-    CONSTRAINT service_licenses_billing_period_check CHECK (((billing_period IS NULL) OR ((billing_period)::text = ANY (ARRAY[('month'::character varying)::text, ('year'::character varying)::text, ('once'::character varying)::text])))),
-    CONSTRAINT service_licenses_cost_check CHECK (((cost IS NULL) OR (cost >= (0)::numeric))),
-    CONSTRAINT service_licenses_currency_check CHECK (((currency_code IS NULL) OR ((currency_code)::text ~ '^[A-Z]{3}$'::text))),
-    CONSTRAINT service_licenses_name_check CHECK ((length(btrim((name)::text)) > 0)),
-    CONSTRAINT service_licenses_seat_count_check CHECK (((seat_count IS NULL) OR (seat_count >= 0))),
-    CONSTRAINT service_licenses_seat_limit_check CHECK (((seat_limit)::text = ANY (ARRAY[('fixed'::character varying)::text, ('unlimited'::character varying)::text, ('not_entered'::character varying)::text]))),
-    CONSTRAINT service_licenses_seat_limit_count_check CHECK ((((seat_limit)::text = 'fixed'::text) = (seat_count IS NOT NULL)))
-);
-
---
--- Name: TABLE service_licenses; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.service_licenses IS 'A license of a service: cost, seat count (NULL = seats not counted) and renewal. Who holds a seat is a license_holder link (migration 111).';
-
---
--- Name: COLUMN service_licenses.seat_count; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.service_licenses.seat_count IS 'The number of seats when seat_limit is fixed; empty otherwise (migration 113).';
-
---
--- Name: COLUMN service_licenses.seat_limit; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.service_licenses.seat_limit IS 'fixed (seat_count seats), unlimited, or not_entered (nobody entered the number yet). seat_count is set exactly when fixed (migration 113).';
-
---
--- Name: COLUMN service_licenses.assigned_to; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.service_licenses.assigned_to IS 'Who holds a seat: people (license_holder links from contacts) or devices (device_license links from assets). Migration 113.';
 
 --
 -- Name: service_providers; Type: TABLE; Schema: public; Owner: -
@@ -4768,7 +4920,6 @@ CREATE TABLE public.setup_templates (
     ticket_statuses jsonb DEFAULT '[]'::jsonb,
     kb_folders jsonb DEFAULT '[]'::jsonb,
     asset_types jsonb DEFAULT '[]'::jsonb,
-    user_roles jsonb DEFAULT '[]'::jsonb,
     features_to_enable text[],
     recommended_ui_mode character varying(20) DEFAULT 'standard'::character varying,
     is_default boolean DEFAULT false,
@@ -5292,18 +5443,17 @@ CREATE TABLE public.tickets (
     team_id uuid,
     ai_triaged boolean DEFAULT false,
     ai_triage_id uuid,
-    is_deleted boolean DEFAULT false,
     deleted_at timestamp with time zone,
-    deleted_by_user_id uuid,
+    deleted_by uuid,
     deleted_by_provider_id uuid,
     deleted_by_name character varying(200),
-    delete_reason text,
+    deleted_reason text,
     created_by_provider_id uuid,
     created_by_provider_name character varying(200),
     last_modified_by_provider_id uuid,
     last_modified_by_provider_name character varying(200),
     restored_at timestamp with time zone,
-    restored_by_user_id uuid,
+    restored_by uuid,
     root_cause text,
     resolution_steps text,
     resolution_category character varying(50),
@@ -6236,6 +6386,13 @@ ALTER TABLE ONLY public.kb_permissions
     ADD CONSTRAINT kb_permissions_pkey PRIMARY KEY (id);
 
 --
+-- Name: licenses licenses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.licenses
+    ADD CONSTRAINT licenses_pkey PRIMARY KEY (id);
+
+--
 -- Name: master_data_settings master_data_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6367,13 +6524,6 @@ ALTER TABLE ONLY public.service_categories
 
 ALTER TABLE ONLY public.service_categories
     ADD CONSTRAINT service_categories_pkey PRIMARY KEY (id);
-
---
--- Name: service_licenses service_licenses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_licenses
-    ADD CONSTRAINT service_licenses_pkey PRIMARY KEY (id);
 
 --
 -- Name: service_providers service_providers_organization_id_provider_id_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -7035,7 +7185,7 @@ CREATE INDEX idx_assets_company ON public.assets USING btree (company_id);
 -- Name: idx_assets_deleted; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_assets_deleted ON public.assets USING btree (is_deleted) WHERE (is_deleted = true);
+CREATE INDEX idx_assets_deleted ON public.assets USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
 
 --
 -- Name: idx_assets_external; Type: INDEX; Schema: public; Owner: -
@@ -7257,7 +7407,7 @@ CREATE INDEX idx_credentials_company ON public.credentials USING btree (company_
 -- Name: idx_credentials_deleted; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_credentials_deleted ON public.credentials USING btree (is_deleted) WHERE (is_deleted = true);
+CREATE INDEX idx_credentials_deleted ON public.credentials USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
 
 --
 -- Name: idx_credentials_name; Type: INDEX; Schema: public; Owner: -
@@ -7347,7 +7497,7 @@ CREATE INDEX idx_documents_company ON public.documents USING btree (company_id);
 -- Name: idx_documents_deleted; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_documents_deleted ON public.documents USING btree (is_deleted) WHERE (is_deleted = true);
+CREATE INDEX idx_documents_deleted ON public.documents USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
 
 --
 -- Name: idx_documents_folder; Type: INDEX; Schema: public; Owner: -
@@ -7800,12 +7950,6 @@ CREATE INDEX idx_projects_contact ON public.projects USING btree (contact_id);
 CREATE INDEX idx_projects_dates ON public.projects USING btree (start_date, target_end_date);
 
 --
--- Name: idx_projects_manager; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_projects_manager ON public.projects USING btree (manager_id);
-
---
 -- Name: idx_projects_org; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8211,7 +8355,7 @@ CREATE INDEX idx_tickets_created ON public.tickets USING btree (created_at);
 -- Name: idx_tickets_deleted; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_tickets_deleted ON public.tickets USING btree (is_deleted) WHERE (is_deleted = true);
+CREATE INDEX idx_tickets_deleted ON public.tickets USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
 
 --
 -- Name: idx_tickets_embedding_status; Type: INDEX; Schema: public; Owner: -
@@ -8259,7 +8403,7 @@ CREATE INDEX idx_tickets_resolution_category ON public.tickets USING btree (orga
 -- Name: idx_tickets_scheduling; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_tickets_scheduling ON public.tickets USING btree (organization_id, scheduling_active_from) WHERE ((is_scheduled = true) AND (is_deleted = false));
+CREATE INDEX idx_tickets_scheduling ON public.tickets USING btree (organization_id, scheduling_active_from) WHERE ((is_scheduled = true) AND (deleted_at IS NULL));
 
 --
 -- Name: idx_tickets_sla_due; Type: INDEX; Schema: public; Owner: -
@@ -8388,6 +8532,18 @@ CREATE UNIQUE INDEX item_links_one_service_owner ON public.item_links USING btre
 CREATE UNIQUE INDEX item_links_pair_role_key ON public.item_links USING btree (organization_id, a_type, a_id, b_type, b_id, COALESCE(role, ''::text));
 
 --
+-- Name: licenses_service_name_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX licenses_service_name_key ON public.licenses USING btree (service_id, lower((name)::text));
+
+--
+-- Name: licenses_source_external_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX licenses_source_external_id_key ON public.licenses USING btree (organization_id, source, external_id) WHERE (external_id IS NOT NULL);
+
+--
 -- Name: password_setup_tokens_token_hash_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8410,12 +8566,6 @@ CREATE INDEX request_approvals_decided_by_idx ON public.request_approvals USING 
 --
 
 CREATE UNIQUE INDEX request_approvals_one_waiting ON public.request_approvals USING btree (request_id) WHERE (decision IS NULL);
-
---
--- Name: service_licenses_service_name_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX service_licenses_service_name_key ON public.service_licenses USING btree (service_id, lower((name)::text));
 
 --
 -- Name: services_org_name_key; Type: INDEX; Schema: public; Owner: -
@@ -8688,6 +8838,12 @@ CREATE TRIGGER trg_item_links_forget_domains AFTER DELETE ON public.domains FOR 
 CREATE TRIGGER trg_item_links_forget_kb_articles AFTER DELETE ON public.kb_articles FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('kb_article');
 
 --
+-- Name: licenses trg_item_links_forget_licenses; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_forget_licenses AFTER DELETE ON public.licenses FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('license');
+
+--
 -- Name: networks trg_item_links_forget_networks; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8706,12 +8862,6 @@ CREATE TRIGGER trg_item_links_forget_projects AFTER DELETE ON public.projects FO
 CREATE TRIGGER trg_item_links_forget_recurring_tickets AFTER DELETE ON public.recurring_tickets FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('recurring_ticket');
 
 --
--- Name: service_licenses trg_item_links_forget_service_licenses; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER trg_item_links_forget_service_licenses AFTER DELETE ON public.service_licenses FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('license');
-
---
 -- Name: services trg_item_links_forget_services; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8722,6 +8872,12 @@ CREATE TRIGGER trg_item_links_forget_services AFTER DELETE ON public.services FO
 --
 
 CREATE TRIGGER trg_item_links_forget_tickets AFTER DELETE ON public.tickets FOR EACH ROW EXECUTE FUNCTION public.item_links_forget_item('ticket');
+
+--
+-- Name: item_links trg_item_links_sync_rule; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_item_links_sync_rule BEFORE INSERT OR DELETE OR UPDATE ON public.item_links FOR EACH ROW EXECUTE FUNCTION public.item_links_sync_rule();
 
 --
 -- Name: item_links trg_item_links_validate; Type: TRIGGER; Schema: public; Owner: -
@@ -8736,10 +8892,16 @@ CREATE TRIGGER trg_item_links_validate BEFORE INSERT OR UPDATE ON public.item_li
 CREATE TRIGGER trg_kb_category_tree_guard BEFORE INSERT OR UPDATE OF parent_id, organization_id ON public.kb_categories FOR EACH ROW EXECUTE FUNCTION public.kb_category_tree_guard();
 
 --
--- Name: service_licenses trg_service_licenses_seat_rules; Type: TRIGGER; Schema: public; Owner: -
+-- Name: licenses trg_licenses_seat_rules; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_service_licenses_seat_rules BEFORE INSERT OR UPDATE ON public.service_licenses FOR EACH ROW EXECUTE FUNCTION public.service_licenses_seat_rules();
+CREATE TRIGGER trg_licenses_seat_rules BEFORE INSERT OR UPDATE ON public.licenses FOR EACH ROW EXECUTE FUNCTION public.licenses_seat_rules();
+
+--
+-- Name: licenses trg_licenses_sync_rule; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_licenses_sync_rule BEFORE INSERT OR DELETE OR UPDATE ON public.licenses FOR EACH ROW EXECUTE FUNCTION public.licenses_sync_rule();
 
 --
 -- Name: ticket_statuses trg_ticket_status_derive_state; Type: TRIGGER; Schema: public; Owner: -
@@ -9118,11 +9280,11 @@ ALTER TABLE ONLY public.assets
     ADD CONSTRAINT assets_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.people(id) ON DELETE RESTRICT;
 
 --
--- Name: assets assets_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: assets assets_deleted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_deleted_by_user_id_fkey FOREIGN KEY (deleted_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT assets_deleted_by_fkey FOREIGN KEY (deleted_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: assets assets_location_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9160,11 +9322,11 @@ ALTER TABLE ONLY public.assets
     ADD CONSTRAINT assets_owned_by_company_id_fkey FOREIGN KEY (owned_by_company_id) REFERENCES public.companies(id) ON DELETE RESTRICT;
 
 --
--- Name: assets assets_restored_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: assets assets_restored_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.assets
-    ADD CONSTRAINT assets_restored_by_user_id_fkey FOREIGN KEY (restored_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT assets_restored_by_fkey FOREIGN KEY (restored_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: assets assets_subtype_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9391,11 +9553,11 @@ ALTER TABLE ONLY public.credentials
     ADD CONSTRAINT credentials_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
--- Name: credentials credentials_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: credentials credentials_deleted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.credentials
-    ADD CONSTRAINT credentials_deleted_by_user_id_fkey FOREIGN KEY (deleted_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT credentials_deleted_by_fkey FOREIGN KEY (deleted_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: credentials credentials_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9405,11 +9567,11 @@ ALTER TABLE ONLY public.credentials
     ADD CONSTRAINT credentials_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
--- Name: credentials credentials_restored_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: credentials credentials_restored_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.credentials
-    ADD CONSTRAINT credentials_restored_by_user_id_fkey FOREIGN KEY (restored_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT credentials_restored_by_fkey FOREIGN KEY (restored_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: credentials credentials_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9538,11 +9700,11 @@ ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
--- Name: documents documents_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: documents documents_deleted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.documents
-    ADD CONSTRAINT documents_deleted_by_user_id_fkey FOREIGN KEY (deleted_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT documents_deleted_by_fkey FOREIGN KEY (deleted_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: documents documents_folder_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9559,11 +9721,11 @@ ALTER TABLE ONLY public.documents
     ADD CONSTRAINT documents_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
--- Name: documents documents_restored_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: documents documents_restored_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.documents
-    ADD CONSTRAINT documents_restored_by_user_id_fkey FOREIGN KEY (restored_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT documents_restored_by_fkey FOREIGN KEY (restored_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: documents documents_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9930,6 +10092,20 @@ ALTER TABLE ONLY public.kb_permissions
     ADD CONSTRAINT kb_permissions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
+-- Name: licenses licenses_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.licenses
+    ADD CONSTRAINT licenses_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: licenses licenses_service_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.licenses
+    ADD CONSTRAINT licenses_service_fkey FOREIGN KEY (service_id, organization_id) REFERENCES public.services(id, organization_id) ON DELETE RESTRICT;
+
+--
 -- Name: master_data_settings master_data_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10007,18 +10183,18 @@ ALTER TABLE ONLY public.onboarding_requests
     ADD CONSTRAINT onboarding_requests_job_title_id_fkey FOREIGN KEY (job_title_id) REFERENCES public.job_titles(id) ON DELETE SET NULL;
 
 --
--- Name: onboarding_requests onboarding_requests_manager_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onboarding_requests
-    ADD CONSTRAINT onboarding_requests_manager_id_fkey FOREIGN KEY (manager_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
 -- Name: onboarding_requests onboarding_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.onboarding_requests
     ADD CONSTRAINT onboarding_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: onboarding_requests onboarding_requests_reports_to_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.onboarding_requests
+    ADD CONSTRAINT onboarding_requests_reports_to_id_fkey FOREIGN KEY (reports_to_id) REFERENCES public.people(id) ON DELETE RESTRICT;
 
 --
 -- Name: onboarding_requests onboarding_requests_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10061,13 +10237,6 @@ ALTER TABLE ONLY public.projects
 
 ALTER TABLE ONLY public.projects
     ADD CONSTRAINT projects_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
-
---
--- Name: projects projects_manager_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.projects
-    ADD CONSTRAINT projects_manager_id_fkey FOREIGN KEY (manager_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: projects projects_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10189,20 +10358,6 @@ ALTER TABLE ONLY public.service_categories
     ADD CONSTRAINT service_categories_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
--- Name: service_licenses service_licenses_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_licenses
-    ADD CONSTRAINT service_licenses_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: service_licenses service_licenses_service_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.service_licenses
-    ADD CONSTRAINT service_licenses_service_fkey FOREIGN KEY (service_id, organization_id) REFERENCES public.services(id, organization_id) ON DELETE RESTRICT;
-
---
 -- Name: service_providers service_providers_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10242,7 +10397,7 @@ ALTER TABLE ONLY public.service_requests
 --
 
 ALTER TABLE ONLY public.service_requests
-    ADD CONSTRAINT service_requests_license_id_fkey FOREIGN KEY (license_id) REFERENCES public.service_licenses(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT service_requests_license_id_fkey FOREIGN KEY (license_id) REFERENCES public.licenses(id) ON DELETE RESTRICT;
 
 --
 -- Name: service_requests service_requests_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10714,11 +10869,11 @@ ALTER TABLE ONLY public.tickets
     ADD CONSTRAINT tickets_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
--- Name: tickets tickets_deleted_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: tickets tickets_deleted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_deleted_by_user_id_fkey FOREIGN KEY (deleted_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT tickets_deleted_by_fkey FOREIGN KEY (deleted_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: tickets tickets_first_viewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10735,11 +10890,11 @@ ALTER TABLE ONLY public.tickets
     ADD CONSTRAINT tickets_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
--- Name: tickets tickets_restored_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: tickets tickets_restored_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.tickets
-    ADD CONSTRAINT tickets_restored_by_user_id_fkey FOREIGN KEY (restored_by_user_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+    ADD CONSTRAINT tickets_restored_by_fkey FOREIGN KEY (restored_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: tickets tickets_status_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10829,7 +10984,7 @@ ALTER TABLE ONLY public.user_tasks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict r8L9Oku4OCeVuOAK8gta8vzLf5qBXQanl50mzyz8ztKXW0TZECnkgN2t3uFVy7w
+\unrestrict atD7ElLTG4eFqrDesP5aXiCXvO1jRE2jsV0QLHB6CT91H0AbIAvFeOnF3eYBQDr
 
 -- ======== END DUMP ========
 

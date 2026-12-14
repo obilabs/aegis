@@ -31,6 +31,7 @@ export const KEPT_PERSON_REFERENCES: readonly KeptPersonReference[] = [
   { table: 'projects', column: 'contact_id', why: 'the project outlives its contact' },
   { table: 'ai_chat_sessions', column: 'contact_id', why: 'transcript of a conversation that happened' },
   { table: 'onboarding_requests', column: 'contact_id', why: 'record of a request that was processed' },
+  { table: 'onboarding_requests', column: 'reports_to_id', why: 'record of who the new hire was to report to' },
   { table: 'service_requests', column: 'requester_id', why: 'the request and its approval decision are a record of work done' },
 ]
 

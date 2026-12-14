@@ -42,7 +42,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const visibility = kbVisibilityPredicate(viewer, { alias: 'a', startIndex: 3 })
   const allowed = await pool.query(
     `SELECT 1 FROM kb_articles a
-      WHERE a.organization_id = $1 AND a.is_deleted = false
+      WHERE a.organization_id = $1 AND a.deleted_at IS NULL
         AND strpos(a.content, $2) > 0 AND ${visibility.sql}
         AND (a.status = 'published' OR ${isKbStaff(viewer) ? 'TRUE' : 'FALSE'})
       LIMIT 1`,

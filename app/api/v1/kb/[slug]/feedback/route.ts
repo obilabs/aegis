@@ -22,7 +22,7 @@ async function findArticle(orgId: string, userId: string, slug: string) {
   const r = await pool.query<{ id: string; author_id: string | null }>(
     `SELECT a.id, a.author_id FROM kb_articles a
       WHERE a.organization_id = $1 AND a.slug = $2 AND a.status = 'published'
-        AND a.is_deleted = false AND ${vis.sql}`,
+        AND a.deleted_at IS NULL AND ${vis.sql}`,
     [orgId, slug, ...vis.params],
   )
   return r.rows[0] ?? null

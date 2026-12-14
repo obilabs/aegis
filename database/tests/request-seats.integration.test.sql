@@ -34,8 +34,8 @@ BEGIN
   c := pg_temp.t_person(o, 'Ada');
   u := pg_temp.t_account(pg_temp.t_person(o, 'Ivy', 'it@seats.example'), 'it@seats.example');
   INSERT INTO services (organization_id, name) VALUES (o, 'Office') RETURNING id INTO s;
-  INSERT INTO service_licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Basic', 1) RETURNING id INTO l1;
-  INSERT INTO service_licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Standard', 2) RETURNING id INTO l2;
+  INSERT INTO licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Basic', 1) RETURNING id INTO l1;
+  INSERT INTO licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Standard', 2) RETURNING id INTO l2;
   INSERT INTO applications (organization_id, service_id, name) VALUES (o, s, 'Word') RETURNING id INTO app;
   INSERT INTO catalog_items (organization_id, name, item_type, application_id)
     VALUES (o, 'Word access', 'service_request', app) RETURNING id INTO ci;
@@ -63,7 +63,7 @@ BEGIN
   UPDATE service_requests SET license_id = pg_temp.rs_v('l2'), seat_given_at = now(), seat_given_by = pg_temp.rs_v('u')
    WHERE id = pg_temp.rs_v('sr');
 
-  BEGIN DELETE FROM service_licenses WHERE id = pg_temp.rs_v('l2');
+  BEGIN DELETE FROM licenses WHERE id = pg_temp.rs_v('l2');
   EXCEPTION WHEN foreign_key_violation THEN v_refused := v_refused + 1; END;
   BEGIN DELETE FROM accounts WHERE id = pg_temp.rs_v('u');
   EXCEPTION WHEN foreign_key_violation THEN v_refused := v_refused + 1; END;

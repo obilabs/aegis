@@ -30,7 +30,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
          FROM kb_articles a
          LEFT JOIN kb_categories c ON c.id = a.category_id
         WHERE a.id = $1 AND a.organization_id = $2 AND a.article_type = 'training'
-          AND a.assessment IS NOT NULL AND a.is_deleted = false`,
+          AND a.assessment IS NOT NULL AND a.deleted_at IS NULL`,
       [id, ctx.orgId],
     )
     const article = art.rows[0]

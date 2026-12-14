@@ -86,12 +86,12 @@ export interface Person {
 }
 
 /** The one type the screens show for a person: employee for staff, else their company's kind. */
-export type ContactType = 'employee' | 'customer' | 'vendor' | 'partner'
+export type PersonKind = 'employee' | 'customer' | 'vendor' | 'partner'
 
-export function contactTypeOf(
+export function personKindOf(
   person: Pick<Person, 'person_type' | 'company_id'>,
   companyTypes: Record<string, CompanyType | undefined>,
-): ContactType {
+): PersonKind {
   if (person.person_type === 'staff') return 'employee'
   const t = person.company_id ? companyTypes[person.company_id] : undefined
   return t === 'vendor' || t === 'partner' ? t : 'customer'

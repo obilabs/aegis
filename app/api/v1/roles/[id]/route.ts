@@ -54,7 +54,7 @@ export async function GET(
     is_system: boolean
     created_at: Date
     updated_at: Date
-    user_count: string
+    account_count: string
   }>(
     `SELECT
       r.id,
@@ -65,7 +65,7 @@ export async function GET(
       r.created_at,
       r.updated_at,
       (SELECT COUNT(*) FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
-        WHERE ar.role_id = r.id AND ac.status <> 'deleted')::text AS user_count
+        WHERE ar.role_id = r.id AND ac.status <> 'deleted')::text AS account_count
     FROM roles r
     WHERE r.id = $1 AND r.organization_id = $2`,
     [id, orgId]
@@ -82,7 +82,7 @@ export async function GET(
       description: role.description,
       permissions: parseRolePermissions(role.permissions),
       isSystem: role.is_system,
-      userCount: parseInt(role.user_count, 10),
+      accountCount: parseInt(role.account_count, 10),
       createdAt: role.created_at,
       updatedAt: role.updated_at,
     },
@@ -238,14 +238,14 @@ export async function DELETE(
   }
 
   // Check if any users have this role
-  const userCount = await queryOne<{ count: string }>(
+  const accountCount = await queryOne<{ count: string }>(
     `SELECT COUNT(*)::text as count FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
       WHERE ar.role_id = $1 AND ac.organization_id = $2 AND ac.status <> 'deleted'`,
     [id, orgId]
   )
 
-  if (userCount && parseInt(userCount.count, 10) > 0) {
-    return fail(409, 'conflict', `Cannot delete role "${existing.name}" — ${userCount.count} user(s) still have this role. Reassign them first.`)
+  if (accountCount && parseInt(accountCount.count, 10) > 0) {
+    return fail(409, 'conflict', `Cannot delete role "${existing.name}" — ${accountCount.count} user(s) still have this role. Reassign them first.`)
   }
 
   await pool.query(

@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
         co.name AS company_name
       FROM credentials c
       LEFT JOIN companies co ON c.company_id = co.id
-      WHERE c.organization_id = $1 AND c.is_deleted = false
+      WHERE c.organization_id = $1 AND c.deleted_at IS NULL
       ORDER BY c.name`,
       [orgId]
     )

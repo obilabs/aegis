@@ -7,7 +7,7 @@ import { validateApiRequest } from '@/lib/api-auth'
 import { checkRateLimit, recordApiKeyUsage } from '@/lib/api-keys'
 
 /**
- * GET /api/ai/sessions/[id]/messages
+ * GET /api/v1/ai/sessions/[id]/messages
  * Return all messages for a specific chat session.
  * Auth: session owner, or admin/technician.
  * Supports dual-auth: session cookie or API key.

@@ -34,7 +34,7 @@ export async function GET(
       `SELECT a.id, a.content_version, a.requires_acknowledgment,
               kb_article_owes(a.id, $3) AS owes
        FROM kb_articles a
-       WHERE a.organization_id = $1 AND a.slug = $2 AND a.is_deleted = false
+       WHERE a.organization_id = $1 AND a.slug = $2 AND a.deleted_at IS NULL
          AND ${vis.sql}`,
       [orgId, slug, userId, ...vis.params]
     )

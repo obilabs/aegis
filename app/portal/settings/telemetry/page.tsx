@@ -61,7 +61,7 @@ export default function TelemetrySettingsPage() {
   const fetchTelemetry = async () => {
     try {
       {
-        const data = await api<any>('/api/v1/settings/telemetry')
+        const data = await api<any>('/api/v1/settings/telemetry/details')
         setInstanceId(data.instance_id)
         setLicenseKey(data.license_key)
         setCurrentTier(data.telemetry_tier)
@@ -80,7 +80,7 @@ export default function TelemetrySettingsPage() {
   const updateTier = async (tier: number) => {
     setSaving(true)
     try {
-      await api('/api/v1/settings/telemetry', { method: 'PATCH', json: { telemetry_tier: tier } })
+      await api('/api/v1/settings/telemetry/details', { method: 'PATCH', json: { telemetry_tier: tier } })
       setCurrentTier(tier)
     } catch {
       // ignore
@@ -92,7 +92,7 @@ export default function TelemetrySettingsPage() {
   const updateEnabled = async (enabled: boolean) => {
     setSaving(true)
     try {
-      await api('/api/v1/settings/telemetry', { method: 'PATCH', json: { telemetry_enabled: enabled } })
+      await api('/api/v1/settings/telemetry', { method: 'PATCH', json: { enabled } })
       // Refetch so consent log + effective state are fresh
       await fetchTelemetry()
     } catch {

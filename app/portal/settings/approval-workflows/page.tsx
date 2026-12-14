@@ -1,5 +1,6 @@
 'use client'
 
+import { createdWorkflowId } from '@/lib/approval-workflow-form'
 import { api, apiAll, ApiError, messageOf } from '@/lib/api-client'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
@@ -302,8 +303,9 @@ export default function ApprovalWorkflowsPage() {
         return
       }
       // If we just created a new workflow, switch to edit mode so steps can be added
-      if (!editingId && data.workflow?.id) {
-        setEditingId(data.workflow.id)
+      const newId = editingId ? null : createdWorkflowId(data)
+      if (newId) {
+        setEditingId(newId)
         setSteps([])
       }
       fetchWorkflows()

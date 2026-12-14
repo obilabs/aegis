@@ -155,7 +155,7 @@ BEGIN
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; v_msg := SQLERRM; END;
   ASSERT v_msg = 'Manager not found in this organization', format('T03: another organization refused with %s', v_msg);
   INSERT INTO people (organization_id, person_type, first_name, deleted_at)
-    VALUES (o, 'staff', 'Former', now()) RETURNING id INTO cdel;
+    VALUES (o, 'staff', 'Gone', now()) RETURNING id INTO cdel;
   BEGIN PERFORM aegis_check_reports_to(cx, o, cdel);
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
   -- A new person (no id yet) with a deleted manager.

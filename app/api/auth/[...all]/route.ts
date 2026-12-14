@@ -18,7 +18,7 @@ import { getUserId } from '@/lib/org'
  * row only if the response is 200. Rejected sign-outs (CSRF / bad
  * Content-Type) come back non-200 and skip the emit.
  *
- * 2026-04-26: removed login/login_failed/google emitters (those are now
+ * 2026-04-26: removed the sign-in and sign-in failure emitters (those are now
  * in hooks.after); kept sign-out here for the reasons above.
  */
 

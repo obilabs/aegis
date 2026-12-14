@@ -12,7 +12,7 @@
  * `LEFT JOIN companies co ON co.id = p.company_id`): employee, vendor,
  * partner or customer (a prospect's or companyless contact too).
  */
-export const contactTypeSql = (p: string, co: string) =>
+export const personKindSql = (p: string, co: string) =>
   `(CASE WHEN ${p}.person_type = 'staff' THEN 'employee'
          WHEN ${co}.company_type = 'vendor' THEN 'vendor'
          WHEN ${co}.company_type = 'partner' THEN 'partner'

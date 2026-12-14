@@ -62,24 +62,24 @@ BEGIN
   SELECT checked_rows INTO v_before FROM verify_audit_logs_chain();
 
   -- Two assets past their window, one on legal hold, one deleted yesterday.
-  INSERT INTO assets (organization_id, name, is_deleted, legal_hold, deleted_at)
-    VALUES (v_org_id, 'Aged one', true,  false, NOW() - interval '400 days')
+  INSERT INTO assets (organization_id, name, legal_hold, deleted_at)
+    VALUES (v_org_id, 'Aged one', false, NOW() - interval '400 days')
     RETURNING id INTO v_old_a;
-  INSERT INTO assets (organization_id, name, is_deleted, legal_hold, deleted_at)
-    VALUES (v_org_id, 'Aged two', true,  false, NOW() - interval '500 days')
+  INSERT INTO assets (organization_id, name, legal_hold, deleted_at)
+    VALUES (v_org_id, 'Aged two', false, NOW() - interval '500 days')
     RETURNING id INTO v_old_b;
-  INSERT INTO assets (organization_id, name, is_deleted, legal_hold, deleted_at)
-    VALUES (v_org_id, 'Held back', true,  true,  NOW() - interval '900 days')
+  INSERT INTO assets (organization_id, name, legal_hold, deleted_at)
+    VALUES (v_org_id, 'Held back', true, NOW() - interval '900 days')
     RETURNING id INTO v_held;
-  INSERT INTO assets (organization_id, name, is_deleted, legal_hold, deleted_at)
-    VALUES (v_org_id, 'Just gone', true,  false, NOW() - interval '1 day')
+  INSERT INTO assets (organization_id, name, legal_hold, deleted_at)
+    VALUES (v_org_id, 'Just gone', false, NOW() - interval '1 day')
     RETURNING id INTO v_recent;
 
   -- The worker's selection query (assets branch).
   SELECT array_agg(id ORDER BY deleted_at) INTO v_ids
     FROM assets
    WHERE organization_id = v_org_id
-     AND is_deleted = true
+     AND deleted_at IS NOT NULL
      AND legal_hold = false
      AND deleted_at < NOW() - make_interval(days => 365);
 
@@ -217,11 +217,11 @@ BEGIN
   INSERT INTO organizations (name) VALUES ('retention purge abort test org')
     RETURNING id INTO v_org_id;
 
-  INSERT INTO assets (organization_id, name, is_deleted, legal_hold, deleted_at)
-    VALUES (v_org_id, 'Must survive', true, false, NOW() - interval '400 days')
+  INSERT INTO assets (organization_id, name, legal_hold, deleted_at)
+    VALUES (v_org_id, 'Must survive', false, NOW() - interval '400 days')
     RETURNING id INTO v_c1;
-  INSERT INTO assets (organization_id, name, is_deleted, legal_hold, deleted_at)
-    VALUES (v_org_id, 'Also survive', true, false, NOW() - interval '400 days')
+  INSERT INTO assets (organization_id, name, legal_hold, deleted_at)
+    VALUES (v_org_id, 'Also survive', false, NOW() - interval '400 days')
     RETURNING id INTO v_c2;
 
   v_ids := ARRAY[v_c1, v_c2];

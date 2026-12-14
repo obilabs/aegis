@@ -12,7 +12,7 @@ const ResolveRequestSchema = z.object({
 })
 
 /**
- * POST /api/ai/sessions/resolve
+ * POST /api/v1/ai/sessions/resolve
  * Mark a chat session as resolved by the user.
  * Supports dual-auth: session cookie or API key.
  */

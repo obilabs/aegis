@@ -42,7 +42,7 @@ export async function GET(
       WHERE ka.id = $1
         AND ka.organization_id = $2
         AND ka.article_type = 'policy'
-        AND ka.is_deleted = false
+        AND ka.deleted_at IS NULL
         AND ${vis.sql}`,
       [id, orgId, ...vis.params]
     )
@@ -90,7 +90,7 @@ export async function POST(
     const policy = await queryOne(
       `SELECT ka.id, ka.content_version, ka.requires_acknowledgment
        FROM kb_articles ka
-       WHERE ka.id = $1 AND ka.organization_id = $2 AND ka.article_type = 'policy' AND ka.is_deleted = false
+       WHERE ka.id = $1 AND ka.organization_id = $2 AND ka.article_type = 'policy' AND ka.deleted_at IS NULL
          AND ${vis.sql}`,
       [id, orgId, ...vis.params]
     )

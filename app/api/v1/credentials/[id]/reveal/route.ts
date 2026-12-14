@@ -30,7 +30,7 @@ export async function POST(
     const cred = await queryOne(
       `SELECT id, name, password_encrypted, otp_secret_encrypted, notes_encrypted
        FROM credentials
-       WHERE id = $1 AND organization_id = $2 AND is_deleted = false`,
+       WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
       [id, orgId]
     )
 

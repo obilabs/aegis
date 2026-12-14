@@ -308,6 +308,12 @@ jobs:
         # there are holders.
         run: psql -v ON_ERROR_STOP=1 -f database/tests/license-seat-kinds.integration.test.sql
 
+      - name: License sync rule
+        # A sync (aegis.sync_source set) adds, changes and removes only the
+        # licenses and seat links of its own source, never a manual one or a
+        # field a person enters; a person cannot change what a sync fills.
+        run: psql -v ON_ERROR_STOP=1 -f database/tests/license-sync-rule.integration.test.sql
+
       - name: Approval chain
         # Who approves is set on the service (or the
         # organization default); request handling is only who fulfils; each

@@ -78,7 +78,7 @@ interface DashboardPreference {
   ticket_access: 'own' | 'team' | 'all'
   can_switch: boolean
   user_name: string
-  job_title: string | null
+  job_title_name: string | null
 }
 
 const emptyStats: DashboardStats = {
@@ -146,12 +146,12 @@ export default function DashboardPage() {
           setPref(data)
           setCurrentView(data.view)
         } else {
-          setPref({ view: 'my-hub', ticket_access: 'own', can_switch: false, user_name: 'User', job_title: null })
+          setPref({ view: 'my-hub', ticket_access: 'own', can_switch: false, user_name: 'User', job_title_name: null })
           setCurrentView('my-hub')
         }
       })
       .catch(() => {
-        setPref({ view: 'my-hub', ticket_access: 'own', can_switch: false, user_name: 'User', job_title: null })
+        setPref({ view: 'my-hub', ticket_access: 'own', can_switch: false, user_name: 'User', job_title_name: null })
         setCurrentView('my-hub')
       })
   }, [])
@@ -303,7 +303,7 @@ export default function DashboardPage() {
 
         <MyHub
           userName={pref.user_name}
-          jobTitle={pref.job_title || undefined}
+          jobTitleName={pref.job_title_name || undefined}
         />
       </div>
     )

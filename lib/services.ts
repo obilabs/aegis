@@ -23,7 +23,7 @@ import {
 import { RETIRED_ASSET_STATUSES as RETIRED_STATUSES, isRetiredAssetStatus as isRetiredStatus } from '@/lib/asset-schema'
 import { DEVICE_LICENSE_ROLE } from '@/lib/item-types'
 import {
-  BILLING_PERIODS, LICENSE_HOLDER_KINDS, RELEASED_AT_OFFBOARDING, RELEASED_WHEN_ASSET_RETIRED, SEAT_LIMITS, SERVICE_KINDS,
+  BILLING_PERIODS, DEFAULT_SEAT_UNIT, MANUAL_SOURCE, LICENSE_HOLDER_KINDS, SYNC_FILLED_LICENSE_FIELDS, syncFilledMessage, RELEASED_AT_OFFBOARDING, RELEASED_WHEN_ASSET_RETIRED, SEAT_LIMITS, SERVICE_KINDS,
   DEVICE_LICENSES_NOT_REQUESTED, isFull, noFreeSeatMessage,
   type BillingPeriod, type DeviceSeat, type HeldSeat, type LicenseHolderKind, type SeatLimit, type ServiceKind,
 } from '@/lib/services-display'
@@ -71,6 +71,7 @@ export interface LicenseFields {
   seat_limit: SeatLimit
   seat_count: number | null
   assigned_to: LicenseHolderKind
+  seat_unit: string
   renews_on: string | null
   notes: string | null
   is_active: boolean
@@ -226,6 +227,13 @@ export function parseLicense(body: unknown, creating: boolean): Parsed<LicenseFi
       : { ok: false, error: `seat_limit must be one of: ${SEAT_LIMITS.join(', ')}` }),
     assigned_to: v => ((LICENSE_HOLDER_KINDS as readonly unknown[]).includes(v) ? { ok: true, value: v }
       : { ok: false, error: `assigned_to must be one of: ${LICENSE_HOLDER_KINDS.join(', ')}` }),
+    // What one seat counts; empty is the default (seat). The vendor's word is data.
+    seat_unit: v => {
+      if (v === null || v === '') return { ok: true, value: DEFAULT_SEAT_UNIT }
+      const t = typeof v === 'string' ? v.trim().toLowerCase().replace(/[\s-]+/g, '_') : ''
+      return /^[a-z][a-z0-9_]{0,29}$/.test(t)
+        ? { ok: true, value: t } : { ok: false, error: 'The seat unit is one word, such as seat, device or employee' }
+    },
     renews_on: v => {
       if (v === null || v === '') return { ok: true, value: null }
       return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
@@ -267,8 +275,9 @@ export const SEATS_USED = `(SELECT count(*)::int FROM item_links h
       AND ((l.assigned_to = 'people' AND h.a_type = 'contact' AND h.role = 'license_holder')
         OR (l.assigned_to = 'devices' AND h.a_type = 'asset' AND h.role = '${DEVICE_LICENSE_ROLE}')))`
 
-const LICENSE_COLUMNS = `l.id, l.service_id, l.name, l.cost, l.currency_code, l.billing_period, l.seat_limit, l.seat_count, l.assigned_to,
-  l.renews_on::text AS renews_on, l.notes, l.is_active, l.created_at, l.updated_at, ${SEATS_USED} AS seats_used`
+const LICENSE_COLUMNS = `l.id, l.service_id, l.name, l.cost, l.currency_code, l.billing_period, l.seat_limit, l.seat_count, l.seat_unit,
+  l.assigned_to, l.renews_on::text AS renews_on, l.notes, l.is_active, l.source, l.external_id, l.last_synced_at,
+  l.created_at, l.updated_at, ${SEATS_USED} AS seats_used`
 
 const SERVICE_COLUMNS = `s.id, s.name, s.description, s.kind, s.vendor_id, v.name AS vendor_name,
   s.request_handling, s.approval_chain, s.login_url, s.notes, s.is_active, s.created_at, s.updated_at,
@@ -288,7 +297,7 @@ export async function listServices(orgId: string) {
       `SELECT id, service_id, name, is_active FROM applications
         WHERE organization_id = $1 ORDER BY lower(name)`, [orgId]),
     pool.query(
-      `SELECT ${LICENSE_COLUMNS} FROM service_licenses l
+      `SELECT ${LICENSE_COLUMNS} FROM licenses l
         WHERE l.organization_id = $1 ORDER BY lower(l.name)`, [orgId]),
   ])
   return services.rows.map(s => ({
@@ -315,7 +324,7 @@ export async function getService(orgId: string, id: string) {
               approval_levels, provisioning_notes, is_active, created_at, updated_at
          FROM applications WHERE organization_id = $1 AND service_id = $2 ORDER BY lower(name)`, [orgId, id]),
     pool.query(
-      `SELECT ${LICENSE_COLUMNS} FROM service_licenses l
+      `SELECT ${LICENSE_COLUMNS} FROM licenses l
         WHERE l.organization_id = $1 AND l.service_id = $2 ORDER BY lower(l.name)`, [orgId, id]),
   ])
   return { ...service, applications: apps.rows, licenses: licenses.rows }
@@ -326,7 +335,7 @@ export async function getLicense(orgId: string, serviceId: string, id: string) {
   if (!isUuid(id) || !isUuid(serviceId)) return null
   const res = await pool.query(
     `SELECT ${LICENSE_COLUMNS}, s.name AS service_name
-       FROM service_licenses l JOIN services s ON s.id = l.service_id
+       FROM licenses l JOIN services s ON s.id = l.service_id
       WHERE l.organization_id = $1 AND l.service_id = $2 AND l.id = $3`, [orgId, serviceId, id])
   return res.rows[0] ?? null
 }
@@ -347,11 +356,26 @@ export async function licenseHasHolders(orgId: string, licenseId: string, db: Qu
   return res.rows.length > 0
 }
 
+/**
+ * The sync-filled fields a change would touch on a license an integration
+ * created (read-only for a person; the database refuses them too). Empty for
+ * a license a person entered.
+ */
+export function syncFilledChanges(license: { source: string }, change: Record<string, unknown>): string[] {
+  if (license.source === MANUAL_SOURCE) return []
+  return SYNC_FILLED_LICENSE_FIELDS.filter(k => change[k] !== undefined)
+}
+
 /** A database refusal as a message, or null when it is something else. */
 export function refusalMessage(error: unknown, what: string): { status: number; error: string } | null {
   const e = error as { code?: string; constraint?: string; message?: string }
-  if (e?.code === '23000' && e.message?.startsWith('service_licenses: ')) return { status: 409, error: HOLDERS_KIND_LOCKED }
-  if (e?.code === '23514' && e.constraint === 'service_licenses_seat_limit_count_check') {
+  // licenses_sync_rule() / item_links_sync_rule(): what a sync fills, or what a person entered.
+  if (e?.code === '42501' && /^(licenses|item_links): /.test(e.message ?? '')) {
+    const source = /^licenses: (\w+) fills/.exec(e.message ?? '')?.[1]
+    return { status: 409, error: source ? syncFilledMessage(source) : 'A sync may only change what it created' }
+  }
+  if (e?.code === '23000' && e.message?.startsWith('licenses: ')) return { status: 409, error: HOLDERS_KIND_LOCKED }
+  if (e?.code === '23514' && e.constraint === 'licenses_seat_limit_count_check') {
     return { status: 400, error: 'A number of seats goes with a fixed seat count only' }
   }
   if (e?.code === '23505') return { status: 409, error: `A ${what} with this name already exists` }
@@ -389,7 +413,7 @@ export async function seatsHeldOnService(
   const res = await db.query(
     `SELECT l.id AS license_id, l.name AS license_name, s.id AS service_id, s.name AS service_name
        FROM item_links il
-       JOIN service_licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
+       JOIN licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
        JOIN services s ON s.id = l.service_id
       WHERE il.organization_id = $1 AND il.a_type = 'contact' AND il.a_id = $2
         AND il.b_type = 'license' AND il.role = 'license_holder' AND l.service_id = $3
@@ -412,7 +436,7 @@ export async function seatOptions(
   if (!isUuid(serviceId)) return { options: [], deviceLicenses: 0 }
   const res = await db.query(
     `SELECT l.id, l.name, l.seat_limit, l.seat_count, l.assigned_to, ${SEATS_USED} AS seats_used
-       FROM service_licenses l
+       FROM licenses l
       WHERE l.organization_id = $1 AND l.service_id = $2 AND l.is_active = true
       ORDER BY lower(l.name)`,
     [orgId, serviceId],
@@ -479,7 +503,7 @@ export async function giveSeat(input: {
     // Lock the license so two people giving its last seat see each other.
     const lic = await client.query(
       `SELECT l.id, l.name, l.seat_limit, l.seat_count, l.assigned_to, ${SEATS_USED} AS seats_used
-         FROM service_licenses l
+         FROM licenses l
         WHERE l.organization_id = $1 AND l.service_id = $2 AND l.id = $3 AND l.is_active = true
           FOR UPDATE OF l`,
       [orgId, routing.serviceId, licenseId],
@@ -544,7 +568,7 @@ export async function releaseSeatsAtOffboarding(
     `SELECT il.a_id AS contact_id, l.id AS license_id, l.name AS license_name,
             s.id AS service_id, s.name AS service_name
        FROM item_links il
-       JOIN service_licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
+       JOIN licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
        JOIN services s ON s.id = l.service_id
       WHERE il.organization_id = $1 AND il.a_type = 'contact' AND il.a_id = ANY($2::uuid[])
         AND il.b_type = 'license' AND il.role = 'license_holder'
@@ -586,7 +610,7 @@ export async function listDeviceSeats(orgId: string, licenseId: string, db: Quer
   if (!isUuid(licenseId)) return []
   const res = await db.query(
     `SELECT a.id AS asset_id, a.name, a.asset_tag, a.status,
-            (COALESCE(a.is_deleted, false) OR a.status = ANY($3::text[])) AS former
+            (a.deleted_at IS NOT NULL OR a.status = ANY($3::text[])) AS former
        FROM item_links il
        JOIN assets a ON a.id = il.a_id AND a.organization_id = il.organization_id
       WHERE il.organization_id = $1 AND il.b_type = 'license' AND il.b_id = $2
@@ -629,7 +653,7 @@ export async function giveDeviceSeat(input: {
     }
     const lic = await client.query(
       `SELECT l.id, l.name, l.seat_limit, l.seat_count, l.assigned_to, l.is_active, ${SEATS_USED} AS seats_used
-         FROM service_licenses l
+         FROM licenses l
         WHERE l.organization_id = $1 AND l.service_id = $2 AND l.id = $3
           FOR UPDATE OF l`,
       [orgId, input.serviceId, input.licenseId],
@@ -639,7 +663,7 @@ export async function giveDeviceSeat(input: {
     if (kind !== 'devices') return refuse(400, `${license.name} is held by people: give it to a person in its Seats panel`)
     if (!active) return refuse(409, `${license.name} is inactive`)
     const asset = await client.query(
-      `SELECT name, status, COALESCE(is_deleted, false) AS deleted FROM assets WHERE id = $1 AND organization_id = $2`,
+      `SELECT name, status, (deleted_at IS NOT NULL) AS deleted FROM assets WHERE id = $1 AND organization_id = $2`,
       [assetId, orgId],
     )
     const a = asset.rows[0]
@@ -701,7 +725,7 @@ export async function releaseDeviceSeatsOfAssets(
             s.id AS service_id, s.name AS service_name
        FROM item_links il
        JOIN assets a ON a.id = il.a_id
-       JOIN service_licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
+       JOIN licenses l ON l.id = il.b_id AND l.organization_id = il.organization_id
        JOIN services s ON s.id = l.service_id
       WHERE il.organization_id = $1 AND il.a_type = 'asset' AND il.a_id = ANY($2::uuid[])
         AND il.b_type = 'license' AND il.role = '${DEVICE_LICENSE_ROLE}'

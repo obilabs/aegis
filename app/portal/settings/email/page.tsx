@@ -31,19 +31,19 @@ type ProviderId =
   | 'sendgrid'
   | 'smtp'
 
+/** core's emailSettings (GET /api/v1/settings/email); 404 before the first save. */
 interface EmailSettingsResponse {
   provider: ProviderId
-  configured: boolean
-  configFields?: Record<string, 'set' | 'unset'>
+  has_config: boolean
   from_address: string
   from_name: string | null
   reply_to: string | null
   last_test_at: string | null
-  last_test_status: 'success' | 'failed' | null
-  last_test_error_message: string | null
+  last_test_outcome: 'success' | 'failure' | null
+  last_test_error: string | null
   last_send_at: string | null
-  last_send_status: 'success' | 'failed' | null
-  last_send_error_message: string | null
+  last_send_outcome: 'success' | 'failure' | null
+  last_send_error: string | null
 }
 
 interface ProviderMeta {
@@ -123,7 +123,17 @@ export default function EmailSettingsPage() {
     setLoading(true)
     setError(null)
     try {
-      const data = await api<EmailSettingsResponse>('/api/v1/settings/email')
+      let data: EmailSettingsResponse
+      try {
+        data = await api<EmailSettingsResponse>('/api/v1/settings/email')
+      } catch (err) {
+        // 404: nothing saved yet; the form starts empty.
+        if (err instanceof ApiError && err.status === 404) {
+          setSettings(null)
+          return
+        }
+        throw err
+      }
       setSettings(data)
       setActiveProvider(data.provider)
       setConfig(EMPTY_CONFIG[data.provider])
@@ -151,7 +161,7 @@ export default function EmailSettingsPage() {
     setSaveSuccess(false)
     try {
       await api('/api/v1/settings/email', {
-        method: 'PUT',
+        method: 'PATCH',
         json: {
           provider: activeProvider,
           config,
@@ -365,17 +375,16 @@ function StatusCard({
   onTest: () => void
   testing: boolean
 }) {
-  if (!settings) return null
-  const configured = settings.configured
-  const lastStatus = settings.last_send_status ?? settings.last_test_status
+  const configured = settings?.has_config ?? false
+  const lastStatus = settings?.last_send_outcome ?? settings?.last_test_outcome ?? null
   const dotColor =
     !configured ? 'bg-slate-500'
-    : lastStatus === 'failed' ? 'bg-red-500'
+    : lastStatus === 'failure' ? 'bg-red-500'
     : lastStatus === 'success' ? 'bg-emerald-500'
     : 'bg-amber-500'
 
-  const lastEvent = settings.last_send_at ?? settings.last_test_at
-  const lastError = settings.last_send_error_message ?? settings.last_test_error_message
+  const lastEvent = settings?.last_send_at ?? settings?.last_test_at ?? null
+  const lastError = settings?.last_send_error ?? settings?.last_test_error ?? null
 
   return (
     <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex items-start justify-between gap-4">
@@ -385,7 +394,7 @@ function StatusCard({
           <span className="text-sm font-semibold text-slate-100">
             {!configured
               ? 'Email not yet configured'
-              : `Email configured (${settings.provider})`}
+              : `Email configured (${settings?.provider})`}
           </span>
         </div>
         <div className="text-xs text-slate-400">
@@ -393,7 +402,7 @@ function StatusCard({
             ? `Last activity ${formatRelative(lastEvent)}${lastStatus ? ` · ${lastStatus}` : ''}`
             : 'No sends yet.'}
         </div>
-        {lastError && lastStatus === 'failed' && (
+        {lastError && lastStatus === 'failure' && (
           <div className="text-xs text-red-400 mt-1 truncate" title={lastError}>
             {lastError}
           </div>

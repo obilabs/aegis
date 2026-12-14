@@ -49,7 +49,7 @@ export async function GET(
        LEFT JOIN folders f ON d.folder_id = f.id
        LEFT JOIN companies co ON d.company_id = co.id
        LEFT JOIN accounts u ON d.created_by = u.id
-       WHERE d.id = $1 AND d.organization_id = $2 AND d.is_deleted = false ${folder.clause}`,
+       WHERE d.id = $1 AND d.organization_id = $2 AND d.deleted_at IS NULL ${folder.clause}`,
       [id, orgId, ...folder.params]
     )
 
@@ -110,7 +110,7 @@ export async function PUT(
   }
 
   const existing = await queryOne(
-    'SELECT id FROM documents WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+    'SELECT id FROM documents WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
     [id, orgId]
   )
   if (!existing) {
@@ -190,7 +190,7 @@ export async function DELETE(
   const { id } = await params
 
   const existing = await queryOne(
-    'SELECT id FROM documents WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+    'SELECT id FROM documents WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
     [id, orgId]
   )
   if (!existing) {
@@ -200,7 +200,7 @@ export async function DELETE(
   try {
     const userId = await getUserId(session.user.email)
     await query(
-      `UPDATE documents SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $1
+      `UPDATE documents SET deleted_at = NOW(), deleted_by = $1
        WHERE id = $2 AND organization_id = $3`,
       [userId, id, orgId]
     )

@@ -42,7 +42,7 @@ export async function GET(
         f.is_restricted, f.created_at, f.updated_at,
         COUNT(d.id)::int AS document_count
        FROM folders f
-       LEFT JOIN documents d ON d.folder_id = f.id AND d.is_deleted = false
+       LEFT JOIN documents d ON d.folder_id = f.id AND d.deleted_at IS NULL
        WHERE f.id = $1 AND f.organization_id = $2 ${scope.clause}
        GROUP BY f.id`,
       [id, orgId, ...scope.params]

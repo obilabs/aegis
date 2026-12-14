@@ -35,9 +35,9 @@ BEGIN
   INSERT INTO assets (organization_id, name) VALUES (o, 'CAD-02') RETURNING id INTO a2;
   INSERT INTO services (organization_id, name) VALUES (o, 'Autodesk') RETURNING id INTO s;
   -- Written without seat_limit or assigned_to: both come from the defaults.
-  INSERT INTO service_licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Per user', 3) RETURNING id INTO lp;
-  INSERT INTO service_licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Site', NULL) RETURNING id INTO ln;
-  INSERT INTO service_licenses (organization_id, service_id, name, seat_limit, seat_count, assigned_to)
+  INSERT INTO licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Per user', 3) RETURNING id INTO lp;
+  INSERT INTO licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Site', NULL) RETURNING id INTO ln;
+  INSERT INTO licenses (organization_id, service_id, name, seat_limit, seat_count, assigned_to)
     VALUES (o, s, 'AutoCAD', 'fixed', 2, 'devices') RETURNING id INTO ld;
   INSERT INTO sk_fx VALUES ('org', o), ('c', c), ('a1', a1), ('a2', a2), ('s', s), ('lp', lp), ('ld', ld), ('ln', ln);
 END $$;
@@ -47,11 +47,11 @@ END $$;
 -- ===========================================================================
 DO $$
 BEGIN
-  ASSERT (SELECT seat_limit FROM service_licenses WHERE id = pg_temp.sk_v('lp')) = 'fixed',
+  ASSERT (SELECT seat_limit FROM licenses WHERE id = pg_temp.sk_v('lp')) = 'fixed',
     'T01: a license with a seat count is not fixed';
-  ASSERT (SELECT seat_limit FROM service_licenses WHERE id = pg_temp.sk_v('ln')) = 'not_entered',
+  ASSERT (SELECT seat_limit FROM licenses WHERE id = pg_temp.sk_v('ln')) = 'not_entered',
     'T01: a license without a seat count is not not_entered';
-  ASSERT (SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.service_licenses'::regclass AND attname = 'seat_limit'),
+  ASSERT (SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.licenses'::regclass AND attname = 'seat_limit'),
     'T01: seat_limit is not NOT NULL';
   RAISE NOTICE 'T01 passed (seat_limit from seat_count)';
 END $$;
@@ -62,23 +62,23 @@ END $$;
 DO $$
 DECLARE o uuid := pg_temp.sk_v('org'); s uuid := pg_temp.sk_v('s'); v_refused int := 0; v_id uuid;
 BEGIN
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x1', 'some', NULL);
+  BEGIN INSERT INTO licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x1', 'some', NULL);
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x2', 'unlimited', 5);
+  BEGIN INSERT INTO licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x2', 'unlimited', 5);
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x3', 'not_entered', 5);
+  BEGIN INSERT INTO licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x3', 'not_entered', 5);
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x4', 'fixed', NULL);
+  BEGIN INSERT INTO licenses (organization_id, service_id, name, seat_limit, seat_count) VALUES (o, s, 'x4', 'fixed', NULL);
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
-  BEGIN UPDATE service_licenses SET seat_count = NULL WHERE id = pg_temp.sk_v('lp');
+  BEGIN UPDATE licenses SET seat_count = NULL WHERE id = pg_temp.sk_v('lp');
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
   ASSERT v_refused = 5, format('T02: expected 5 refusals, got %s', v_refused);
 
-  INSERT INTO service_licenses (organization_id, service_id, name, seat_limit, seat_count)
+  INSERT INTO licenses (organization_id, service_id, name, seat_limit, seat_count)
     VALUES (o, s, 'Enterprise', 'unlimited', NULL) RETURNING id INTO v_id;
-  ASSERT (SELECT seat_limit FROM service_licenses WHERE id = v_id) = 'unlimited', 'T02: unlimited was not kept';
-  UPDATE service_licenses SET seat_limit = 'fixed', seat_count = 10 WHERE id = v_id;
-  UPDATE service_licenses SET seat_limit = 'not_entered', seat_count = NULL WHERE id = v_id;
+  ASSERT (SELECT seat_limit FROM licenses WHERE id = v_id) = 'unlimited', 'T02: unlimited was not kept';
+  UPDATE licenses SET seat_limit = 'fixed', seat_count = 10 WHERE id = v_id;
+  UPDATE licenses SET seat_limit = 'not_entered', seat_count = NULL WHERE id = v_id;
   RAISE NOTICE 'T02 passed (seat_limit and seat_count agree)';
 END $$;
 
@@ -88,8 +88,8 @@ END $$;
 DO $$
 DECLARE v_refused int := 0;
 BEGIN
-  ASSERT (SELECT assigned_to FROM service_licenses WHERE id = pg_temp.sk_v('lp')) = 'people', 'T03: the default is not people';
-  BEGIN UPDATE service_licenses SET assigned_to = 'robots' WHERE id = pg_temp.sk_v('ln');
+  ASSERT (SELECT assigned_to FROM licenses WHERE id = pg_temp.sk_v('lp')) = 'people', 'T03: the default is not people';
+  BEGIN UPDATE licenses SET assigned_to = 'robots' WHERE id = pg_temp.sk_v('ln');
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
   ASSERT v_refused = 1, 'T03: assigned_to took a value outside people / devices';
   RAISE NOTICE 'T03 passed (assigned_to)';
@@ -139,17 +139,17 @@ END $$;
 DO $$
 DECLARE o uuid := pg_temp.sk_v('org'); v_refused int := 0;
 BEGIN
-  BEGIN UPDATE service_licenses SET assigned_to = 'people' WHERE id = pg_temp.sk_v('ld');
+  BEGIN UPDATE licenses SET assigned_to = 'people' WHERE id = pg_temp.sk_v('ld');
   EXCEPTION WHEN integrity_constraint_violation THEN v_refused := v_refused + 1; END;
-  BEGIN UPDATE service_licenses SET assigned_to = 'devices' WHERE id = pg_temp.sk_v('lp');
+  BEGIN UPDATE licenses SET assigned_to = 'devices' WHERE id = pg_temp.sk_v('lp');
   EXCEPTION WHEN integrity_constraint_violation THEN v_refused := v_refused + 1; END;
   ASSERT v_refused = 2, format('T05: expected 2 refusals, got %s', v_refused);
   -- Other changes to a license with holders are fine.
-  UPDATE service_licenses SET notes = 'renewed' WHERE id = pg_temp.sk_v('ld');
+  UPDATE licenses SET notes = 'renewed' WHERE id = pg_temp.sk_v('ld');
   -- With no holders it can change.
-  UPDATE service_licenses SET assigned_to = 'devices' WHERE id = pg_temp.sk_v('ln');
+  UPDATE licenses SET assigned_to = 'devices' WHERE id = pg_temp.sk_v('ln');
   DELETE FROM item_links WHERE b_id = pg_temp.sk_v('ld');
-  UPDATE service_licenses SET assigned_to = 'people' WHERE id = pg_temp.sk_v('ld');
+  UPDATE licenses SET assigned_to = 'people' WHERE id = pg_temp.sk_v('ld');
   RAISE NOTICE 'T05 passed (held-by locked while there are holders)';
 END $$;
 

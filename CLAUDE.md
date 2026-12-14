@@ -190,7 +190,7 @@ loop, a current person of the same organization.
 
 Migration 111 is the **services model**: Vendor (`companies`) > `services`
 (cloud / internal, vendor, `request_handling`, login URL) > `applications`
-(`service_id` NOT NULL; what people request) and `service_licenses` (cost,
+(`service_id` NOT NULL; what people request) and `licenses` (cost,
 billing period, `seat_count`, renewal; seat kinds since 113, below). Item types
 `service` and `license` replace `software` and `system`. The service owner is
 the one `service_owner` link (resolved by `serviceOwnerUserId()`); a seat is a
@@ -201,7 +201,7 @@ number. Read and write through `lib/services.ts` and
 `services` tables are gone (111 kept copies of those that held rows;
 116 dropped the copies). Do not bring any of them back.
 
-Migration 113: `service_licenses.seat_limit` is `fixed` (seat_count set),
+Migration 113: `licenses.seat_limit` is `fixed` (seat_count set),
 `unlimited` or `not_entered` (CHECK keeps the two in step; never treat
 not_entered as full), and `assigned_to` is `people` (license_holder contacts)
 or `devices` (`device_license` links from assets, a fixed link role refused on
@@ -210,6 +210,21 @@ Seats used is `SEATS_USED` and every seat display is `seatsLabel()`
 (`lib/services-display.ts`). Retiring (`RETIRED_ASSET_STATUSES`) or deleting an
 asset must call `releaseDeviceSeatsOfAssets()` in the same transaction;
 `lib/device-seat-release-guard.test.ts` enforces it.
+
+**Licenses are the paperwork** (what the organization pays for, entered by a
+person); Helios keeps what Google and Microsoft report (`platform_licenses`),
+and Aegis imports from neither. `licenses.seat_unit` is what one seat counts
+(default `seat`). `licenses.source` and `item_links.source` (seat links
+only) are `manual` (default) or the name of the integration that created the
+row, with `external_id` and `last_synced_at`. **The sync rule** is enforced
+by triggers (`licenses_sync_rule()`, `item_links_sync_rule()`): a sync is a
+transaction that runs `SET LOCAL aegis.sync_source = '<integration>'`; it
+adds, changes and removes only rows and seat links of its own source, never
+a manual one, and never the fields a person enters (service, cost, currency,
+billing period, renewal, notes). A person cannot change the fields a sync
+fills (`SYNC_FILLED_LICENSE_FIELDS` in `lib/services-display.ts`, kept in
+step with the trigger by `lib/license-sync-rule.test.ts`); the screen shows
+them read-only. Source never changes. The license catalogue holds no prices.
 
 **Which people roles are tracked** (Settings > People roles) is stored once, in
 `aegis_organization_details.settings.people_roles_tracked`; a missing key means all.
@@ -317,9 +332,13 @@ Administration is under `/api/v1/settings/*`; where `@obilabs/core` names
 the resource the route takes core's path: `/api/v1/roles`,
 `/api/v1/api-keys`, `/api/v1/audit-logs` (the activity log, its export and
 `/verify`), `/api/v1/job-titles/{id}` and
-`/api/v1/settings/{email,telemetry}`. Only the job-title routes answer core's
-bodies today; roles, API keys, the audit log, email and telemetry keep
-Aegis's fields inside the core envelope until each moves onto core. The caller's own things are
+`/api/v1/settings/{email,telemetry}`. The job-title, email, telemetry and
+audit-log `/verify` routes answer core's bodies
+(`app/api/v1/settings/settings.contract.test.ts`); telemetry's tier, effective
+consent and logs are Aegis's, at `/api/v1/settings/telemetry/details`. Roles,
+API keys and the audit-log list keep Aegis's fields inside the core envelope
+until core has the fields they need (ticket access, the key details in
+`aegis_api_key_details`, actor names and MSP actions). The caller's own things are
 `/api/v1/me/*` (personal keys, stand-ins), `/api/v1/notes`,
 `/api/v1/notifications`, `/api/v1/dashboard/*` and `/api/v1/banners`;
 `/api/v1/people/trash`, `/api/v1/people/bulk/*` and

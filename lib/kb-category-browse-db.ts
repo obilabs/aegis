@@ -9,7 +9,7 @@ import { browseRowsSql, browseTree, withinVisibleBranches, type BrowseNode, type
 
 const LIVE = `a.status = 'published'
           AND (a.expires_at IS NULL OR a.expires_at > NOW())
-          AND a.is_deleted = false`
+          AND a.deleted_at IS NULL`
 
 export async function portalCategoryTree(orgId: string, userId: string, contactId: string | null): Promise<BrowseNode[]> {
   const viewer = await resolveKbViewer(userId, contactId)

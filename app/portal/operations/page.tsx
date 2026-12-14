@@ -17,7 +17,7 @@ interface BoardPerson {
   job_title_name: string
   department: string
   start_date: string
-  manager_name: string
+  reports_to_name: string
   buddy_name: string
   status: string
   progress: { completed: number; total: number }
@@ -68,6 +68,7 @@ interface JobTitleDetail {
 
 interface PeopleUser {
   id: string
+  person_id: string
   name: string
   email: string
 }
@@ -232,7 +233,7 @@ export default function OperationsBoardPage() {
     last_name: '',
     email: '',
     start_date: '',
-    manager_id: '',
+    reports_to_id: '',
     buddy_id: '',
     location_id: '',
   })
@@ -347,7 +348,7 @@ export default function OperationsBoardPage() {
       last_name: '',
       email: '',
       start_date: '',
-      manager_id: '',
+      reports_to_id: '',
       buddy_id: '',
       location_id: '',
     })
@@ -380,7 +381,7 @@ export default function OperationsBoardPage() {
             last_name: personForm.last_name,
             email: personForm.email,
             start_date: personForm.start_date,
-            manager_id: personForm.manager_id || null,
+            reports_to_id: personForm.reports_to_id || null,
             location_id: personForm.location_id || null,
             buddy_id: personForm.buddy_id || null,
           },
@@ -758,13 +759,13 @@ export default function OperationsBoardPage() {
         <div>
           <label className="block text-xs font-medium text-slate-400 mb-1.5">Manager</label>
           <select
-            value={personForm.manager_id}
-            onChange={(e) => setPersonForm({ ...personForm, manager_id: e.target.value })}
+            value={personForm.reports_to_id}
+            onChange={(e) => setPersonForm({ ...personForm, reports_to_id: e.target.value })}
             className="w-full px-3 py-2 text-sm bg-slate-800 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500"
           >
             <option value="">-- Select --</option>
             {users.map((u) => (
-              <option key={u.id} value={u.id}>
+              <option key={u.id} value={u.person_id}>
                 {u.name || u.email}
               </option>
             ))}
@@ -822,11 +823,11 @@ export default function OperationsBoardPage() {
             <span className="text-slate-500">Department:</span>{' '}
             <span className="text-slate-200">{selectedJobTitle?.department}</span>
           </div>
-          {personForm.manager_id && (
+          {personForm.reports_to_id && (
             <div>
               <span className="text-slate-500">Manager:</span>{' '}
               <span className="text-slate-200">
-                {users.find((u) => u.id === personForm.manager_id)?.name || personForm.manager_id}
+                {users.find((u) => u.person_id === personForm.reports_to_id)?.name || personForm.reports_to_id}
               </span>
             </div>
           )}

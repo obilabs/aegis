@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 // A personal API key's scopes are @obilabs/core permission names. A name
-// from before the move (`users:read`) is refused at the door; its core name
+// from before the move (`users:read`) is refused at the door; its core name (vocabulary-allow)
 // (`people:read`) is accepted and stored as sent.
 
 const inserted: unknown[][] = []
@@ -37,7 +37,7 @@ beforeEach(() => { inserted.length = 0 })
 
 describe('POST /api/v1/me/api-keys scope names', () => {
   it('refuses a scope name that is not a core permission', async () => {
-    const res = await create(['users:read'])
+    const res = await create(['users:read']) // vocabulary-allow: the retired name, quoted to refuse it
     expect(res.status).toBe(400)
     expect(inserted).toHaveLength(0)
   })

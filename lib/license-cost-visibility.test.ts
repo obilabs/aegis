@@ -24,7 +24,7 @@ describe('resolveCostScope', () => {
 
   it('takes the people above out of a department view', () => {
     const people = [p('boss', null, false, 'd'), p('head', 'boss', false, 'd'), p('m', null, false, 'd')]
-    const departments = [{ id: 'd', parent_id: null, head_contact_id: 'head' }]
+    const departments = [{ id: 'd', parent_id: null, head_id: 'head' }]
     expect(ids(resolveCostScope({ perms: user, viewerContactId: 'head', people, departments }))).toEqual(['head', 'm'])
   })
 

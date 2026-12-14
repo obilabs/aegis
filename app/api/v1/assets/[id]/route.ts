@@ -62,7 +62,7 @@ export async function GET(
       LEFT JOIN locations l ON a.location_id = l.id
       WHERE a.id = $1
         AND a.organization_id = $2
-        AND a.is_deleted = false
+        AND a.deleted_at IS NULL
     `, [id, orgId])
 
     if (result.rows.length === 0) {
@@ -121,7 +121,7 @@ export async function PATCH(
     const data = parsed.data as Record<string, unknown>
 
     const existing = await pool.query(
-      'SELECT * FROM assets WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+      'SELECT * FROM assets WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
       [id, ctx.orgId],
     )
     if (existing.rows.length === 0) return notFound('Asset not found')
@@ -169,7 +169,7 @@ export async function PATCH(
       await client.query('BEGIN')
       result = await client.query(
         `UPDATE assets SET ${sets.join(', ')}, updated_at = NOW()
-          WHERE id = $${values.length - 1} AND organization_id = $${values.length} AND is_deleted = false
+          WHERE id = $${values.length - 1} AND organization_id = $${values.length} AND deleted_at IS NULL
           RETURNING id, name, asset_tag, status, updated_at`,
         values,
       )
@@ -228,8 +228,8 @@ export async function DELETE(
     try {
       await client.query('BEGIN')
       result = await client.query(
-        `UPDATE assets SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $3, updated_at = NOW()
-          WHERE id = $1 AND organization_id = $2 AND is_deleted = false
+        `UPDATE assets SET deleted_at = NOW(), deleted_by = $3, updated_at = NOW()
+          WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
           RETURNING id, name`,
         [id, ctx.orgId, ctx.userId],
       )

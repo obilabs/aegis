@@ -10,11 +10,11 @@ import { useFeature } from '@/lib/hooks/useFeatures'
 
 interface MyHubProps {
   userName: string
-  jobTitle?: string
+  jobTitleName?: string
   department?: string
 }
 
-export function MyHub({ userName, jobTitle, department }: MyHubProps) {
+export function MyHub({ userName, jobTitleName, department }: MyHubProps) {
   // AI is off by default; only offer "Ask AI" when the assistant is enabled.
   const { isEnabled: aiChatEnabled } = useFeature('ai_chat')
   return (
@@ -24,9 +24,9 @@ export function MyHub({ userName, jobTitle, department }: MyHubProps) {
         <h1 className="text-2xl font-bold text-slate-100">
           Welcome, {userName.split(' ')[0]}
         </h1>
-        {(jobTitle || department) && (
+        {(jobTitleName || department) && (
           <p className="text-slate-400 mt-1">
-            {[jobTitle, department].filter(Boolean).join(' · ')}
+            {[jobTitleName, department].filter(Boolean).join(' · ')}
           </p>
         )}
       </div>

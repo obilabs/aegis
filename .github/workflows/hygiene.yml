@@ -11,3 +11,5 @@ permissions:
 jobs:
   hygiene:
     uses: obilabs/.github/.github/workflows/hygiene.yml@main
+    with:
+      vocabulary: true

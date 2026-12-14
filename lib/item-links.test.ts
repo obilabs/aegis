@@ -294,7 +294,7 @@ describe('people roles', () => {
       { linkId: 'l2', role: 'sme', contactId: OTHER_CONTACT, name: 'gone@x.example', email: 'gone@x.example', companyName: 'Vendor', former: true },
     ])
     const [sql, params] = query.mock.calls[0]
-    expect(sql).not.toContain('is_deleted = false') // departed people stay listed
+    expect(sql).not.toContain('deleted_at IS NULL') // departed people stay listed
     expect(params).toEqual([ORG, 'asset', LOW, [...PEOPLE_ROLES]])
   })
 

@@ -13,7 +13,7 @@ import { RelatedPanel } from '@/components/items/RelatedPanel'
 import { DeviceSeatsPanel } from '@/components/services/DeviceSeatsPanel'
 import { Badge } from '@/components/ui/Badge'
 import {
-  LICENSE_HOLDER_KIND_LABELS, SEAT_COUNT_NOT_ENTERED, costLabel, isFull, isOverLimit, seatsLabel,
+  LICENSE_HOLDER_KIND_LABELS, SEAT_COUNT_NOT_ENTERED, costLabel, isFull, isOverLimit, isSynced, seatsLabel, sourceLabel,
   type BillingPeriod, type LicenseHolderKind, type SeatLimit,
 } from '@/lib/services-display'
 import { api, messageOf } from '@/lib/api-client'
@@ -28,11 +28,15 @@ interface License {
   billing_period: BillingPeriod | null
   seat_limit: SeatLimit
   seat_count: number | null
+  seat_unit: string
   assigned_to: LicenseHolderKind
   seats_used: number
   renews_on: string | null
   notes: string | null
   is_active: boolean
+  source: string
+  external_id: string | null
+  last_synced_at: string | null
 }
 
 export default function LicensePage({ params }: { params: Promise<{ id: string; licenseId: string }> }) {
@@ -76,6 +80,7 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
           {license.assigned_to === 'devices' && <Badge tone="blue">Held by devices</Badge>}
           {full && <Badge tone="amber">{isOverLimit(license) ? 'More holders than seats' : 'All seats taken'}</Badge>}
           {license.seat_limit === 'not_entered' && <Badge tone="amber">{SEAT_COUNT_NOT_ENTERED}</Badge>}
+          {isSynced(license) && <Badge tone="purple">{sourceLabel(license)}</Badge>}
         </div>
       </div>
 
@@ -92,13 +97,18 @@ export default function LicensePage({ params }: { params: Promise<{ id: string; 
             <dt className="text-slate-500">Seats</dt>
             <dd className="text-slate-200">{seatsLabel(license)}</dd>
           </div>
+          <div><dt className="text-slate-500">Seat unit</dt><dd className="text-slate-200">{license.seat_unit}</dd></div>
           <div><dt className="text-slate-500">Held by</dt><dd className="text-slate-200">{LICENSE_HOLDER_KIND_LABELS[license.assigned_to]}</dd></div>
           <div><dt className="text-slate-500">Renews on</dt><dd className="text-slate-200">{license.renews_on || 'Not set'}</dd></div>
           {license.notes && (
             <div className="sm:col-span-3"><dt className="text-slate-500">Notes</dt><dd className="text-slate-200 whitespace-pre-line">{license.notes}</dd></div>
           )}
         </dl>
-        <p className="text-xs text-slate-500 mt-3">Change the cost, seats or renewal from the service page.</p>
+        <p className="text-xs text-slate-500 mt-3">
+          {isSynced(license)
+            ? `The name, seats and status come from ${license.source} and are read-only. Change the cost, renewal or notes from the service page.`
+            : 'Change the cost, seats or renewal from the service page.'}
+        </p>
       </section>
 
       {license.assigned_to === 'devices' ? (

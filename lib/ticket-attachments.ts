@@ -17,7 +17,7 @@ export async function findAccessibleTicket(
   const access = await getTicketAccessFilter(userId, orgId, 't', 3)
   const res = await pool.query(
     `SELECT t.id, t.subject FROM tickets t
-      WHERE t.id = $1 AND t.organization_id = $2 AND t.is_deleted = false ${access.clause}`,
+      WHERE t.id = $1 AND t.organization_id = $2 AND t.deleted_at IS NULL ${access.clause}`,
     [ticketId, orgId, ...access.params],
   )
   return res.rows[0] ?? null

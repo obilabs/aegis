@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
         JOIN accounts ac ON ac.person_id = a.contact_id AND ac.id = $2
         WHERE a.organization_id = $1
           AND a.status IN ('active', 'deployed')
-          AND (a.is_deleted IS NULL OR a.is_deleted = false)
+          AND a.deleted_at IS NULL
 
         UNION ALL
 

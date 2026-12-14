@@ -2,7 +2,7 @@ import { auth } from '@/lib/auth'
 import { isAdminRequest } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
-import { contactTypeSql } from '@/lib/people-sql'
+import { personKindSql } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
 import { fail, listReply, readListQuery, serverError } from '@/lib/api-reply'
 
@@ -40,8 +40,8 @@ export async function GET(request: NextRequest) {
 
     values.push(q.limit + 1, q.offset)
     const result = await pool.query(
-      `SELECT c.id, c.first_name, c.last_name, c.email, ${contactTypeSql('c', 'co')} AS contact_type,
-              c.deleted_at, c.deleted_by AS deleted_by_user_id, c.deleted_reason AS delete_reason,
+      `SELECT c.id, c.first_name, c.last_name, c.email, ${personKindSql('c', 'co')} AS person_kind,
+              c.deleted_at, c.deleted_by, c.deleted_reason,
               NULL::text AS deleted_by_name,
               COALESCE(d.legal_hold, false) AS legal_hold,
               u.name as deleted_by_user_name

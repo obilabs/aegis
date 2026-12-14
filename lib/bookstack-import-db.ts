@@ -180,7 +180,7 @@ export async function runImport(runId: string, connIn: BookStackConnection, opts
     // 2. What earlier runs imported from this BookStack.
     const mapped = await pool.query(
       `SELECT i.source_type, i.source_id, i.target_id, i.source_updated_at, i.imported_at,
-              a.slug AS article_slug, a.updated_at AS article_updated_at, a.is_deleted,
+              a.slug AS article_slug, a.updated_at AS article_updated_at, a.deleted_at AS article_deleted_at,
               c.id AS category_exists, c.slug AS category_slug
          FROM kb_import_items i
          LEFT JOIN kb_articles a ON i.target_type = 'article' AND a.id = i.target_id
@@ -235,7 +235,7 @@ export async function runImport(runId: string, connIn: BookStackConnection, opts
     const articleSlug = new Map<number, string>()
     for (const p of pageRefs) {
       const was = prior.get(`page:${p.id}`)
-      const slug = was?.article_slug && !was.is_deleted ? was.article_slug : claimSlug(slugify((p as { name: string }).name), takenArticleSlugs)
+      const slug = was?.article_slug && !was.article_deleted_at ? was.article_slug : claimSlug(slugify((p as { name: string }).name), takenArticleSlugs)
       articleSlug.set(p.id, slug)
       const category = categoryByKey.get(pageContainerKey(p))
       articlePath.set(p.id, `/portal/kb/${category?.slug ?? 'general'}/${slug}`)
@@ -256,7 +256,7 @@ export async function runImport(runId: string, connIn: BookStackConnection, opts
     for (const ref of pageRefs) {
       try {
         const was = prior.get(`page:${ref.id}`)
-        if (was && !was.is_deleted && was.article_updated_at) {
+        if (was && !was.article_deleted_at && was.article_updated_at) {
           const decision = shouldUpdate({
             sourceUpdatedAt: ref.updated_at ?? null,
             lastSourceUpdatedAt: was.source_updated_at,
@@ -291,7 +291,7 @@ export async function runImport(runId: string, connIn: BookStackConnection, opts
         const summary = plain.slice(0, 200)
 
         let articleId: string
-        if (was && !was.is_deleted && was.article_updated_at) {
+        if (was && !was.article_deleted_at && was.article_updated_at) {
           articleId = was.target_id
           await pool.query(
             `UPDATE kb_articles SET title = $2, content = $3, content_plain = $4, content_format = $5, tags = $6, summary = $7, updated_at = NOW()

@@ -282,8 +282,8 @@ export const FEATURES: Record<string, Feature> = {
     canDisable: true,
     stableVersion: '1.5.0',
   },
-  audit_log: {
-    key: 'audit_log',
+  audit_logs: {
+    key: 'audit_logs',
     name: 'Audit Logging',
     description: 'Complete audit trail of all system actions',
     category: 'enterprise',
@@ -469,11 +469,11 @@ export interface PresetProfile {
 export const INDUSTRY_PRESETS: Record<string, PresetProfile> = {
   healthcare: {
     label: 'Healthcare',
-    features: ['policies', 'assets', 'credentials', 'audit_log', 'rbac_advanced', 'onboarding_offboarding'],
+    features: ['policies', 'assets', 'credentials', 'audit_logs', 'rbac_advanced', 'onboarding_offboarding'],
   },
   finance: {
     label: 'Finance & Banking',
-    features: ['policies', 'credentials', 'audit_log', 'rbac_advanced', 'approval_chains', 'vendors'],
+    features: ['policies', 'credentials', 'audit_logs', 'rbac_advanced', 'approval_chains', 'vendors'],
   },
   technology: {
     label: 'Technology',
@@ -485,7 +485,7 @@ export const INDUSTRY_PRESETS: Record<string, PresetProfile> = {
   },
   government: {
     label: 'Government',
-    features: ['policies', 'audit_log', 'rbac_advanced', 'credentials', 'approval_chains'],
+    features: ['policies', 'audit_logs', 'rbac_advanced', 'credentials', 'approval_chains'],
   },
   msp: {
     label: 'MSP / IT Services',
@@ -493,7 +493,7 @@ export const INDUSTRY_PRESETS: Record<string, PresetProfile> = {
   },
   legal: {
     label: 'Legal',
-    features: ['policies', 'credentials', 'audit_log', 'vendors'],
+    features: ['policies', 'credentials', 'audit_logs', 'vendors'],
   },
   retail: {
     label: 'Retail & Hospitality',

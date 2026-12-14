@@ -56,7 +56,7 @@ export async function GET(
       LEFT JOIN accounts approver ON approver.id = sr.approved_by
       LEFT JOIN accounts rejector ON rejector.id = sr.rejected_by
       LEFT JOIN accounts canceller ON canceller.id = sr.cancelled_by
-      LEFT JOIN service_licenses seat_lic ON seat_lic.id = sr.license_id
+      LEFT JOIN licenses seat_lic ON seat_lic.id = sr.license_id
       LEFT JOIN accounts giver ON giver.id = sr.seat_given_by
       WHERE sr.id = $1 AND sr.organization_id = $2
     `, [id, orgId])

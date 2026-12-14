@@ -33,7 +33,7 @@ interface PersonCosts {
   former: boolean
   is_self: boolean
   department_name: string | null
-  job_title: string | null
+  job_title_name: string | null
   lines: Line[]
   summary: Summary
 }
@@ -45,7 +45,7 @@ interface ServiceCosts {
   summary: Summary
 }
 interface GroupCosts { id: string | null; name: string; people: number; licensed_people: number; summary: Summary }
-type GroupBy = 'person' | 'service' | 'job_title' | 'department'
+type GroupBy = 'person' | 'service' | 'job_title_name' | 'department'
 interface View {
   scope: { kind: 'everyone' | 'limited' | 'none'; reason: string }
   people: PersonCosts[]
@@ -119,7 +119,7 @@ function LineRow({ line, holder }: { line: Line; holder?: { name: string; former
     <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
       <div className="min-w-0">
         <span className="text-slate-200">{holder ? holder.name : line.service_name}</span>
-        {holder?.former && <Badge tone="red" className="ml-2">Former</Badge>}
+        {holder?.former && <Badge tone="red" className="ml-2">Deleted</Badge>}
         <span className="text-slate-400"> · {line.license_name}</span>
         {line.asset && <span className="text-slate-500 text-xs"> · device {line.asset.name}</span>}
       </div>
@@ -176,7 +176,7 @@ export default function LicenseCostsPage() {
             <Button size="sm" variant={groupBy === 'person' ? 'primary' : 'ghost'} onClick={() => setGroupBy('person')}>By person</Button>
             <Button size="sm" variant={groupBy === 'service' ? 'primary' : 'ghost'} onClick={() => setGroupBy('service')}>By service</Button>
             {view.by_job_title && (
-              <Button size="sm" variant={groupBy === 'job_title' ? 'primary' : 'ghost'} onClick={() => setGroupBy('job_title')}>By job title</Button>
+              <Button size="sm" variant={groupBy === 'job_title_name' ? 'primary' : 'ghost'} onClick={() => setGroupBy('job_title_name')}>By job title</Button>
             )}
             {view.by_department && (
               <Button size="sm" variant={groupBy === 'department' ? 'primary' : 'ghost'} onClick={() => setGroupBy('department')}>By department</Button>
@@ -220,7 +220,7 @@ export default function LicenseCostsPage() {
           </section>
           )}
 
-          {groupBy === 'job_title' && view.by_job_title ? (
+          {groupBy === 'job_title_name' && view.by_job_title ? (
             <>
               <p className="text-xs text-slate-500">Every person with each job title, whatever the filters above. People with no job title are counted under No job title.</p>
               <GroupTable groups={view.by_job_title} label="Job title" />
@@ -243,9 +243,9 @@ export default function LicenseCostsPage() {
                       <h2 className="text-slate-100 font-semibold">
                         {p.name}
                         {p.is_self && <span className="text-slate-500 font-normal"> (you)</span>}
-                        {p.former && <Badge tone="red" className="ml-2">Former: still holds a seat</Badge>}
+                        {p.former && <Badge tone="red" className="ml-2">Deleted: still holds a seat</Badge>}
                       </h2>
-                      <p className="text-xs text-slate-500">{[p.job_title, p.department_name].filter(Boolean).join(' · ')}</p>
+                      <p className="text-xs text-slate-500">{[p.job_title_name, p.department_name].filter(Boolean).join(' · ')}</p>
                     </div>
                     <Totals summary={p.summary} compact />
                   </div>

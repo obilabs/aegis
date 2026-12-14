@@ -51,7 +51,7 @@ export async function GET(
         c.last_name as contact_last_name,
         c.email as contact_email,
         c.work_phone as contact_phone,
-        (c.deleted_at IS NOT NULL) as contact_is_deleted,
+        c.deleted_at AS contact_deleted_at,
         -- Company
         cl.id as company_id,
         cl.name as company_name,
@@ -121,7 +121,7 @@ export async function GET(
         last_name: row.contact_last_name,
         email: row.contact_email,
         phone: row.contact_phone,
-        is_deleted: row.contact_is_deleted || false,
+        deleted_at: row.contact_deleted_at ?? null,
       } : null,
       company: row.company_id ? {
         id: row.company_id,
@@ -218,7 +218,7 @@ export async function GET(
         name: r.user_name,
         email: r.user_email,
         department: r.department_name || null,
-        job_title: r.job_title_name || null,
+        job_title_name: r.job_title_name || null,
         company: r.user_company_name || null,
       } : null,
       // Present when the reply came from a paired MSP. The seeded KB article

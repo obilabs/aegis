@@ -46,7 +46,7 @@ interface Role {
   description: string | null
   permissions: RolePermissions
   isSystem: boolean
-  userCount: number
+  accountCount: number
   createdAt: string
   updatedAt: string
 }
@@ -338,7 +338,7 @@ export default function RolesPage() {
                       <p className="text-xs text-slate-500 truncate">{role.description}</p>
                     </div>
                     <div className="text-right flex-shrink-0">
-                      <p className="text-sm text-slate-300">{role.userCount}</p>
+                      <p className="text-sm text-slate-300">{role.accountCount}</p>
                       <p className="text-xs text-slate-500">users</p>
                     </div>
                   </div>
@@ -380,7 +380,7 @@ export default function RolesPage() {
                 <div className="flex items-center gap-6 mt-3 text-sm">
                   <div className="flex items-center gap-2">
                     <UserGroupIcon className="h-4 w-4 text-slate-500" />
-                    <span className="text-slate-300">{selectedRole.userCount} users</span>
+                    <span className="text-slate-300">{selectedRole.accountCount} users</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <ShieldCheckIcon className="h-4 w-4 text-slate-500" />
