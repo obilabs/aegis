@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "eval:prompts": "tsx evals/prompts/run.ts",
     "seed:admin": "node scripts/seed-admin.mjs",
-    "check:secrets": "node scripts/check-no-secrets.mjs"
+    "check:secrets": "node scripts/check-no-secrets.mjs",
+    "docs:access-matrix": "tsx scripts/access-matrix.ts"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^8.5.0",

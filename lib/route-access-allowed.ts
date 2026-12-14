@@ -2,7 +2,8 @@
  * API handlers that call no access guard, each with the reason. Read by
  * lib/route-guards.test.ts (every other handler must call a guard) and
  * lib/v1-session-access.test.ts (these may answer a member session). Keys are
- * "<path under app/api> METHOD".
+ * "<path under app/api> METHOD". Each v1 entry is a public or own-rows entry
+ * in lib/access-matrix.ts, which says who may call it (lib/access-matrix.test.ts).
  */
 export const ALLOWED: Readonly<Record<string, string>> = {
   // ---- public by design ----

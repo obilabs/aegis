@@ -1,0 +1,350 @@
+/**
+ * The permission matrix, proved: every /api/v1 handler called as every caller
+ * kind in lib/access-matrix.ts (each starting role, a guest, signed out, and
+ * API keys by type with and without the scope and the action headers),
+ * against a real database built the way a fresh install builds it. Each call
+ * must allow or refuse exactly as expected() in lib/access-matrix.ts says.
+ *
+ * Runs only when AEGIS_TEST_DATABASE_URL is set (the CI database job). One
+ * transaction, rolled back at the end; each call runs inside a savepoint that
+ * is rolled back after it, so a call that writes or fails leaves nothing for
+ * the next. The fixtures are representative, not complete: one ticket the
+ * technician is assigned to, one article, a random id elsewhere. "Allowed"
+ * means past the guard, whatever the handler then answers (200, 400, 404 for
+ * a missing item); business results are other tests' work.
+ *
+ * Set ACCESS_MATRIX_REPORT to a file path to have every mismatch appended
+ * there in full (the assertion output shortens long lists).
+ *
+ * Everything outside the database is stubbed: storage, mail, queues, AI
+ * providers and the network answer with an error, which a handler reaches
+ * only after its guard.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { appendFileSync, readdirSync, statSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
+import { NextRequest } from 'next/server'
+import pg from 'pg'
+
+const h = vi.hoisted(() => {
+  /** Replace every function a module exports with one that fails. */
+  function stubbed<T extends Record<string, unknown>>(mod: T): T {
+    const out: Record<string, unknown> = {}
+    for (const [name, value] of Object.entries(mod)) {
+      out[name] = typeof value === 'function'
+        ? () => { throw new Error(`${name} is stubbed in the access matrix test`) }
+        : value
+    }
+    return out as T
+  }
+  return {
+    stubbed,
+    db: null as unknown as import('pg').Client,
+    orgId: '',
+    viewer: null as null | { account: string; email: string },
+    accounts: new Map<string, string>(),
+    /** True while a handler call is in its savepoint; stray queries after it are dropped. */
+    open: false,
+    savepoint: 0,
+  }
+})
+
+vi.mock('@/lib/db', () => {
+  const run = async (sql: string, params?: unknown[]) => {
+    if (!h.open) return { rows: [], rowCount: 0 }
+    return h.db.query(sql, params as unknown[])
+  }
+  const client = () => {
+    const name = `route_tx_${++h.savepoint}`
+    return {
+      query: (sql: string, params?: unknown[]) => {
+        const s = sql.trim().toUpperCase()
+        if (s === 'BEGIN') return run(`SAVEPOINT ${name}`)
+        if (s === 'COMMIT') return run(`RELEASE SAVEPOINT ${name}`)
+        if (s === 'ROLLBACK') return run(`ROLLBACK TO SAVEPOINT ${name}`)
+        return run(sql, params)
+      },
+      release: () => {},
+    }
+  }
+  return {
+    pool: { query: run, connect: async () => client() },
+    query: async (sql: string, params?: unknown[]) => (await run(sql, params)).rows,
+    queryOne: async (sql: string, params?: unknown[]) => (await run(sql, params)).rows[0] ?? null,
+  }
+})
+vi.mock('@/lib/auth', () => {
+  const session = async () =>
+    h.viewer
+      ? { user: { id: h.viewer.account, email: h.viewer.email, name: 'Matrix' }, session: { id: 's', userId: h.viewer.account } }
+      : null
+  const api = new Proxy({ getSession: session } as Record<string, unknown>, {
+    get: (target, prop: string) =>
+      prop in target ? target[prop] : async () => { throw new Error(`auth.api.${prop} is stubbed`) },
+  })
+  // signup-status reads only the organization's sign-up setting.
+  return { auth: { api }, getSignupStatus: async () => ({ state: 'closed', allowedDomains: [] }) }
+})
+vi.mock('@/lib/org', () => ({
+  getOrgId: async () => h.orgId,
+  getUserId: async (email: string) => {
+    const id = h.accounts.get(email.toLowerCase())
+    if (!id) throw new Error('no account')
+    return id
+  },
+  getAuthContext: async () =>
+    h.viewer
+      ? { session: { user: { id: h.viewer.account, email: h.viewer.email, name: 'Matrix' } }, userId: h.viewer.account, orgId: h.orgId }
+      : null,
+}))
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {}, delete: () => {} }),
+}))
+vi.mock('@/lib/api-auth', async (orig) => ({ ...(await orig<typeof import('@/lib/api-auth')>()), logApiKeyCall: () => {} }))
+vi.mock('@/lib/api-keys', async (orig) => ({ ...(await orig<typeof import('@/lib/api-keys')>()), recordApiKeyUsage: async () => {} }))
+vi.mock('@/lib/audit', async (orig) => ({ ...(await orig<typeof import('@/lib/audit')>()), logAudit: () => {}, logAuthEvent: () => {} }))
+vi.mock('@/lib/rate-limit', () => ({ createFixedWindowLimiter: () => ({ hit: () => true, size: () => 0 }) }))
+vi.mock('@/lib/storage', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/queue', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/triage-worker', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/email-queue', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/telemetry', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/gemini', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/docling', async (orig) => h.stubbed(await orig()))
+vi.mock('@/lib/embeddings', async (orig) => h.stubbed(await orig()))
+
+import { createStartingRoles, grantBootstrapOwner, grantSignupMember, setAccountRoles } from '@/lib/role-store'
+import { hashApiKey } from '@/lib/api-keys'
+import { ALL_SCOPES, CALLERS, expected, handlers, type Caller, type Outcome, type Rule } from '@/lib/access-matrix'
+
+const url = process.env.AEGIS_TEST_DATABASE_URL
+const suite = url ? describe : describe.skip
+
+const ROOT = join(__dirname, '..', '..', '..')
+const API = join(ROOT, 'app', 'api')
+const ANY_ID = '0a0a0a0a-0000-4000-8000-00000000abcd'
+const ACTOR_HEADERS = { 'x-aegis-acting-user-email': 'tech@msp.example', 'x-aegis-action-ticket': 'MTP-1' }
+const CALL_TIMEOUT_MS = 20_000
+/**
+ * Bodies for handlers that check the body before the ticket: with an empty
+ * body a caller who cannot see the ticket would get 400, not the 404 the
+ * matrix checks.
+ */
+const BODIES: Record<string, unknown> = {
+  'v1/tickets/[id]/replies POST': { content: 'matrix' },
+}
+
+function routeFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap(name => {
+    const full = join(dir, name)
+    if (statSync(full).isDirectory()) return routeFiles(full)
+    return name === 'route.ts' ? [full] : []
+  })
+}
+const fileOf = new Map(routeFiles(join(API, 'v1')).map(f => [relative(API, f).split(sep).slice(0, -1).join('/'), f]))
+
+suite('the permission matrix, against the handlers (database)', () => {
+  const fixtures = { ticket: '', article: '', task: '', attachment: '' }
+  const sessions = new Map<string, { account: string; email: string }>()
+  const keys = new Map<string, string>()
+
+  /** The route's dynamic segments filled with fixtures. */
+  function fill(route: string): { path: string; params: Record<string, string | string[]> } {
+    const params: Record<string, string | string[]> = {}
+    const path = route
+      .split('/')
+      .map(seg => {
+        const m = seg.match(/^\[(\.\.\.)?(\w+)\]$/)
+        if (!m) return seg
+        const name = m[2]
+        let value: string
+        if (name === 'id' && route.startsWith('v1/tickets/[id]')) value = fixtures.ticket
+        else if (name === 'id' && route.startsWith('v1/mtp/tickets/[id]')) value = fixtures.ticket
+        else if (name === 'id' && route.startsWith('v1/kb/articles/[id]')) value = fixtures.article
+        else if (name === 'taskId') value = fixtures.task
+        else if (name === 'attachmentId' && route.startsWith('v1/tickets/[id]')) value = fixtures.attachment
+        else if (name === 'slug') value = 'matrix-no-such-article'
+        else if (name === 'type') value = 'asset'
+        else if (name === 'key' && m[1]) {
+          params[name] = ['public', 'matrix.png']
+          return 'public/matrix.png'
+        } else if (name === 'key') value = 'support_chat'
+        else if (name === 'feature_key') value = 'matrix_feature'
+        else if (name === 'entityType') value = 'tickets'
+        else value = ANY_ID
+        params[name] = value
+        return value
+      })
+      .join('/')
+    return { path, params }
+  }
+
+  async function call(route: string, method: string, caller: Caller): Promise<number | string> {
+    const mod = await import(/* @vite-ignore */ fileOf.get(route)!)
+    const handler = mod[method] as (req: NextRequest, ctx: unknown) => Promise<Response>
+    const { path, params } = fill(route)
+    const headers: Record<string, string> = { 'content-type': 'application/json', 'user-agent': 'vitest', 'x-real-ip': '127.0.0.1' }
+    h.viewer = null
+    if (caller.kind === 'session') h.viewer = sessions.get(caller.id)!
+    if (caller.kind === 'key') {
+      headers.authorization = `Bearer ${keys.get(caller.id)}`
+      if (caller.actorHeaders) Object.assign(headers, ACTOR_HEADERS)
+    }
+    const req = new NextRequest(`https://aegis.example/api/${path}`, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'DELETE' ? undefined : JSON.stringify(BODIES[`${route} ${method}`] ?? {}),
+    })
+    await h.db.query('SAVEPOINT matrix_call')
+    h.open = true
+    let status: number | string
+    try {
+      const res = await Promise.race([
+        handler(req, { params: Promise.resolve(params) }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), CALL_TIMEOUT_MS)),
+      ])
+      status = res.status
+    } catch (err) {
+      status = `threw: ${(err as Error).message.slice(0, 80)}`
+    } finally {
+      // Let fire-and-forget queries issued with the response land in the savepoint.
+      for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r))
+      h.open = false
+      h.viewer = null
+      await h.db.query('ROLLBACK TO SAVEPOINT matrix_call')
+    }
+    return status
+  }
+
+  /** Does the status match the expected outcome? */
+  function matches(want: Outcome, status: number | string, rule: Rule, hiddenMatters: boolean): boolean {
+    if (typeof status !== 'number') return want === 'allow'
+    switch (want) {
+      case 'deny': return status === 401 || status === 403
+      case 'hidden': return status === 404
+      case 'headers': return status === 412
+      case 'closed': return status === 409
+      case 'allow':
+        if (status === 401 || status === 403 || status === 412) return false
+        if (status === 404 && hiddenMatters) return false
+        if (status === 409 && rule.kind === 'setup') return false
+        return true
+    }
+  }
+
+  async function account(name: string, type: 'staff' | 'contact') {
+    const email = `${name}@matrix.test`
+    const p = await h.db.query(
+      `INSERT INTO people (organization_id, person_type, first_name, email) VALUES ($1, $2, $3, $4) RETURNING id`,
+      [h.orgId, type, name, email],
+    )
+    const a = await h.db.query(
+      `INSERT INTO accounts (organization_id, person_id, email, status) VALUES ($1, $2, $3, 'active') RETURNING id`,
+      [h.orgId, p.rows[0].id, email],
+    )
+    h.accounts.set(email, a.rows[0].id)
+    return { account: a.rows[0].id as string, email }
+  }
+
+  beforeAll(async () => {
+    h.db = new pg.Client({ connectionString: url })
+    await h.db.connect()
+    await h.db.query('BEGIN')
+    const org = await h.db.query(
+      `INSERT INTO organizations (name, setup_completed_at) VALUES ('Access matrix test', now()) RETURNING id`,
+    )
+    h.orgId = org.rows[0].id
+    await createStartingRoles(h.db, h.orgId, null)
+    const roleId = async (name: string) =>
+      (await h.db.query(`SELECT id FROM roles WHERE organization_id = $1 AND name = $2`, [h.orgId, name])).rows[0].id as string
+
+    // One session per starting role; the owner is the bootstrap owner.
+    const owner = await account('owner', 'staff')
+    await grantBootstrapOwner(h.db, h.orgId, owner.account)
+    sessions.set('owner', owner)
+    for (const c of CALLERS) {
+      if (c.kind !== 'session' || c.id === 'owner') continue
+      const acc = await account(c.id.toLowerCase(), c.guest ? 'contact' : 'staff')
+      if (c.guest) await grantSignupMember(h.db, acc.account)
+      else await setAccountRoles(h.db, acc.account, [await roleId(c.role)], owner.account)
+      sessions.set(c.id, acc)
+    }
+
+    // The ticket: raised by the owner, assigned to the technician.
+    const status = await h.db.query(
+      `INSERT INTO ticket_statuses (organization_id, name, is_default) VALUES ($1, 'New', true) RETURNING id`,
+      [h.orgId],
+    )
+    const t = await h.db.query(
+      `INSERT INTO tickets (organization_id, ticket_number, subject, status_id, created_by, assigned_to)
+       VALUES ($1, 910001, 'Matrix ticket', $2, $3, $4) RETURNING id`,
+      [h.orgId, status.rows[0].id, owner.account, sessions.get('technician')!.account],
+    )
+    fixtures.ticket = t.rows[0].id
+    const task = await h.db.query(
+      `INSERT INTO ticket_tasks (ticket_id, organization_id, title) VALUES ($1, $2, 'Matrix task') RETURNING id`,
+      [fixtures.ticket, h.orgId],
+    )
+    fixtures.task = task.rows[0].id
+    const file = await h.db.query(
+      `INSERT INTO ticket_attachments (ticket_id, filename, file_path, mime_type, file_size, uploaded_by)
+       VALUES ($1, 'matrix.txt', 'tickets/matrix.txt', 'text/plain', 4, $2) RETURNING id`,
+      [fixtures.ticket, owner.account],
+    )
+    fixtures.attachment = file.rows[0].id
+    // AI draft reply answers staff only while its feature is on.
+    await h.db.query(
+      `INSERT INTO feature_flags (organization_id, feature_key, is_enabled) VALUES ($1, 'ai_draft_reply', true)`,
+      [h.orgId],
+    )
+    const a = await h.db.query(
+      `INSERT INTO kb_articles (organization_id, title, slug, content, visibility, status, author_id)
+       VALUES ($1, 'Matrix article', 'matrix-article', '<p>x</p>', 'internal', 'draft', $2) RETURNING id`,
+      [h.orgId, owner.account],
+    )
+    fixtures.article = a.rows[0].id
+
+    // One key per key caller. The pairing keys are inside their pairing
+    // window and not yet paired, so the handshake takes them.
+    let n = 0
+    for (const c of CALLERS) {
+      if (c.kind !== 'key') continue
+      const raw = `aegis_matrix${++n}_${'0'.repeat(28)}${n.toString().padStart(4, '0')}`
+      const accountId = c.keyType === 'personal' ? sessions.get(c.ownerRole!)!.account : null
+      await h.db.query(
+        `INSERT INTO api_keys (organization_id, name, key_type, account_id, key_prefix, key_hash, scopes, created_by,
+                               pairing_window_expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $3 = 'mtp_pairing' THEN now() + interval '1 hour' END)`,
+        [h.orgId, c.label, c.keyType, accountId, raw.slice(0, 12), hashApiKey(raw), c.scopes === 'all' ? ALL_SCOPES : [], owner.account],
+      )
+      keys.set(c.id, raw)
+    }
+  }, 60_000)
+
+  afterAll(async () => {
+    await h.db?.query('ROLLBACK').catch(() => {})
+    await h.db?.end()
+  })
+
+  it('has a handler file for every route in the matrix', () => {
+    const missing = handlers().map(x => x.route).filter(r => !fileOf.has(r))
+    expect([...new Set(missing)]).toEqual([])
+  })
+
+  for (const { key, route, method, rule } of handlers()) {
+    it(key, async () => {
+      const hiddenMatters = rule.kind === 'ticket' || Object.values(rule.except ?? {}).includes('hidden')
+      const wrong: string[] = []
+      for (const caller of CALLERS) {
+        const want = expected(route, rule, caller)
+        const status = await call(route, method, caller)
+        if (!matches(want, status, rule, hiddenMatters)) wrong.push(`${caller.id}: expected ${want}, got ${status}`)
+      }
+      if (wrong.length && process.env.ACCESS_MATRIX_REPORT) {
+        appendFileSync(process.env.ACCESS_MATRIX_REPORT, `${key}\n${wrong.map(w => `  ${w}`).join('\n')}\n`)
+      }
+      expect(wrong).toEqual([])
+    }, 120_000)
+  }
+})
