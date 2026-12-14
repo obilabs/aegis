@@ -9,9 +9,9 @@ column against the code by `lib/access-matrix.test.ts`. Which rows a caller sees
 allowed (ticket access, the restricted queue, knowledge base visibility, folder
 grants) is row-level and covered by scenario tests, not here.
 
-422 handlers on 277 routes. The table shows 20 caller kinds
-(8440 cells); the database test also calls every handler as 45 probe callers
-(65 caller kinds, 27430 calls in all): for each of the 28
+423 handlers on 277 routes. The table shows 20 caller kinds
+(8460 cells); the database test also calls every handler as 45 probe callers
+(65 caller kinds, 27495 calls in all): for each of the 28
 permissions a rule checks, a role holding only that permission; a team role holding none; a role that sees
 all tickets without admin; and for each of the 5 scopes a rule checks, a service key holding only
 it, one holding every scope but it, and a vendor key holding only it.
@@ -536,6 +536,7 @@ The fixture ticket is raised by the member and assigned to the technician.
 | recovery/accounts/[id]/reset-sign-in | POST | emergency account | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | recovery/accounts/[id]/sign-in-provider | PUT | emergency account | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | recovery/activity | GET | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| recovery/activity | POST | admin | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 
 ## /api/v1/reports
 

@@ -24,24 +24,46 @@ function setPasswordUrl(baseUrl: string, rawToken: string): string {
   return `${baseUrl.replace(/\/$/, '')}/set-password/${rawToken}`
 }
 
+const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])$/i
+
 /**
- * The PUBLIC base URL for links the user must reach. `new URL(request.url).origin`
- * is the internal container origin (e.g. http://0.0.0.0:3000) behind a proxy, so
- * prefer the configured `BETTER_AUTH_URL` (the operator's real external URL),
- * then the proxy's forwarded host, then the raw origin as a last resort.
+ * The public address of this install, for every set-password link Aegis
+ * emails or shows: `BETTER_AUTH_URL` and nothing else. A request header
+ * (a forwarded host) never decides where a link points. A production
+ * install on a local address gets no link until the address is set, unless
+ * `AEGIS_ALLOW_LOCAL_URL=true` says it is a test install on this machine;
+ * instrumentation.ts says so at start-up.
  */
-export function publicBaseUrl(request: Request): string {
-  const configured = process.env.BETTER_AUTH_URL
-  if (configured && !/localhost|0\.0\.0\.0|127\.0\.0\.1/.test(configured)) {
-    return configured.replace(/\/$/, '')
+export function configuredPublicUrl(env: Record<string, string | undefined> = process.env): { url: string } | { error: string } {
+  const configured = env.BETTER_AUTH_URL?.trim()
+  if (!configured) {
+    return { error: 'Set BETTER_AUTH_URL to the address people use to reach Aegis; links cannot be made without it.' }
   }
-  const xfHost = request.headers.get('x-forwarded-host')
-  if (xfHost) {
-    const proto = request.headers.get('x-forwarded-proto') || 'https'
-    return `${proto}://${xfHost}`
+  let host: string
+  try {
+    host = new URL(configured).hostname
+  } catch {
+    return { error: `BETTER_AUTH_URL is not a valid address (${configured}).` }
   }
-  if (configured) return configured.replace(/\/$/, '')
-  return new URL(request.url).origin
+  if (LOCAL_HOST.test(host) && env.NODE_ENV === 'production' && env.AEGIS_ALLOW_LOCAL_URL !== 'true') {
+    return {
+      error: `BETTER_AUTH_URL is a local address (${configured}); set it to the address people use to reach Aegis. ` +
+        'Links are not made until then. A test install on this machine only can set AEGIS_ALLOW_LOCAL_URL=true.',
+    }
+  }
+  return { url: configured.replace(/\/$/, '') }
+}
+
+/** The configured public address, or null when there is none (configuredPublicUrl says why). */
+export function publicBaseUrl(): string | null {
+  const r = configuredPublicUrl()
+  return 'url' in r ? r.url : null
+}
+
+/** Why there is no public address, for a refusal. */
+export function publicUrlProblem(): string {
+  const r = configuredPublicUrl()
+  return 'error' in r ? r.error : ''
 }
 
 /**

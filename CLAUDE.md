@@ -461,7 +461,11 @@ Better Auth's rate limit) is `clientAddress`: the X-Forwarded-For entry
 by the auth route as `x-aegis-client-ip`. Email-code resets, checks and
 requests take the throttle too, and a refused password sign-in does the same
 hash work as a wrong one. An administrator's password reset needs
-`passwords:write` and `core_may_act_on_account`, and is audited. `lib/sign-in.db.test.ts` drives each refusal.
+`passwords:write` and `core_may_act_on_account`, and is audited.
+Invitation and set-password links use `BETTER_AUTH_URL` only, never a
+request header (`configuredPublicUrl` in `lib/setup-tokens.ts`); a local
+address in production makes no link (start-up says why) unless
+`AEGIS_ALLOW_LOCAL_URL=true`. `lib/sign-in.db.test.ts` drives each refusal.
 Every session records the second factor it was completed with
 (`auth_sessions.second_factor`, Better Auth field `secondFactor`).
 
@@ -476,8 +480,16 @@ handler; only `requireRecoverySession` (`lib/recovery-guard.ts`, using
 (`/api/v1/recovery/accounts/{id}/{reset-sign-in,sign-in-provider,owner}`,
 each passing the session id to core). Its screen is `/portal/recovery`. Every
 recovery audit row is emailed once to every owner and admin
-(`aegis_recovery_alerts` claims it; swept after each action, at startup and
-every five minutes) and shown as a banner; the 90-day test reminder and
+(`aegis_recovery_alerts` claims it, one transaction per row, committed only
+when every email was queued; swept after each action, at startup and every
+five minutes) and shown as a banner until an administrator acknowledges it
+(`aegis_recovery_acknowledgements`, audited `recovery_alert.acknowledge`).
+A reset of an owner's sign-in changes nothing unless its set-password email
+is queued in the same transaction. Its session is refused on every Better
+Auth endpoint except reading the session and signing out (`hooks.before`),
+it gets no email code to reset its password, and only an owner suspends,
+unsuspends, deletes, edits or erases it or its person (`lib/account-guard.ts`;
+each a recovery audit row, alerted). The 90-day test reminder and
 `/api/v1/security-recommendations` come from core. The access matrix has it
 as a caller refused everywhere but its own routes.
 

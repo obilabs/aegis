@@ -352,11 +352,12 @@ function PortalShell({
   // localStorage-only; banner reappears next session if no real consent
   // change was made via /portal/settings/telemetry.
   const [showTelemetryBanner, setShowTelemetryBanner] = useState(false)
-  // The emergency account's recent sign-ins and actions, and the 90-day test
-  // reminder (lib/recovery.ts), for administrators. The activity banner comes
-  // back after a dismissal when there is something newer.
-  const [recoveryActivity, setRecoveryActivity] = useState<Array<{ id: string; summary: string; created_at: string }>>([])
+  // The emergency account's sign-ins and actions that no administrator has
+  // acknowledged yet, the 90-day test reminder, and an emergency account
+  // that is not active (lib/recovery.ts), for administrators.
+  const [recoveryActivity, setRecoveryActivity] = useState<Array<{ id: string; summary: string; created_at: string; emailed: boolean }>>([])
   const [recoveryTestDue, setRecoveryTestDue] = useState(false)
+  const [recoveryInactive, setRecoveryInactive] = useState<string | null>(null)
 
   const handleLogout = async () => {
     await signOut()
@@ -409,17 +410,20 @@ function PortalShell({
 
   const fetchRecoveryBanners = async () => {
     try {
-      const rows = await api<Array<{ id: string; summary: string; created_at: string }>>('/api/v1/recovery/activity')
-      const seen = typeof window !== 'undefined' ? sessionStorage.getItem('recovery-banner-seen') : null
-      setRecoveryActivity(rows.length > 0 && rows[0].id !== seen ? rows : [])
-      const status = await api<{ test_due: boolean } | null>('/api/v1/recovery')
+      setRecoveryActivity(await api<Array<{ id: string; summary: string; created_at: string; emailed: boolean }>>('/api/v1/recovery/activity'))
+      const status = await api<{ test_due: boolean; status: string } | null>('/api/v1/recovery')
       setRecoveryTestDue(!!status?.test_due)
+      setRecoveryInactive(status && status.status !== 'active' ? status.status : null)
     } catch { /* non-critical */ }
   }
 
-  const dismissRecoveryActivity = () => {
-    if (recoveryActivity[0] && typeof window !== 'undefined') sessionStorage.setItem('recovery-banner-seen', recoveryActivity[0].id)
-    setRecoveryActivity([])
+  // Acknowledged for every administrator, and audited.
+  const acknowledgeRecoveryActivity = async () => {
+    if (!recoveryActivity[0]) return
+    try {
+      await api('/api/v1/recovery/activity', { method: 'POST', json: { up_to: recoveryActivity[0].id } })
+      setRecoveryActivity([])
+    } catch { /* stays until it is acknowledged */ }
   }
 
   const fetchNotes = async () => {
@@ -858,19 +862,31 @@ function PortalShell({
           )}
           {recoveryActivity.length > 0 && (
             <div role="alert" className="mb-4 bg-red-950/40 border border-red-800/50 rounded-lg p-4">
-              <p className="text-sm font-medium text-red-200">The emergency account was used in the last 14 days.</p>
+              <p className="text-sm font-medium text-red-200">Emergency account activity nobody has acknowledged yet.</p>
               <ul className="mt-1 text-sm text-red-200/90 list-disc pl-5">
                 {recoveryActivity.slice(0, 5).map(a => (
-                  <li key={a.id}>{new Date(a.created_at).toLocaleString()}: {a.summary}</li>
+                  <li key={a.id}>
+                    {new Date(a.created_at).toLocaleString()}: {a.summary}
+                    {!a.emailed && <span className="ml-1 text-red-300">(alert email not sent yet)</span>}
+                  </li>
                 ))}
               </ul>
+              {recoveryActivity.length > 5 && (
+                <p className="mt-1 text-xs text-red-300/80">And {recoveryActivity.length - 5} more in the activity log.</p>
+              )}
               <p className="mt-1 text-xs text-red-300/80">
                 If nobody here expected this, change who holds owner and replace the emergency account now.
               </p>
               <div className="mt-2 flex items-center gap-3">
                 <Link href="/portal/activity" className="text-sm font-medium text-red-300 hover:text-red-200 underline">Activity log</Link>
-                <Button variant="ghost" size="sm" onClick={dismissRecoveryActivity}>Dismiss</Button>
+                <Button variant="ghost" size="sm" onClick={acknowledgeRecoveryActivity}>Acknowledge for everyone</Button>
               </div>
+            </div>
+          )}
+          {recoveryInactive && (
+            <div className="mb-4 bg-amber-950/30 border border-amber-800/40 rounded-lg p-3 text-sm text-amber-200">
+              The emergency account is {recoveryInactive}, so nobody can get back in with it. An owner can fix this:{' '}
+              <Link href="/portal/settings/emergency-access" className="font-medium text-amber-300 hover:text-amber-200 underline">Emergency access</Link>
             </div>
           )}
           {recoveryTestDue && (

@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { badRequest, conflict, created, notFound, readJson, serverError } from '@/lib/api-reply'
+import { badRequest, conflict, created, notFound, readJson, serverError, unavailable } from '@/lib/api-reply'
 import { ACCOUNT_COLUMNS, refuse } from '@/lib/account-changes'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { requirePermission } from '@/lib/access'
 import { accountCanGrantRoles, accountWriteRefusal, decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
 import { setAccountRoles } from '@/lib/role-store'
-import { mintToken, publicBaseUrl } from '@/lib/setup-tokens'
+import { mintToken, publicBaseUrl, publicUrlProblem } from '@/lib/setup-tokens'
 import { pinForNewAccount } from '@/lib/sign-in'
 
 /**
@@ -72,6 +72,9 @@ export async function POST(request: NextRequest) {
       `SELECT id FROM accounts WHERE lower(email) = lower($1) AND status <> 'deleted'`, [email])
     if (taken.rows.length > 0) return conflict('An account with this email already exists')
 
+    // A set-password link points only at the configured address.
+    const baseUrl = publicBaseUrl()
+    if (!baseUrl) return unavailable(publicUrlProblem())
     const client = await pool.connect()
     let account: Record<string, unknown>
     let origin: 'msp_provisioned' | 'customer_native' | 'customer_linked_to_msp'
@@ -131,7 +134,7 @@ export async function POST(request: NextRequest) {
 
     const invite = signInWith === 'credential'
       ? await mintToken({
-        userId: account.id as string, orgId, purpose: 'invite', createdBy: ctx.userId, baseUrl: publicBaseUrl(request),
+        userId: account.id as string, orgId, purpose: 'invite', createdBy: ctx.userId, baseUrl,
       })
       : null
     logAudit({

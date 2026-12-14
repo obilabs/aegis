@@ -74,6 +74,7 @@ export function erasureRefusal(error: unknown): { status: 403 | 404 | 409; messa
   }
   if (/erases themselves/.test(msg)) return { status: 403, message: 'You cannot erase yourself.' }
   if (/only an owner erases an owner/.test(msg)) return { status: 403, message: 'Only an owner can erase an owner.' }
+  if (/only an owner erases the emergency account/.test(msg)) return { status: 403, message: 'Only an owner can erase the emergency account.' }
   if (e?.code === '42501') return { status: 403, message: 'Only an active owner or admin can erase a person.' }
   return null
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { badRequest, conflict, created, forbidden, noContent, notFound, ok, readJson, serverError } from '@/lib/api-reply'
+import { badRequest, conflict, created, forbidden, noContent, notFound, ok, readJson, serverError, unavailable } from '@/lib/api-reply'
 import { ACCOUNT_COLUMNS } from '@/lib/account-changes'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
@@ -8,7 +8,7 @@ import { isAdminRequest } from '@/lib/access'
 import { getOrgId } from '@/lib/org'
 import { alertRecoveryActivity, recoveryStatus } from '@/lib/recovery'
 import { requireOwner } from '@/lib/recovery-guard'
-import { mintToken, publicBaseUrl } from '@/lib/setup-tokens'
+import { mintToken, publicBaseUrl, publicUrlProblem } from '@/lib/setup-tokens'
 
 /**
  * The emergency account (lib/recovery.ts).
@@ -54,6 +54,8 @@ export async function POST(request: NextRequest) {
   const taken = await pool.query(`SELECT 1 FROM accounts WHERE lower(email) = $1 AND status <> 'deleted'`, [email])
   if (taken.rows.length > 0) return conflict('An account with this email already exists. Use an address only the emergency account uses.')
 
+  const baseUrl = publicBaseUrl()
+  if (!baseUrl) return unavailable(publicUrlProblem())
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest) {
       )
     }
     const link = await mintToken({
-      userId: accountId, orgId: ctx.orgId, purpose: 'invite', createdBy: ctx.userId, baseUrl: publicBaseUrl(request), db: client,
+      userId: accountId, orgId: ctx.orgId, purpose: 'invite', createdBy: ctx.userId, baseUrl, db: client,
     })
     const account = (await client.query(`SELECT ${ACCOUNT_COLUMNS} FROM accounts ac WHERE ac.id = $1`, [accountId])).rows[0]
     await client.query('COMMIT')

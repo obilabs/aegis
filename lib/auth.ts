@@ -319,6 +319,8 @@ export const auth = betterAuth({
         if (type === 'forget-password') {
           const accountId = await accountIdForEmail(pool, email)
           if (!accountId || (await pinnedProviderKey(pool, accountId)) !== 'credential') return
+          // Never for the emergency account: an owner replaces it instead.
+          if (await holdsRecovery(pool, accountId)) return
         }
         if (type === 'forget-password' || type === 'sign-in') {
           const { isEmailConfigured } = await import('@/lib/email-settings')
@@ -396,6 +398,18 @@ export const auth = betterAuth({
     // domains once an owner exists. This is the enforcement point — the login
     // page's create-account link (signup-status) is UX only and never trusted.
     before: createAuthMiddleware(async (ctx) => {
+      // The emergency account changes nothing about itself (password,
+      // backup codes, passkeys, name, sessions): its session reaches only
+      // reading the session and signing out here, and its three powers in
+      // /api/v1/recovery. An owner replaces it instead (lib/recovery.ts).
+      if (!RECOVERY_SESSION_PATHS.has(ctx.path) && !ctx.path.startsWith('/sign-in/') && !ctx.path.startsWith('/callback/')) {
+        const session = await getSessionFromCtx(ctx).catch(() => null)
+        if (session?.user?.id && (await holdsRecovery(pool, session.user.id))) {
+          throw new APIError('FORBIDDEN', {
+            message: 'The emergency account cannot change itself. An owner replaces it on Settings > Emergency access.',
+          })
+        }
+      }
       // Changing your own password signs out your other sessions; the
       // current one is kept. Not left to the request to ask for.
       if (ctx.path === '/change-password') {
@@ -420,6 +434,9 @@ export const auth = betterAuth({
         // factor (password and code). Anything else answers exactly as a
         // wait does, right password or not.
         if (attempt.secondFactorOnly) {
+          // An unknown email does the same hash work as a known one, so the
+          // answer's timing does not tell them apart.
+          if (method === 'credential' && !accountId) await ctx.context.password.hash(password)
           if (method !== 'credential' || !accountId || !(await passwordOpensSecondFactor(ctx, accountId, password))) {
             throw tooManyAttempts(attempt.wait)
           }
@@ -454,6 +471,14 @@ export const auth = betterAuth({
         const keys = await throttleKeys(pool, authSecret, email, requestAddress(ctx.request?.headers ?? ctx.headers))
         const attempt = keys ? await signInAttempt(pool, keys) : { wait: 0, secondFactorOnly: false }
         if (attempt.wait > 0) throw tooManyAttempts(attempt.wait)
+        // The emergency account's password is never reset by email code
+        // (no code is sent to it either): refused like a wrong code.
+        if ((ctx.path === '/email-otp/reset-password' || ctx.path === '/email-otp/check-verification-otp') && email) {
+          const accountId = await accountIdForEmail(pool, email)
+          if (accountId && (await holdsRecovery(pool, accountId))) {
+            throw new APIError('BAD_REQUEST', { message: 'Invalid OTP', code: 'INVALID_OTP' })
+          }
+        }
         return
       }
       // A passkey is for an account that signs in with a password; an account
@@ -799,10 +824,33 @@ function idTokenClaims(idToken: string): Record<string, unknown> {
 
 /** Email-code paths that take the sign-in throttle (requests, checks and the reset itself). */
 const OTP_THROTTLED_PATHS = new Set([
+  '/email-otp/request-password-reset',
   '/email-otp/reset-password',
   '/email-otp/check-verification-otp',
   '/forget-password/email-otp',
   '/email-otp/send-verification-otp',
+])
+
+/**
+ * What an emergency account's session may still reach in Better Auth (with
+ * the sign-in paths, /sign-in/* and /callback/*): reading the session and
+ * signing out, the second-factor step of a sign-in, and Better Auth's own
+ * status pages. Everything else is refused for it.
+ */
+const RECOVERY_SESSION_PATHS = new Set([
+  '/get-session',
+  '/sign-out',
+  '/ok',
+  '/error',
+  '/sign-up/email',
+  '/two-factor/verify-totp',
+  '/two-factor/verify-backup-code',
+  '/two-factor/verify-otp',
+  '/email-otp/send-verification-otp',
+  '/email-otp/request-password-reset',
+  '/forget-password/email-otp',
+  '/email-otp/reset-password',
+  '/email-otp/check-verification-otp',
 ])
 
 function tooManyAttempts(wait: number): APIError {

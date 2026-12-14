@@ -523,6 +523,13 @@ BEGIN
     RAISE EXCEPTION 'aegis_erase_person: only an owner erases an owner'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  -- The emergency account's person: only an owner (lib/account-guard.ts).
+  IF v_account IS NOT NULL AND core_account_holds_recovery(v_account)
+     AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = p_erased_by
+                        AND core_account_holds_built_in_role(a.id, a.organization_id, ARRAY['owner'])) THEN
+    RAISE EXCEPTION 'aegis_erase_person: only an owner erases the emergency account'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
 
   DELETE FROM item_links WHERE (a_type = 'contact' AND a_id = p_person_id) OR (b_type = 'contact' AND b_id = p_person_id);
   GET DIAGNOSTICS v_n = ROW_COUNT;  v_counts := v_counts || jsonb_build_object('item_links', v_n);
@@ -2622,6 +2629,23 @@ CREATE TABLE public.aegis_person_embeddings (
 --
 
 COMMENT ON TABLE public.aegis_person_embeddings IS 'Search vectors for people (AI search).';
+
+--
+-- Name: aegis_recovery_acknowledgements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aegis_recovery_acknowledgements (
+    audit_log_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    acknowledged_by uuid NOT NULL,
+    acknowledged_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
+-- Name: TABLE aegis_recovery_acknowledgements; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.aegis_recovery_acknowledgements IS 'Recovery audit rows an administrator has acknowledged (the banner shows the others), lib/recovery.ts.';
 
 --
 -- Name: aegis_recovery_alerts; Type: TABLE; Schema: public; Owner: -
@@ -5743,6 +5767,13 @@ ALTER TABLE ONLY public.aegis_person_details
 
 ALTER TABLE ONLY public.aegis_person_embeddings
     ADD CONSTRAINT aegis_person_embeddings_pkey PRIMARY KEY (person_id);
+
+--
+-- Name: aegis_recovery_acknowledgements aegis_recovery_acknowledgements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_recovery_acknowledgements
+    ADD CONSTRAINT aegis_recovery_acknowledgements_pkey PRIMARY KEY (audit_log_id);
 
 --
 -- Name: aegis_recovery_alerts aegis_recovery_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -8984,6 +9015,27 @@ ALTER TABLE ONLY public.aegis_person_details
 
 ALTER TABLE ONLY public.aegis_person_embeddings
     ADD CONSTRAINT aegis_person_embeddings_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_recovery_acknowledgements aegis_recovery_acknowledgements_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_recovery_acknowledgements
+    ADD CONSTRAINT aegis_recovery_acknowledgements_acknowledged_by_fkey FOREIGN KEY (acknowledged_by) REFERENCES public.accounts(id) ON DELETE RESTRICT;
+
+--
+-- Name: aegis_recovery_acknowledgements aegis_recovery_acknowledgements_audit_log_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_recovery_acknowledgements
+    ADD CONSTRAINT aegis_recovery_acknowledgements_audit_log_id_fkey FOREIGN KEY (audit_log_id) REFERENCES public.audit_logs(id) ON DELETE CASCADE;
+
+--
+-- Name: aegis_recovery_acknowledgements aegis_recovery_acknowledgements_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aegis_recovery_acknowledgements
+    ADD CONSTRAINT aegis_recovery_acknowledgements_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
 -- Name: aegis_recovery_alerts aegis_recovery_alerts_audit_log_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

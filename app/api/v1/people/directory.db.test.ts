@@ -108,6 +108,8 @@ suite('the directory under /api/v1 (database)', () => {
   const as = (name: string) => { actor = ids[name].account; actorEmail = `${name}@directory.test` }
 
   beforeAll(async () => {
+    // Invitation links come from BETTER_AUTH_URL only (lib/setup-tokens.ts).
+    process.env.BETTER_AUTH_URL = 'https://aegis.directory.test'
     db = new pg.Client({ connectionString: url })
     await db.connect()
     await db.query('BEGIN')

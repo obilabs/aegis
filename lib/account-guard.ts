@@ -7,6 +7,8 @@
  *   - Only an active owner or admin (core's built-in roles) changes or
  *     removes an administrator (any role holding admin:full).
  *   - Nobody takes away the last active owner.
+ *   - Only an owner changes the emergency account (core's recovery role)
+ *     or its person: suspend, unsuspend, delete, edit.
  *
  * `decideAccountChange` is pure; `accountGuardFacts` reads the facts on the
  * caller's client, so a route can check them inside its transaction. Core's
@@ -29,6 +31,8 @@ export interface AccountGuardFacts {
   targetIsAdmin: boolean
   /** No other active account holds the owner role. */
   targetIsLastActiveOwner: boolean
+  /** The target account is the emergency account (core's recovery role). */
+  targetHoldsRecovery: boolean
 }
 
 export async function accountGuardFacts(db: Db, actorId: string, targetAccountId: string): Promise<AccountGuardFacts> {
@@ -45,7 +49,8 @@ export async function accountGuardFacts(db: Db, actorId: string, targetAccountId
                      JOIN roles r ON r.id = ar.role_id AND r.is_built_in AND r.name = 'owner'
                      JOIN accounts o ON o.id = ar.account_id
                     WHERE o.id <> $2 AND o.status = 'active'
-                      AND o.organization_id = (SELECT organization_id FROM accounts WHERE id = $2)) AS last_owner`,
+                      AND o.organization_id = (SELECT organization_id FROM accounts WHERE id = $2)) AS last_owner,
+       COALESCE(core_account_holds_recovery($2), false) AS target_holds_recovery`,
     [actorId, targetAccountId],
   )
   const row = r.rows[0] ?? {}
@@ -55,11 +60,15 @@ export async function accountGuardFacts(db: Db, actorId: string, targetAccountId
     targetHoldsOwner: row.target_holds_owner === true,
     targetIsAdmin: row.target_is_admin === true,
     targetIsLastActiveOwner: row.target_holds_owner === true && row.last_owner === true,
+    targetHoldsRecovery: row.target_holds_recovery === true,
   }
 }
 
 /** May the actor change the target's roles or status, or remove the account? */
 export function decideAccountChange(facts: AccountGuardFacts, opts: { removesAccess: boolean }): GrantDecision {
+  if (facts.targetHoldsRecovery && !facts.actorIsOwner) {
+    return { ok: false, status: 403, error: 'Only an owner can change the emergency account.' }
+  }
   if (facts.targetHoldsOwner && !facts.actorIsOwner) {
     return { ok: false, status: 403, error: "Only an owner can change or remove an owner's access." }
   }

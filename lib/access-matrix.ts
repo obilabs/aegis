@@ -416,7 +416,7 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/recovery/accounts/[id]/owner': { POST: recovery },
   'v1/recovery/accounts/[id]/reset-sign-in': { POST: recovery },
   'v1/recovery/accounts/[id]/sign-in-provider': { PUT: recovery },
-  'v1/recovery/activity': { GET: admin },
+  'v1/recovery/activity': { GET: admin, POST: admin },
   'v1/reports/asset-inventory': { GET: perm('reports:read') },
   'v1/reports/compliance': { GET: perm('reports:read') },
   'v1/reports/compliance/export': { GET: perm('reports:read') },

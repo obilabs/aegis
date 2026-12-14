@@ -235,6 +235,37 @@ suite('sign-in on core 0.8.0 (database, Better Auth handler)', () => {
       return r.rows[0]?.failure_count as number | undefined
     }
 
+    it('asking for a reset code takes an attempt by every path, so it is held back like the others', async () => {
+      await account('rhea', 'rhea@signin.test')
+      const statuses: number[] = []
+      for (let i = 0; i < 13; i++) {
+        statuses.push((await call('/email-otp/request-password-reset', { body: { email: 'rhea@signin.test' }, ip: '198.51.100.33' })).status)
+      }
+      expect(statuses).toContain(429)
+    })
+
+    it('under second-factor-only an unknown email takes as long as a known one', async () => {
+      await account('tess', 'tess@signin.test')
+      for (let i = 0; i < 7; i++) {
+        await signIn('tess@signin.test', 'wrong password', `198.51.100.${100 + i}`)
+        await signIn('ghost@signin.test', 'wrong password', `198.51.100.${110 + i}`)
+      }
+      const timed = async (email: string, ip: string) => {
+        const t = performance.now()
+        const r = await signIn(email, 'wrong password', ip)
+        expect(r.status).toBe(429)
+        return performance.now() - t
+      }
+      const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+      const known: number[] = []
+      const unknown: number[] = []
+      for (let i = 0; i < 5; i++) {
+        known.push(await timed('tess@signin.test', `198.51.100.${120 + i}`))
+        unknown.push(await timed('ghost@signin.test', `198.51.100.${130 + i}`))
+      }
+      expect(median(unknown)).toBeGreaterThan(median(known) * 0.5)
+    }, 60_000)
+
     it('a wrong password is counted once', async () => {
       await account('ona', 'ona@signin.test')
       expect((await signIn('ona@signin.test', 'wrong password', '198.51.100.31')).status).toBe(401)

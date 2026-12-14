@@ -29,10 +29,12 @@
  * role, pinned to password, with no API key). Owners remove or replace it
  * (core_remove_recovery_account).
  */
-import type { Pool, PoolClient } from 'pg'
+import pg, { type Pool, type PoolClient } from 'pg'
 import { RECOVERY_POWERS, RECOVERY_TEST_INTERVAL_DAYS, type RecoveryStatus, type SecurityRecommendation } from '@obilabs/core'
 
 type Db = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>
+/** Any client a caller passes in (a pool, a transaction's client, a test's). */
+type QueryDb = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> }
 
 export { RECOVERY_TEST_INTERVAL_DAYS }
 
@@ -151,19 +153,40 @@ export async function recoveryTargets(db: Db, orgId: string) {
   }>
 }
 
-/** The recent recovery rows (sign-ins and actions) for the owners' and admins' banner. */
-export async function recentRecoveryActivity(db: Db, orgId: string, days = 14) {
+/**
+ * The recovery rows no administrator has acknowledged yet, newest first, for
+ * the banner. A row stays until it is acknowledged, however old and whether
+ * or not its email went; `emailed` says whether it did.
+ */
+export async function unacknowledgedRecoveryActivity(db: Db, orgId: string) {
   const r = await db.query(
-    `SELECT id, action, actor_email, target_name, host(actor_ip) AS actor_ip,
-            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
-       FROM audit_logs
-      WHERE organization_id = $1 AND action_category = 'recovery'
-        AND created_at > now() - make_interval(days => $2)
-      ORDER BY created_at DESC, chain_seq DESC
-      LIMIT 20`,
-    [orgId, days],
+    `SELECT l.id, l.action, l.actor_email, l.target_name, host(l.actor_ip) AS actor_ip,
+            to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
+            EXISTS (SELECT 1 FROM aegis_recovery_alerts x WHERE x.audit_log_id = l.id) AS emailed
+       FROM audit_logs l
+      WHERE l.organization_id = $1 AND l.action_category = 'recovery'
+        AND NOT EXISTS (SELECT 1 FROM aegis_recovery_acknowledgements k WHERE k.audit_log_id = l.id)
+      ORDER BY l.chain_seq DESC
+      LIMIT 50`,
+    [orgId],
   )
-  return r.rows as Array<{ id: string; action: string; actor_email: string | null; target_name: string | null; actor_ip: string | null; created_at: string }>
+  return r.rows as Array<{ id: string; action: string; actor_email: string | null; target_name: string | null; actor_ip: string | null; created_at: string; emailed: boolean }>
+}
+
+/**
+ * An administrator has seen the recovery rows up to and including `upTo`:
+ * each is marked acknowledged by them. Returns how many.
+ */
+export async function acknowledgeRecoveryActivity(db: Db, orgId: string, accountId: string, upTo: string): Promise<number> {
+  const r = await db.query(
+    `INSERT INTO aegis_recovery_acknowledgements (audit_log_id, organization_id, acknowledged_by)
+     SELECT l.id, l.organization_id, $3 FROM audit_logs l
+      WHERE l.organization_id = $1 AND l.action_category = 'recovery'
+        AND l.chain_seq <= (SELECT chain_seq FROM audit_logs WHERE id = $2 AND organization_id = $1)
+     ON CONFLICT DO NOTHING`,
+    [orgId, upTo, accountId],
+  )
+  return r.rowCount ?? 0
 }
 
 /** Plain-language line for one recovery row (alerts and the banner). */
@@ -176,7 +199,50 @@ export function describeRecoveryAction(action: string, target: string | null): s
     case 'recovery.grant_owner': return `The emergency account made ${target ?? 'an admin'} an owner.`
     case 'recovery.account_granted': return `${target ?? 'An account'} was made the emergency account.`
     case 'recovery.account_removed': return `${target ?? 'An account'} is no longer the emergency account.`
+    case 'recovery.account_suspended': return `The emergency account (${target ?? 'unknown'}) was suspended.`
+    case 'recovery.account_unsuspended': return `The emergency account (${target ?? 'unknown'}) was unsuspended.`
+    case 'recovery.person_deleted': return `The emergency account's person (${target ?? 'unknown'}) was deleted, and the account suspended.`
     default: return 'The emergency account was used.'
+  }
+}
+
+/**
+ * A change an owner made to the emergency account outside Settings >
+ * Emergency access (suspend, unsuspend, its person deleted): one recovery
+ * audit row in the caller's transaction, so it is alerted like the rest.
+ * Writes nothing for any other account. Returns whether it wrote one.
+ */
+export async function auditRecoveryAccountChange(
+  db: QueryDb, actorId: string, action: 'recovery.account_suspended' | 'recovery.account_unsuspended' | 'recovery.person_deleted',
+  accountId: string, address: string | null,
+): Promise<boolean> {
+  const holds = await db.query('SELECT core_account_holds_recovery($1::uuid) AS holds', [accountId])
+  if (holds.rows[0]?.holds !== true) return false
+  await db.query('SELECT core_audit_recovery($1, $2, $3, NULL, NULL, $4)', [actorId, action, accountId, address])
+  return true
+}
+
+/** Is this person's account the emergency account? */
+export async function personIsEmergencyAccount(db: QueryDb, personId: string): Promise<boolean> {
+  const r = await db.query(
+    `SELECT 1 FROM accounts WHERE person_id = $1 AND status <> 'deleted' AND core_account_holds_recovery(id)`, [personId])
+  return (r.rowCount ?? 0) > 0
+}
+
+/** The subject of one alert email. */
+export function recoveryAlertSubject(action: string): string {
+  switch (action) {
+    case 'recovery.sign_in_started':
+    case 'recovery.sign_in': return 'Aegis: the emergency account signed in'
+    case 'recovery.reset_sign_in':
+    case 'recovery.set_sign_in_provider':
+    case 'recovery.grant_owner': return 'Aegis: the emergency account was used'
+    case 'recovery.account_granted': return 'Aegis: an emergency account was set up'
+    case 'recovery.account_removed': return 'Aegis: the emergency account was removed'
+    case 'recovery.account_suspended': return 'Aegis: the emergency account was suspended'
+    case 'recovery.account_unsuspended': return 'Aegis: the emergency account was unsuspended'
+    case 'recovery.person_deleted': return "Aegis: the emergency account's person was deleted"
+    default: return 'Aegis: emergency account activity'
   }
 }
 
@@ -184,43 +250,71 @@ export type RecoveryAlert = { to: string; subject: string; text: string; html: s
 
 /**
  * Emails every active owner and admin about each recovery audit row not yet
- * alerted, once per row (aegis_recovery_alerts claims it first, so two
- * callers never both send). `send` queues one email. Called after every
- * recovery sign-in and action, and at startup for anything missed. Returns
- * how many rows it alerted.
+ * alerted. A row counts as alerted (a row in aegis_recovery_alerts) only once
+ * every recipient's email is queued: `send` returns the queue's job id, and
+ * null or a throw leaves the row pending for the next sweep. Each row is its
+ * own transaction, so one failure never stops the others, and the claim's
+ * unique key makes a second sweep running at the same time wait and skip it.
+ * Called after every recovery sign-in and action, at startup and every five
+ * minutes. Returns how many rows it alerted.
  */
-export async function sendRecoveryAlerts(db: Db, send: (mail: RecoveryAlert) => Promise<unknown>): Promise<number> {
-  const rows = await db.query(
-    `INSERT INTO aegis_recovery_alerts (audit_log_id, organization_id)
-     SELECT l.id, l.organization_id FROM audit_logs l
+export async function sendRecoveryAlerts(
+  db: Pool | PoolClient | Pick<PoolClient, 'query'>,
+  send: (mail: RecoveryAlert) => Promise<unknown>,
+): Promise<number> {
+  const pending = await db.query<{ id: string }>(
+    `SELECT l.id FROM audit_logs l
       WHERE l.action_category = 'recovery' AND l.organization_id IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM aegis_recovery_alerts x WHERE x.audit_log_id = l.id)
-     ON CONFLICT DO NOTHING
-     RETURNING audit_log_id`,
+      ORDER BY l.chain_seq`,
   )
+  // A pool lends a connection per row; a single client (a test's, or a
+  // PoolClient, which is a pg.Client) runs each row's transaction itself.
+  const pooled = typeof (db as Partial<Pool>).connect === 'function' && !(db instanceof pg.Client)
   let n = 0
-  for (const { audit_log_id } of rows.rows as Array<{ audit_log_id: string }>) {
-    const row = (await db.query(
-      `SELECT l.id, l.organization_id, l.action, l.target_name, host(l.actor_ip) AS actor_ip,
-              to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"') AS at
-         FROM audit_logs l WHERE l.id = $1`,
-      [audit_log_id],
-    )).rows[0] as { id: string; organization_id: string; action: string; target_name: string | null; actor_ip: string | null; at: string }
-    const recipients = await db.query<{ email: string }>('SELECT email FROM core_recovery_alert_recipients($1)', [row.organization_id])
-    const line = describeRecoveryAction(row.action, row.target_name)
-    const where = row.actor_ip ? ` from ${row.actor_ip}` : ''
-    const text = `${line}\n\nWhen: ${row.at}${where}.\n\nIf nobody planned this, sign in, check the activity log, and remove or replace the emergency account on Settings > Emergency access.`
-    const html = `<p>${escapeHtml(line)}</p><p>When: ${escapeHtml(row.at + where)}.</p><p>If nobody planned this, sign in, check the activity log, and remove or replace the emergency account on Settings &gt; Emergency access.</p>`
+  for (const { id } of pending.rows) {
+    const client = pooled ? await (db as Pool).connect() : (db as Pick<PoolClient, 'query'>)
     try {
-      for (const { email } of recipients.rows) {
-        await send({ to: email, subject: 'Aegis: the emergency account was used', text, html, auditLogId: row.id })
+      await client.query('BEGIN')
+      const claim = await client.query(
+        `INSERT INTO aegis_recovery_alerts (audit_log_id, organization_id)
+         SELECT l.id, l.organization_id FROM audit_logs l WHERE l.id = $1
+         ON CONFLICT DO NOTHING RETURNING audit_log_id`,
+        [id],
+      )
+      if (claim.rowCount === 0) {
+        await client.query('ROLLBACK')
+        continue
       }
+      const row = (await client.query(
+        `SELECT l.id, l.organization_id, l.action, l.target_name, host(l.actor_ip) AS actor_ip,
+                to_char(l.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"') AS at
+           FROM audit_logs l WHERE l.id = $1`,
+        [id],
+      )).rows[0] as { id: string; organization_id: string; action: string; target_name: string | null; actor_ip: string | null; at: string }
+      const recipients = await client.query<{ email: string }>('SELECT email FROM core_recovery_alert_recipients($1)', [row.organization_id])
+      const line = describeRecoveryAction(row.action, row.target_name)
+      const where = row.actor_ip ? ` from ${row.actor_ip}` : ''
+      const text = `${line}\n\nWhen: ${row.at}${where}.\n\nIf nobody planned this, sign in, check the activity log, and remove or replace the emergency account on Settings > Emergency access.`
+      const html = `<p>${escapeHtml(line)}</p><p>When: ${escapeHtml(row.at + where)}.</p><p>If nobody planned this, sign in, check the activity log, and remove or replace the emergency account on Settings &gt; Emergency access.</p>`
+      let queued = true
+      for (const { email } of recipients.rows) {
+        const job = await send({ to: email, subject: recoveryAlertSubject(row.action), text, html, auditLogId: row.id })
+        if (job == null) { queued = false; break }
+      }
+      if (!queued) {
+        await client.query('ROLLBACK')
+        console.error(`[recovery] alert for ${row.id} not queued; it is tried again at the next sweep`)
+        continue
+      }
+      await client.query('COMMIT')
+      n++
     } catch (err) {
-      // Not queued: let the next sweep (startup, every five minutes) try again.
-      await db.query('DELETE FROM aegis_recovery_alerts WHERE audit_log_id = $1', [row.id])
-      throw err
+      await client.query('ROLLBACK').catch(() => {})
+      console.error('[recovery] alert failed; it is tried again at the next sweep:', err)
+    } finally {
+      if (pooled) (client as PoolClient).release()
     }
-    n++
   }
   return n
 }
@@ -230,7 +324,7 @@ function escapeHtml(s: string): string {
 }
 
 /** sendRecoveryAlerts through the email queue; never throws (an alert failing must not fail the action). */
-export async function alertRecoveryActivity(db: Db): Promise<void> {
+export async function alertRecoveryActivity(db: Pool | PoolClient | Pick<PoolClient, 'query'>): Promise<void> {
   try {
     const { queueEmail } = await import('@/lib/email-queue')
     await sendRecoveryAlerts(db, mail =>
