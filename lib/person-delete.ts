@@ -68,8 +68,8 @@ export async function softDeletePerson(
     )
   }
   if (acc) {
-    // No session outlives the suspension.
-    await db.query(`DELETE FROM auth_sessions WHERE account_id = $1`, [acc.id])
+    // No session outlives the deletion: core ends them (person_deleted, or
+    // account_suspended) and keeps them as history.
     await logAuditOnClient(db, {
       orgId,
       userId: actorId,

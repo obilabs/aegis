@@ -50,8 +50,8 @@ importers:
         specifier: ^1.31.0
         version: 1.32.1(zod@4.4.3)
       '@obilabs/core':
-        specifier: ^0.5.0
-        version: 0.5.0
+        specifier: ^0.7.0
+        version: 0.7.0
       '@obilabs/documents':
         specifier: ^0.1.1
         version: 0.1.1
@@ -862,8 +862,8 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@obilabs/core@0.5.0':
-    resolution: {integrity: sha512-vHGgeb5lG0EBzk0pkDSewT/2MsUhK5Rgqa+cZrO0wqu85K1fU9BWY9iH0L1i1rN9rp47weSygUpvUVkzacbBsA==}
+  '@obilabs/core@0.7.0':
+    resolution: {integrity: sha512-KKgyhjBw3kyLXj9BdW/00CEQDduFF2XWFkW/9EcaJKUNJZcAyvoj6dlUd4O0P2AGvJTyuOtLRt/lodpq/LgmHg==}
     engines: {node: '>=20.0.0'}
     hasBin: true
 
@@ -3717,7 +3717,7 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.1
 
-  '@obilabs/core@0.5.0':
+  '@obilabs/core@0.7.0':
     dependencies:
       pg: 8.23.1
       zod: 4.6.7

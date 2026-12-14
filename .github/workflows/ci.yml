@@ -195,7 +195,8 @@ jobs:
         # lib/role-store.db.test.ts: built-in roles get lib/roles.ts's
         # permissions and a second sync changes nothing; grants are checked
         # by the database. lib/signup-member.db.test.ts: a self-signup gets
-        # member and nothing more; its domain decides staff or guest, an email
+        # its email domain's default role (member without a rule) and never
+        # admin or owner; its domain decides staff or guest, an email
         # already in the directory is refused and no sign-up lands before
         # setup is complete. lib/account-access.db.test.ts: deleting a person
         # suspends their account; owner-only changes; admin:full keys.
@@ -206,6 +207,18 @@ jobs:
           pnpm exec vitest run lib/role-store.db.test.ts lib/signup-member.db.test.ts
           lib/account-access.db.test.ts lib/setup-complete.db.test.ts
           app/api/v1/people/directory.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
+      - name: Sign-in on core 0.7.0
+        # lib/sign-in.db.test.ts drives Better Auth's handler against a
+        # database of its own on this server: refusals before the credential
+        # check (an account pinned to another method, a disabled provider, a
+        # suspended account, all reading like a wrong password), the throttle
+        # (429 with Retry-After), an ended session dead as a cookie and as a
+        # bearer token, signed bearer tokens only, the device routes, and the
+        # session cap with a session waiting for its second factor exempt.
+        run: pnpm exec vitest run lib/sign-in.db.test.ts
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 

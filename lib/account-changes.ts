@@ -14,7 +14,7 @@
  *     an owner, an administrator's only by an owner or admin, and the last
  *     active owner is never suspended.
  *   - The last active administrator keeps admin access (decideLastAdmin).
- *   - Suspending deletes the account's sessions and gives back the seats its
+ *  - Suspending ends the account's sessions (core) and gives back the seats its
  *     person holds, in the same transaction (lib/services.ts).
  *   - Role and status changes are audited (account.privileged_update), and a
  *     grant or removal of administrator access gets its own entry.
@@ -37,7 +37,7 @@ import { releaseSeatsAtOffboarding, type HeldSeat } from '@/lib/services'
 export const ACCOUNT_COLUMNS = `ac.id, ac.person_id, ac.email, ac.email_verified, ac.name, ac.photo_url, ac.status,
   ac.two_factor_enabled, ac.must_change_password, ac.last_sign_in_at, ac.suspended_at, ac.suspended_by,
   ac.suspended_reason, ac.suspended_until, ac.is_archived, ac.locked_at, ac.locked_reason, ac.locked_until,
-  ac.deleted_at, ac.deleted_by, ac.deleted_reason, ac.created_at, ac.updated_at`
+  ac.deleted_at, ac.deleted_by, ac.deleted_reason, ac.sign_in_provider_id, ac.created_at, ac.updated_at`
 
 type Db = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> }
 
@@ -164,8 +164,8 @@ export async function changeAccount(
           WHERE id = $1 AND organization_id = $2 AND status <> 'deleted'`,
         [id, orgId, userId, change.reason, change.until ?? null, change.archived ?? false],
       )
-      // No session outlives a suspension.
-      await client.query(`DELETE FROM auth_sessions WHERE account_id = $1`, [id])
+      // No session outlives a suspension: core ends them (account_suspended)
+      // when the status changes, and keeps them as history.
       const person = await client.query(`SELECT person_id FROM accounts WHERE id = $1`, [id])
       released = await releaseSeatsAtOffboarding(client, {
         orgId, contactIds: [person.rows[0].person_id], actor: { userId, ip: actorIp },

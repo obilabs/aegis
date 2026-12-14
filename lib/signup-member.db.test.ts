@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import pg from 'pg'
 import type { Pool } from 'pg'
 import { completeSignup, prepareNewAccount } from './new-account'
-import { grantBootstrapOwner, grantSignupMember, syncBuiltInRoles } from './role-store'
+import { grantBootstrapOwner, grantSignupDefaultRole, syncBuiltInRoles } from './role-store'
 
 const url = process.env.AEGIS_TEST_DATABASE_URL
 const suite = url ? describe : describe.skip
@@ -21,6 +21,7 @@ const suite = url ? describe : describe.skip
 suite('self-signup (database)', () => {
   let db: pg.Client
   let orgId: string
+  let ownerId: string
 
   const savepointPool = () =>
     ({
@@ -36,16 +37,16 @@ suite('self-signup (database)', () => {
     }) as unknown as Pool
 
   /** What Better Auth does for a sign-up: before hook, insert, after hook. */
-  async function signUp(email: string, permitted: boolean) {
+  async function signUp(email: string, permitted: boolean, verified = false) {
     const prepared = await prepareNewAccount(savepointPool(), { email, name: 'Pat Example' }, '/sign-up/email', async () => permitted)
     if (!prepared.ok) return { ok: false as const, message: prepared.message }
     const acc = await db.query(
-      `INSERT INTO accounts (organization_id, person_id, email, status) VALUES ($1, $2, $3, $4) RETURNING id`,
-      [prepared.fields.organizationId, prepared.fields.personId, email, prepared.fields.status],
+      `INSERT INTO accounts (organization_id, person_id, email, status, email_verified) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [prepared.fields.organizationId, prepared.fields.personId, email, prepared.fields.status, verified],
     )
     const accountId = acc.rows[0].id as string
     await completeSignup(db, accountId)
-    await grantSignupMember(db, accountId)
+    await grantSignupDefaultRole(db, accountId)
     const person = await db.query(`SELECT person_type, company_id FROM people WHERE id = $1`, [prepared.fields.personId])
     return { ok: true as const, accountId, person: person.rows[0], roles: await rolesOf(accountId) }
   }
@@ -77,7 +78,8 @@ suite('self-signup (database)', () => {
       `INSERT INTO accounts (organization_id, person_id, email, status) VALUES ($1, $2, 'owner@signup.test', 'active') RETURNING id`,
       [orgId, person.rows[0].id],
     )
-    await grantBootstrapOwner(db, orgId, owner.rows[0].id)
+    ownerId = owner.rows[0].id
+    await grantBootstrapOwner(db, orgId, ownerId)
     await db.query(
       `INSERT INTO organization_domains (organization_id, domain, allow_self_registration) VALUES ($1, 'signup.test', true)`,
       [orgId],
@@ -117,7 +119,7 @@ suite('self-signup (database)', () => {
   it('no signup path gives admin or any role but member', async () => {
     const r = await signUp('again@signup.test', true)
     if (!r.ok) throw new Error(r.message)
-    await grantSignupMember(db, r.accountId)
+    await grantSignupDefaultRole(db, r.accountId)
     expect(await rolesOf(r.accountId)).toEqual(['member'])
     // The database refuses any other role without a granter.
     for (const name of ['admin', 'owner', 'technician', 'reader']) {
@@ -142,7 +144,7 @@ suite('self-signup (database)', () => {
       `INSERT INTO accounts (organization_id, person_id, email, status) VALUES ($1, $2, 'setup@signup.test', 'active') RETURNING id`,
       [orgId, p.rows[0].id],
     )
-    await grantSignupMember(db, a.rows[0].id)
+    await grantSignupDefaultRole(db, a.rows[0].id)
     expect(await rolesOf(a.rows[0].id)).toEqual([])
     await db.query(`UPDATE organizations SET setup_completed_at = now() WHERE id = $1`, [orgId])
   })
@@ -187,5 +189,56 @@ suite('self-signup (database)', () => {
     await db.query(`UPDATE organizations SET setup_completed_at = now() WHERE id = $1`, [orgId])
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.message).toMatch(/still being set up/)
+  })
+
+  describe("the email domain's sign-in rule (core sign_in_domains)", () => {
+    const role = async (name: string) =>
+      (await db.query(`SELECT id FROM roles WHERE organization_id = $1 AND name = $2 AND is_built_in`, [orgId, name])).rows[0].id as string
+    const rule = async (domain: string, audience: 'internal' | 'external', def: string, max: string | null) =>
+      db.query(
+        `INSERT INTO sign_in_domains (organization_id, domain, audience, default_role_id, maximum_role_id, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [orgId, domain, audience, await role(def), max ? await role(max) : null, ownerId],
+      )
+
+    it('an internal domain makes staff; a verified email gets its default role, an unverified one member', async () => {
+      await rule('rules.test', 'internal', 'reader', null)
+      const verified = await signUp('vera@rules.test', true, true)
+      if (!verified.ok) throw new Error(verified.message)
+      expect(verified.person.person_type).toBe('staff')
+      expect(verified.roles).toEqual(['reader'])
+      const unverified = await signUp('una@rules.test', true, false)
+      if (!unverified.ok) throw new Error(unverified.message)
+      expect(unverified.person.person_type).toBe('staff')
+      expect(unverified.roles).toEqual(['member'])
+    })
+
+    it('an external rule makes a guest (a contact with no company), even for one of the organization domains', async () => {
+      await db.query(
+        `INSERT INTO organization_domains (organization_id, domain, allow_self_registration) VALUES ($1, 'branch.test', true)`,
+        [orgId],
+      )
+      await rule('branch.test', 'external', 'member', 'member')
+      const r = await signUp('outside@branch.test', true, true)
+      if (!r.ok) throw new Error(r.message)
+      expect(r.person.person_type).toBe('contact')
+      expect(r.person.company_id).toBeNull()
+      expect(r.roles).toEqual(['member'])
+    })
+
+    it('a subdomain follows its parent domain rule', async () => {
+      const r = await signUp('sub@eu.rules.test', true, true)
+      if (!r.ok) throw new Error(r.message)
+      expect(r.person.person_type).toBe('staff')
+      expect(r.roles).toEqual(['reader'])
+    })
+
+    it('admin and owner are never a domain default', async () => {
+      for (const name of ['admin', 'owner']) {
+        await db.query('SAVEPOINT default_admin')
+        await expect(rule(`${name}.rules.test`, 'internal', name, null)).rejects.toThrow(/never a domain default/)
+        await db.query('ROLLBACK TO SAVEPOINT default_admin')
+      }
+    })
   })
 })

@@ -53,8 +53,8 @@ function mockClient(opts: { failOn?: string } = {}) {
           rows: [{ id: 'msp-1', email: 'tech@msp.test', person_id: 'person-1' }],
         }
       }
-      if (sql.includes('DELETE FROM auth_sessions')) {
-        return { rowCount: 2, rows: [{ was_active: true }, { was_active: false }] }
+      if (sql.includes("ended_reason = 'account_suspended'")) {
+        return { rowCount: 1, rows: [{ n: 1 }] }
       }
       return { rowCount: 0, rows: [] }
     }),
@@ -98,7 +98,7 @@ describe('commitCascade is one transaction', () => {
     }
 
     // The documented order: log parent, revoke parent, revoke + log children,
-    // suspend accounts + bump key_version + log them, kill sessions, queue row.
+    // suspend accounts + bump key_version + log them, count the sessions core ended, queue row.
     const steps = [
       at(calls, "'api_key.revoke_cascade'"),
       at(calls, 'UPDATE api_keys'),
@@ -107,7 +107,7 @@ describe('commitCascade is one transaction', () => {
       at(calls, 'UPDATE accounts'),
       at(calls, 'UPDATE aegis_account_details'),
       at(calls, "'account.suspend'"),
-      at(calls, 'DELETE FROM auth_sessions'),
+      at(calls, "ended_reason = 'account_suspended'"),
       at(calls, 'UPDATE cascade_revocation_queue'),
     ]
     for (const s of steps) expect(s).toBeGreaterThan(begin)
@@ -161,7 +161,7 @@ describe('commitCascade is one transaction', () => {
   })
 
   it('rolls back and marks the queue row failed when a step throws', async () => {
-    const { calls } = mockClient({ failOn: 'DELETE FROM auth_sessions' })
+    const { calls } = mockClient({ failOn: "ended_reason = 'account_suspended'" })
     await expect(commitCascade({ queueId: 'q-1' })).rejects.toThrow('boom')
     expect(calls.some(c => c.sql === 'COMMIT')).toBe(false)
     expect(calls[calls.length - 1].sql).toBe('ROLLBACK')

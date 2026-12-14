@@ -115,6 +115,7 @@ export const QUEUES = {
   TELEMETRY: 'telemetry-heartbeat',
   EMBEDDING: 'embedding',
   RETENTION_PURGE: 'retention-purge',
+  SIGN_IN_PURGE: 'sign-in-purge',
 } as const
 
 /**

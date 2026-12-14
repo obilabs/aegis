@@ -56,6 +56,29 @@ export async function register() {
       console.error('[instrumentation] Built-in group check failed:', err)
     }
 
+    // Google sign-in, when configured, is a core sign-in provider row
+    // (idempotent). See lib/sign-in.ts.
+    try {
+      const { pool } = await import('./lib/db')
+      const { ensureGoogleProvider } = await import('./lib/sign-in')
+      const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
+      if (org.rows[0]) {
+        const client = await pool.connect()
+        try {
+          await client.query('BEGIN')
+          await ensureGoogleProvider(client, org.rows[0].id)
+          await client.query('COMMIT')
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {})
+          throw err
+        } finally {
+          client.release()
+        }
+      }
+    } catch (err) {
+      console.error('[sign-in] Google provider check failed:', err)
+    }
+
     // AI provider keys saved before they were sealed are sealed now (idempotent).
     try {
       const { sealStoredApiKeys } = await import('./lib/ai-provider-keys')
@@ -89,6 +112,7 @@ export async function register() {
       const { registerTriageWorker } = await import('./lib/triage-worker')
       const { startEmailWorker } = await import('./lib/email-queue')
       const { registerRetentionPurgeJob } = await import('./lib/retention-purge')
+      const { registerSignInPurgeJob } = await import('./lib/sign-in-purge')
       const { registerKbGapWorker, registerSessionCleanupWorker } = await import('./lib/kb-gap-worker')
       const { startLicenseHeartbeat } = await import('./lib/license-heartbeat')
 
@@ -98,6 +122,7 @@ export async function register() {
       await registerTriageWorker()
       await startEmailWorker()
       await registerRetentionPurgeJob()
+      await registerSignInPurgeJob()
       await registerKbGapWorker()
       await registerSessionCleanupWorker()
       startLicenseHeartbeat()

@@ -412,7 +412,7 @@ a company (there is no `internal` company).
 
 **Deleting** a person is a soft delete (`deleted_at`), only through
 `lib/person-delete.ts` (`softDeletePerson`): in one transaction it also
-suspends the person's account (sessions deleted, `account.suspend` audited).
+suspends the person's account (sessions ended, `account.suspend` audited).
 Only an owner deletes, changes or erases an owner, only an owner or admin an
 admin, and the last owner stays (`lib/account-guard.ts`, `aegis_erase_person`).
 An account's person is fixed at creation. **Erasing** their
@@ -425,9 +425,25 @@ references people without being listed as kept or cleared.
 
 **Account status** is core's: `invited`, `active`, `suspended` (with
 `suspended_at` and a reason), `locked`, `deleted`. Only `active` signs in
-(`lib/account-status.ts`); suspending deletes the account's sessions.
-Blocking replaces Better Auth's admin plugin, which is gone (no
-impersonation).
+(`lib/account-status.ts`); suspending ends the account's sessions (core
+marks them ended, never deletes them). Blocking replaces Better Auth's
+admin plugin, which is gone (no impersonation).
+
+**Sign-in (core 0.7.0).** `lib/auth.ts` runs core's checks before Better
+Auth signs anyone in, for password, email code, passkey and Google
+(`lib/sign-in.ts`): the throttle (`core_sign_in_retry_after`, a 429 with
+Retry-After) and `core_sign_in_refusal` (inactive account, disabled
+provider, an account pinned to another method), each reading like a wrong
+password or an unknown email. Passkeys and email codes are only for
+accounts pinned to the password provider. Every session names
+`product = 'aegis'`, its client kind, method and device; the cookie cache
+is off and bearer tokens must be signed. A person's devices are
+`/api/v1/sessions` (end one, end the others) and an administrator's
+`/api/v1/accounts/{id}/sessions` (end all); core ends sessions on
+suspension, password change, re-pin and provider disable, so code never
+deletes from `auth_sessions`. Google is a core `sign_in_providers` row
+(`social_google`, made at startup from `GOOGLE_CLIENT_ID` /
+`GOOGLE_CLIENT_SECRET`). `lib/sign-in.db.test.ts` drives each refusal.
 
 Customers CAN submit tickets. No invoicing -- export time entries for external billing.
 
@@ -576,7 +592,7 @@ Priorities: `low` (5d), `medium` (2d), `high` (1d), `urgent` (4h), `critical` (1
 |------|---------|
 | `lib/auth.ts` | Better Auth config on core's tables (email, Google SSO, 2FA, passkeys, bearer, email OTP; no admin plugin). New accounts go through `lib/new-account.ts`. API keys are CUSTOM, see `lib/api-keys.ts` / `lib/api-auth.ts` |
 | `lib/roles.ts` | Roles: `STARTING_ROLES` (core built-in roles + HR), shape `{ permissions, ticket_access }`, `permits()`, `canTriage()`, the SQL helpers (`roleShapeSql`, `accountIsAdminSql`, `accountCanTriageSql`). Client-safe (no DB) |
-| `lib/role-store.ts` | Every write to roles and grants: `saveRolePermissions`, `syncBuiltInRoles` (setup and every startup), `grantBootstrapOwner`, `grantSignupMember`, `setAccountRoles` |
+| `lib/role-store.ts` | Every write to roles and grants: `saveRolePermissions`, `syncBuiltInRoles` (setup and every startup), `grantBootstrapOwner`, `grantSignupDefaultRole`, `setAccountRoles` |
 | `lib/person-erasure.ts` | Erasing a person (`aegis_erase_person`) and its refusals |
 | `lib/groups.ts`, `lib/group-routes.ts` | People groups (core) and asset groups: the built-in All staff group, the route handlers for both kinds |
 | `lib/permissions.ts` | RBAC checks against the database: `hasPermission(userId, 'thing:verb')`, ticket access levels |
@@ -719,14 +735,18 @@ Administrator = holds `admin:full`. The starting roles (core's built-in
 owner, admin, technician, reader, member, plus HR as an ordinary role) are
 defined once in `lib/roles.ts`; `syncBuiltInRoles` gives the built-ins those
 permissions at setup and every startup. The person who runs setup is the
-owner (core's one bootstrap grant). A self-signup gets the built-in
-`member` role and nothing more (`grantSignupMember`, from Better Auth's
-`user.create.after`; core allows member without a granter). No sign-up
+owner (core's one bootstrap grant). A self-signup gets its email domain's
+default role from core's `sign_in_domains` (member when no rule names one;
+a default other than member needs a verified email, else member when the
+rule allows it), never admin or owner (`grantSignupDefaultRole`, from
+Better Auth's `user.create.after`; core allows the default without a
+granter). No sign-up
 before setup is complete; an email already on a person in the directory is
 refused (ask IT for an invite), except a person left by an unfinished
 sign-up (`aegis_person_details.signup_pending`). Its email
-domain decides the person: one of `organization_domains` = staff, any other
-(open signup only) = a contact with no company. `lib/signup-member.db.test.ts`
+domain decides the person: core's rule for the domain (internal = staff,
+external = a contact with no company), else one of `organization_domains` =
+staff, any other (open signup only) = a contact with no company. `lib/signup-member.db.test.ts`
 covers it. Built-in roles cannot be renamed,
 deleted or changed. **Only an active owner or admin grants roles, only an
 owner grants owner, nobody grants themselves** (core triggers; a custom role
@@ -943,7 +963,7 @@ archived) and migration 093 for the schema surface.
   whose `cascade_audit_id` is the parent event. One transaction, one
   traceable audit chain.
 - Disabling an account = core status `suspended` (with the reason) and its
-  `auth_sessions` deleted. `lib/cascade-revoke.test.ts` holds the
+  sessions ended by core. `lib/cascade-revoke.test.ts` holds the
   one-transaction contract.
 
 **Depth cap:** 1. A pairing key can have children; children cannot

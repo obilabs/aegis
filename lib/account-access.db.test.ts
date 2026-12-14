@@ -82,7 +82,8 @@ suite('taking access away (database)', () => {
     const carl = await account('carl')
     await setAccountRoles(db, carl.account, [await roleId('member')], olive.account)
     await db.query(
-      `INSERT INTO auth_sessions (account_id, token, expires_at) VALUES ($1, 'access-test-carl', now() + interval '1 day')`,
+      `INSERT INTO auth_sessions (account_id, token, expires_at, product, client_kind, sign_in_method)
+       VALUES ($1, 'access-test-carl', now() + interval '1 day', 'aegis', 'web', 'credential')`,
       [carl.account],
     )
   })
@@ -99,7 +100,9 @@ suite('taking access away (database)', () => {
         personId: carl.person, orgId, actorId: ids.tess.account, reason: 'left',
       })
       const acc = await db.query(`SELECT status, suspended_by, suspended_reason FROM accounts WHERE id = $1`, [carl.account])
-      const sessions = await db.query(`SELECT count(*)::int AS n FROM auth_sessions WHERE account_id = $1`, [carl.account])
+      // Ended, not deleted: core keeps the device as history.
+      const sessions = await db.query(
+        `SELECT count(*)::int AS n FROM auth_sessions WHERE account_id = $1 AND ended_at IS NULL`, [carl.account])
       const audit = await db.query(
         `SELECT count(*)::int AS n FROM audit_logs WHERE action = 'account.suspend' AND target_id = $1::text`,
         [carl.account],

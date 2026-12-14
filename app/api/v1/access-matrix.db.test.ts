@@ -147,7 +147,7 @@ vi.mock('pg', async (orig) => {
 // No call leaves the machine: an AI provider or other outside service is unreachable.
 vi.stubGlobal('fetch', async () => new Response('unreachable in the access matrix test', { status: 503 }))
 
-import { createStartingRoles, grantBootstrapOwner, grantSignupMember, saveRolePermissions, setAccountRoles } from '@/lib/role-store'
+import { createStartingRoles, grantBootstrapOwner, grantSignupDefaultRole, saveRolePermissions, setAccountRoles } from '@/lib/role-store'
 import { hashApiKey } from '@/lib/api-keys'
 import { ALL_SCOPES, CALLERS, FIXTURE_TICKET, expected, handlers, type Caller, type Outcome, type Rule } from '@/lib/access-matrix'
 
@@ -341,7 +341,7 @@ suite('the permission matrix, against the handlers (database)', () => {
     for (const c of CALLERS) {
       if (c.kind !== 'session' || c.id === 'owner') continue
       const acc = await account(c.id.toLowerCase().replace(/[^a-z0-9]+/g, '-'), c.guest ? 'contact' : 'staff')
-      if (c.guest) await grantSignupMember(h.db, acc.account)
+      if (c.guest) await grantSignupDefaultRole(h.db, acc.account)
       else {
         if (c.custom) {
           const made = await h.db.query(

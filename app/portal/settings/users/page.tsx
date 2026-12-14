@@ -16,7 +16,9 @@ import {
   XCircleIcon,
   ExclamationTriangleIcon,
   ChevronDownIcon,
+  ComputerDesktopIcon,
 } from '@heroicons/react/24/outline'
+import { DeviceList } from '@/components/account/DeviceList'
 import { api, apiAll, messageOf } from '@/lib/api-client'
 import { releasedSeatsFrom } from '@/lib/released-seats'
 import { releasedSeatsMessage } from '@/lib/services-display'
@@ -127,6 +129,7 @@ export default function UsersPage() {
 
   // The user the "create a set-password link" confirmation is open for.
   const [confirmReset, setConfirmReset] = useState<User | null>(null)
+  const [devicesOf, setDevicesOf] = useState<User | null>(null)
 
   const handleResetPassword = async (user: User) => {
     setConfirmReset(null)
@@ -620,6 +623,17 @@ export default function UsersPage() {
                               <KeyIcon className="h-4 w-4" />
                             </button>
                           )}
+                          {!isEditing && user.status === 'active' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setDevicesOf(user)}
+                              title="Devices: where this person is signed in"
+                              aria-label="Devices"
+                            >
+                              <ComputerDesktopIcon className="h-4 w-4" />
+                            </Button>
+                          )}
                           {/* An invited account becomes active when the person sets a password. */}
                           {user.status !== 'invited' && (
                           <button
@@ -656,6 +670,16 @@ export default function UsersPage() {
           </div>
         )}
       </div>
+
+      <Modal open={devicesOf !== null} onClose={() => setDevicesOf(null)} size="lg">
+        <Modal.Header>
+          <h2 className="text-lg font-semibold text-slate-100">Devices of {devicesOf?.name || devicesOf?.email}</h2>
+        </Modal.Header>
+        <Modal.Body>{devicesOf && <DeviceList accountId={devicesOf.id} />}</Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={() => setDevicesOf(null)}>Close</Button>
+        </Modal.Footer>
+      </Modal>
 
       <Modal open={confirmReset !== null} onClose={() => setConfirmReset(null)} size="sm">
         <Modal.Header>

@@ -3,14 +3,33 @@ import { buildTrustedOrigins } from '@/lib/trusted-origins'
 import { twoFactor, bearer, emailOTP } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
-import { createAuthMiddleware, APIError } from 'better-auth/api'
-import { randomUUID } from 'node:crypto'
+import { createAuthMiddleware, APIError, getSessionFromCtx } from 'better-auth/api'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { Pool } from 'pg'
 import { logAuthEvent } from '@/lib/audit'
 import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
 import { completeSignup, prepareNewAccount } from '@/lib/new-account'
-import { grantSignupMember } from '@/lib/role-store'
+import { grantSignupDefaultRole } from '@/lib/role-store'
+import {
+  EMAIL_CODE_REFUSAL,
+  PASSWORD_REFUSAL,
+  PRODUCT,
+  SIGN_IN_REFUSED,
+  accountIdForEmail,
+  deviceLabel,
+  pinForNewAccount,
+  pinnedProviderKey,
+  recordFailure,
+  recordSuccess,
+  requestAddress,
+  retryAfterSeconds,
+  roughLocation,
+  signInMethodFor,
+  signInRefusal,
+  throttleKeys,
+  touchSession,
+} from '@/lib/sign-in'
 import { PASSKEY_SCHEMA, TWO_FACTOR_SCHEMA } from '@/lib/auth-plugin-schema'
 import { emailOtpUnavailableMessage } from '@/lib/email-otp-policy'
 import { resolveSecret } from '@/lib/secret-bootstrap'
@@ -25,6 +44,12 @@ import {
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 })
+
+// Env wins; otherwise a persisted/auto-generated secret so sessions survive
+// restarts on a minimal .env. Better Auth would otherwise mint a NEW secret
+// every boot when BETTER_AUTH_SECRET is unset, invalidating all sessions
+// (spec: zero-config-secret-bootstrap). It also keys the sign-in throttle.
+const authSecret = resolveSecret('BETTER_AUTH_SECRET')
 
 /**
  * Audit dedup. Better Auth's hooks.after fires twice for some auth paths
@@ -70,11 +95,7 @@ export const auth = betterAuth({
   appName: 'Aegis',
   database: pool,
 
-  // Env wins; otherwise a persisted/auto-generated secret so sessions survive
-  // restarts on a minimal .env. Better Auth would otherwise mint a NEW secret
-  // every boot when BETTER_AUTH_SECRET is unset, invalidating all sessions
-  // (spec: zero-config-secret-bootstrap).
-  secret: resolveSecret('BETTER_AUTH_SECRET'),
+  secret: authSecret,
 
   // Every sign-in method creates a session, so both rules live here:
   // before: no new session for an account an administrator deactivated or a
@@ -86,17 +107,39 @@ export const auth = betterAuth({
   // run, the organization) and refuses a sign-up the signup rules do not
   // allow, whatever the method (lib/new-account.ts); user.create.after gives
   // the new account the member role.
+  //
+  // A session is a device (core 0.7.0): it names its product, client kind
+  // and sign-in method, and core refuses one whose method is not the
+  // account's pinned one (lib/sign-in.ts). The first-factor session of an
+  // account with two-factor on is marked pending, so it counts towards
+  // nothing and is really deleted when the two-factor plugin drops it.
   databaseHooks: {
     session: {
       create: {
-        before: async (session) => {
-          if (await isSessionBlocked(pool, session.userId)) {
-            throw new APIError('FORBIDDEN', {
-              message: 'This account is disabled. Ask an administrator to restore it.',
-            })
+        before: async (session, ctx) => {
+          const accountId = session.userId
+          const path = ctx?.path ?? null
+          const method = signInMethodFor(path, ctx?.params as { id?: string } | undefined, ctx?.body)
+          if (!method) throw refusedFor(path)
+          if ((await signInRefusal(pool, accountId, method)) || (await isSessionBlocked(pool, accountId))) {
+            throw refusedFor(path)
+          }
+          const pending = path === '/sign-in/email' && ctx ? await awaitsSecondFactor(ctx, accountId) : false
+          const headers = ctx?.request?.headers ?? ctx?.headers ?? null
+          return {
+            data: {
+              ...session,
+              product: PRODUCT,
+              clientKind: 'web',
+              signInMethod: method,
+              pendingSecondFactor: pending,
+              deviceLabel: deviceLabel(session.userAgent),
+              location: roughLocation(headers),
+            },
           }
         },
         after: async (session) => {
+          if ((session as { pendingSecondFactor?: boolean }).pendingSecondFactor) return
           await recordSignIn(pool, session as { userId?: string })
         },
       },
@@ -108,14 +151,35 @@ export const auth = betterAuth({
           if (!prepared.ok) {
             throw new APIError('FORBIDDEN', { message: prepared.message })
           }
+          // An account is pinned when it is made (core): an outside sign-up
+          // must be the method its email domain pins to, or the link would be
+          // refused after the account exists.
+          const method = signInMethodFor(ctx?.path, ctx?.params as { id?: string } | undefined, ctx?.body)
+          if (method && method !== 'credential') {
+            const pin = await pinForNewAccount(pool, prepared.fields.organizationId, user.email)
+            if (pin !== method) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+          }
           return { data: { ...user, ...prepared.fields } }
         },
-        // The account now exists: a self-signup gets the member role, and
-        // nothing more (lib/role-store.ts grantSignupMember).
+        // The account now exists: a self-signup gets its email domain's
+        // default role (member without a rule), and nothing more
+        // (lib/role-store.ts grantSignupDefaultRole).
         after: async (user) => {
           const accountId = (user as { id: string }).id
           await completeSignup(pool, accountId)
-          await grantSignupMember(pool, accountId)
+          await grantSignupDefaultRole(pool, accountId)
+        },
+      },
+    },
+    // A library link is only ever for the account's pinned provider (core
+    // refuses the rest); say so plainly instead of failing in the database.
+    account: {
+      create: {
+        before: async (link) => {
+          const l = link as { userId?: string; providerId?: string }
+          if (!l.userId || !l.providerId) return
+          const pinned = await pinnedProviderKey(pool, l.userId)
+          if (pinned && pinned !== l.providerId) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
         },
       },
     },
@@ -219,7 +283,9 @@ export const auth = betterAuth({
       origin: passkeyOrigin(),
       schema: PASSKEY_SCHEMA,
     }),
-    bearer(),
+    // Only signed bearer tokens (the set-auth-token value): a bare session
+    // token is never accepted.
+    bearer({ requireSignature: true }),
     emailOTP({
       sendVerificationOTP: async ({ email, otp, type }) => {
         const { queueEmail } = await import('@/lib/email-queue')
@@ -230,6 +296,19 @@ export const auth = betterAuth({
         // not a gate. Worker logs unsendable attempts to email_attempts.
         // Password reset and sign-in by code cannot work without email
         // (lib/email-otp-policy.ts): say so now rather than "Code sent".
+        // A sign-in code goes only to an account that may sign in by email
+        // code (pinned to password, active). The reply is the one an unknown
+        // email gets, so it tells nobody which emails have accounts.
+        if (type === 'sign-in') {
+          const accountId = await accountIdForEmail(pool, email)
+          if (!accountId || (await signInRefusal(pool, accountId, 'email-code'))) return
+        }
+        // A password reset code likewise only for an account that signs in
+        // with a password.
+        if (type === 'forget-password') {
+          const accountId = await accountIdForEmail(pool, email)
+          if (!accountId || (await pinnedProviderKey(pool, accountId)) !== 'credential') return
+        }
         if (type === 'forget-password' || type === 'sign-in') {
           const { isEmailConfigured } = await import('@/lib/email-settings')
           const unavailable = emailOtpUnavailableMessage(type, await isEmailConfigured())
@@ -311,15 +390,48 @@ export const auth = betterAuth({
       if (ctx.path === '/change-password') {
         return { context: { body: changePasswordBody(ctx.body) } }
       }
-      // A sign-in code by email is a single factor. With two-factor on, the
-      // account signs in with password and code, or with a passkey.
-      if (ctx.path === '/sign-in/email-otp') {
+      // Password and email-code sign-in: the throttle first (429 with
+      // Retry-After), then core's refusal, before Better Auth checks the
+      // credential. A refusal reads exactly like a wrong password or code,
+      // so it never tells which emails have accounts (lib/sign-in.ts).
+      if (ctx.path === '/sign-in/email' || ctx.path === '/sign-in/email-otp') {
         const body = (ctx.body || {}) as Record<string, unknown>
         const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-        if (email && (await hasTwoFactorOn(email))) {
+        const method = ctx.path === '/sign-in/email' ? 'credential' : 'email-code'
+        const keys = await throttleKeys(pool, authSecret, email, requestAddress(ctx.request?.headers ?? ctx.headers))
+        if (keys) {
+          const wait = await retryAfterSeconds(pool, keys)
+          if (wait > 0) {
+            throw new APIError(
+              'TOO_MANY_REQUESTS',
+              { message: `Too many attempts. Try again in ${wait} seconds.`, code: 'TOO_MANY_ATTEMPTS' },
+              { 'Retry-After': String(wait) },
+            )
+          }
+        }
+        const accountId = email ? await accountIdForEmail(pool, email) : null
+        if (accountId && (await signInRefusal(pool, accountId, method))) {
+          if (keys) await recordFailure(pool, keys)
+          throw refusedFor(ctx.path)
+        }
+        // A sign-in code by email is a single factor. With two-factor on, the
+        // account signs in with password and code, or with a passkey.
+        if (method === 'email-code' && email && (await hasTwoFactorOn(email))) {
           throw new APIError('FORBIDDEN', {
             message:
               'Two-factor authentication is on for this account. Sign in with your password and a code, or with a passkey.',
+          })
+        }
+        return
+      }
+      // A passkey is for an account that signs in with a password; an account
+      // pinned to an outside provider uses that provider's own second factors.
+      if (ctx.path === '/passkey/generate-register-options' || ctx.path === '/passkey/verify-registration') {
+        const session = await getSessionFromCtx(ctx).catch(() => null)
+        const accountId = session?.user?.id
+        if (accountId && (await pinnedProviderKey(pool, accountId)) !== 'credential') {
+          throw new APIError('FORBIDDEN', {
+            message: 'Passkeys are for accounts that sign in with a password. Your organization’s sign-in provider keeps your other sign-in methods.',
           })
         }
         return
@@ -371,6 +483,13 @@ export const auth = betterAuth({
         const sessionUserId = newSession?.user?.id
         const sessionIdForDedup = newSession?.session?.id ?? oldSession?.session?.id ?? null
 
+        // A session in use is marked active (at most once a minute).
+        if (path === '/get-session') {
+          const s = returned as { session?: { id?: string } } | null | undefined
+          await touchSession(pool, s?.session?.id)
+          return
+        }
+
         // Two-factor and passkeys: every change, every code tried, every
         // sign-in they complete (lib/two-factor-audit.ts decides which row).
         if (isTwoFactorAuditPath(path)) {
@@ -387,6 +506,12 @@ export const auth = betterAuth({
           const event = twoFactorAuditEvent(path, { failed: isErrorShape || !returned, signingIn })
           const actorId = sessionUserId ?? oldSession?.user?.id ?? pendingUserId
           const actorEmail = sessionEmail ?? oldSession?.user?.email
+          // The second factor completed a password sign-in: the throttle
+          // forgets this email's failures.
+          if (signingIn && sessionUserId && !isErrorShape && sessionEmail) {
+            const keys = await throttleKeys(pool, authSecret, sessionEmail, ip)
+            if (keys) await recordSuccess(pool, keys)
+          }
           // Failures are never deduplicated: each wrong code is its own row.
           if (event.success && !shouldEmitAuthEvent(event.action, sessionIdForDedup ?? actorId ?? null)) return
           logAuthEvent({
@@ -427,6 +552,10 @@ export const auth = betterAuth({
             }
             // Signin success signal: newSession populated AND no error shape.
             const success = !!sessionUserId && !isErrorShape
+            if (path === '/sign-in/email') {
+              const keys = await throttleKeys(pool, authSecret, sessionEmail || email, ip)
+              if (keys) await (success ? recordSuccess(pool, keys) : recordFailure(pool, keys))
+            }
             const action = success ? 'auth.sign_in' : 'auth.sign_in.failure'
             if (!shouldEmitAuthEvent(action, sessionIdForDedup ?? email ?? null)) break
             logAuthEvent({
@@ -483,6 +612,10 @@ export const auth = betterAuth({
             // OTP verify success: newSession populated for sign-in path; ack
             // body for email-verification path. Either way, no error shape.
             const success = !isErrorShape && (!!sessionUserId || returned?.success === true)
+            if (path === '/sign-in/email-otp') {
+              const keys = await throttleKeys(pool, authSecret, sessionEmail || email, ip)
+              if (keys) await (success ? recordSuccess(pool, keys) : recordFailure(pool, keys))
+            }
             if (!success) break
             if (!shouldEmitAuthEvent('auth.otp.verify', sessionIdForDedup ?? email ?? null)) break
             logAuthEvent({
@@ -548,9 +681,22 @@ export const auth = betterAuth({
     },
     expiresIn: 60 * 60 * 24,
     updateAge: 60 * 60,
+    // Off: every request reads the session row, so an ended or suspended
+    // session stops working at once (core 0.7.0).
     cookieCache: {
-      enabled: true,
-      maxAge: 60 * 5,
+      enabled: false,
+    },
+    // The device columns core added to auth_sessions; set only by
+    // databaseHooks.session.create.before, never from a request.
+    additionalFields: {
+      product: { type: 'string', fieldName: 'product', required: false, input: false },
+      clientKind: { type: 'string', fieldName: 'client_kind', required: false, input: false },
+      signInMethod: { type: 'string', fieldName: 'sign_in_method', required: false, input: false },
+      pendingSecondFactor: {
+        type: 'boolean', fieldName: 'pending_second_factor', required: false, input: false, defaultValue: false,
+      },
+      deviceLabel: { type: 'string', fieldName: 'device_label', required: false, input: false },
+      location: { type: 'string', fieldName: 'location', required: false, input: false },
     },
   },
 
@@ -573,6 +719,46 @@ export const auth = betterAuth({
 
 export type Session = typeof auth.$Infer.Session
 export type User = typeof auth.$Infer.Session.user
+
+/** The refusal for a sign-in on this path: it reads like a wrong password or code. */
+function refusedFor(path: string | null | undefined): APIError {
+  if (path === '/sign-in/email') return new APIError('UNAUTHORIZED', { ...PASSWORD_REFUSAL })
+  if (path === '/sign-in/email-otp') return new APIError('BAD_REQUEST', { ...EMAIL_CODE_REFUSAL })
+  return new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+}
+
+type HookCtx = {
+  context: {
+    secret: string
+    createAuthCookie: (name: string) => { name: string }
+    internalAdapter: { findVerificationValue: (id: string) => Promise<{ value: string; expiresAt: Date } | null> }
+  }
+  getSignedCookie: (name: string, secret: string) => Promise<string | null | false>
+}
+
+/**
+ * Whether a password sign-in still needs its second factor: two-factor is
+ * on and the device is not one the person chose to trust (the two-factor
+ * plugin's own trust-device check, read without changing it). Its session is
+ * then pending (core: not counted, and really deleted).
+ */
+async function awaitsSecondFactor(ctx: unknown, accountId: string): Promise<boolean> {
+  const r = await pool.query<{ on: boolean }>('SELECT two_factor_enabled AS on FROM accounts WHERE id = $1', [accountId])
+  if (r.rows[0]?.on !== true) return false
+  try {
+    const c = ctx as HookCtx
+    const cookie = await c.getSignedCookie(c.context.createAuthCookie('trust_device').name, c.context.secret)
+    if (!cookie) return true
+    const [token, trustId] = cookie.split('!')
+    if (!token || !trustId) return true
+    const expected = createHmac('sha256', c.context.secret).update(`${accountId}!${trustId}`).digest('base64url')
+    if (expected.length !== token.length || !timingSafeEqual(Buffer.from(expected), Buffer.from(token))) return true
+    const v = await c.context.internalAdapter.findVerificationValue(trustId)
+    return !(v && v.value === accountId && new Date(v.expiresAt) > new Date())
+  } catch {
+    return true
+  }
+}
 
 /** Whether the account with this email has two-factor on (Better Auth's own flag). */
 async function hasTwoFactorOn(email: string): Promise<boolean> {

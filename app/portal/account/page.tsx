@@ -5,11 +5,12 @@ import Link from 'next/link'
 import { useSession, authClient } from '@/lib/auth-client'
 import { TwoFactorSettings } from '@/components/account/TwoFactorSettings'
 import { StandInSettings } from '@/components/account/StandInSettings'
+import { DeviceList } from '@/components/account/DeviceList'
 
 /**
  * Personal account settings (distinct from org/admin config at /portal/settings).
  * Reached from the user-menu dropdown. Everything here is about YOUR account —
- * identity, password, 2FA, your stand-in while you are away, personal API keys —
+ * identity, password, 2FA, the devices you are signed in on, your stand-in while you are away, personal API keys —
  * never organization configuration.
  */
 export default function AccountPage() {
@@ -100,6 +101,8 @@ export default function AccountPage() {
       </section>
 
       <TwoFactorSettings />
+
+      <DeviceList />
 
       <StandInSettings />
 

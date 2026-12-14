@@ -1,0 +1,309 @@
+/**
+ * Sign-in on @obilabs/core 0.7.0, driven through Better Auth's own handler
+ * (lib/auth.ts) against a real database: the refusals happen before a
+ * credential is checked, sessions are devices, and an ended session works
+ * nowhere.
+ *
+ * Better Auth keeps its own connection pool and commits, so this file builds
+ * a database of its own (core SQL, then database/init.sql) on the server
+ * AEGIS_TEST_DATABASE_URL names (a throwaway one in CI). Runs only when
+ * AEGIS_TEST_DATABASE_URL is set.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createHmac, randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import pg from 'pg'
+import { applyCoreSql } from '@obilabs/core/db'
+
+const url = process.env.AEGIS_TEST_DATABASE_URL
+const suite = url ? describe : describe.skip
+
+const ORIGIN = 'http://localhost:3000'
+const SECRET = randomBytes(24).toString('hex')
+const PASSWORD = 'correct horse battery'
+
+suite('sign-in on core 0.7.0 (database, Better Auth handler)', () => {
+  const dbName = `aegis_signin_${Math.random().toString(36).slice(2, 8)}`
+  let admin: pg.Client
+  let db: pg.Client
+  let auth: typeof import('./auth').auth
+  let orgId: string
+  let ownerId: string
+  const ids: Record<string, string> = {}
+
+  /** Signs a session token the way Better Auth signs its cookie. */
+  const signed = (token: string) =>
+    `${token}.${createHmac('sha256', SECRET).update(token).digest('base64')}`
+  const cookieFor = (token: string) => `better-auth.session_token=${encodeURIComponent(signed(token))}`
+
+  async function call(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; ip?: string } = {}) {
+    const headers = new Headers({ origin: ORIGIN, 'x-forwarded-for': init.ip ?? '192.0.2.10', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Firefox/130.0', ...init.headers })
+    if (init.body !== undefined) headers.set('content-type', 'application/json')
+    const res = await auth.handler(new Request(`${ORIGIN}/api/auth${path}`, {
+      method: init.method ?? (init.body !== undefined ? 'POST' : 'GET'),
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    }))
+    const text = await res.text()
+    let json: any = null
+    try { json = JSON.parse(text) } catch { /* not JSON */ }
+    return { status: res.status, json, headers: res.headers }
+  }
+
+  const signIn = (email: string, password = PASSWORD, ip?: string) =>
+    call('/sign-in/email', { body: { email, password }, ip })
+
+  /** The session cookie a reply set. */
+  const sessionCookie = (headers: Headers) => {
+    const c = headers.getSetCookie().find(x => x.startsWith('better-auth.session_token='))
+    return c ? c.split(';')[0] : null
+  }
+
+  async function account(name: string, email: string, opts: { password?: boolean; verified?: boolean } = {}) {
+    const p = await db.query(
+      `INSERT INTO people (organization_id, person_type, first_name, email) VALUES ($1, 'staff', $2, $3) RETURNING id`,
+      [orgId, name, email],
+    )
+    const a = await db.query(
+      `INSERT INTO accounts (organization_id, person_id, email, name, status, email_verified)
+       VALUES ($1, $2, $3, $4, 'active', $5) RETURNING id`,
+      [orgId, p.rows[0].id, email, name, opts.verified ?? true],
+    )
+    const id = a.rows[0].id as string
+    if (opts.password !== false) {
+      const { hashPassword } = await import('./password')
+      await db.query(
+        `INSERT INTO auth_accounts (account_id, provider_id, provider_account_id, password) VALUES ($1, 'credential', $3, $2)`,
+        [id, await hashPassword(PASSWORD), id],
+      )
+    }
+    ids[name] = id
+    return id
+  }
+
+  /** A live session made outside Better Auth (core checks its method against the pin). */
+  async function session(accountId: string, method: string, token: string) {
+    await db.query(
+      `INSERT INTO auth_sessions (id, account_id, token, expires_at, product, client_kind, sign_in_method)
+       VALUES (gen_random_uuid()::text, $1, $2, now() + interval '1 day', 'aegis', 'web', $3)`,
+      [accountId, token, method],
+    )
+  }
+
+  const live = async (accountId: string) =>
+    (await db.query(
+      `SELECT count(*)::int AS n FROM auth_sessions WHERE account_id = $1 AND ended_at IS NULL AND expires_at > now()`,
+      [accountId],
+    )).rows[0].n as number
+
+  beforeAll(async () => {
+    admin = new pg.Client({ connectionString: url })
+    await admin.connect()
+    await admin.query(`CREATE DATABASE ${dbName}`)
+    const target = new URL(url!)
+    target.pathname = `/${dbName}`
+    db = new pg.Client({ connectionString: target.toString() })
+    await db.connect()
+    await db.query('CREATE EXTENSION IF NOT EXISTS vector')
+    await applyCoreSql(db)
+    const init = readFileSync(join(__dirname, '..', 'database', 'init.sql'), 'utf8')
+      .split('\n').filter(l => !l.startsWith('\\')).join('\n')
+    await db.query(init)
+    // pg_dump's init.sql empties search_path for its session.
+    await db.query('RESET search_path')
+
+    process.env.DATABASE_URL = target.toString()
+    process.env.BETTER_AUTH_SECRET = SECRET
+    process.env.BETTER_AUTH_URL = ORIGIN
+    process.env.ALLOW_REGISTRATION = 'true'
+    delete process.env.GOOGLE_CLIENT_ID
+    auth = (await import('./auth')).auth
+
+    const { grantBootstrapOwner, syncBuiltInRoles } = await import('./role-store')
+    orgId = (await db.query(
+      `INSERT INTO organizations (name, setup_completed_at) VALUES ('Sign-in test', now()) RETURNING id`,
+    )).rows[0].id
+    await syncBuiltInRoles(db, orgId)
+    ownerId = await account('olive', 'olive@signin.test')
+    await grantBootstrapOwner(db, orgId, ownerId)
+    // Google is a provider; partner.test (an outside domain) signs in with it.
+    await db.query(`SELECT set_config('obilabs.core_seed', 'on', false)`)
+    await db.query(`INSERT INTO sign_in_providers (organization_id, kind, name) VALUES ($1, 'social_google', 'Google')`, [orgId])
+    await db.query(`SELECT set_config('obilabs.core_seed', 'off', false)`)
+    const member = (await db.query(`SELECT core_member_role($1) AS id`, [orgId])).rows[0].id
+    await db.query(
+      `INSERT INTO sign_in_domains (organization_id, domain, audience, provider_id, default_role_id, maximum_role_id, updated_by)
+       SELECT $1, 'partner.test', 'external', p.id, $2, $2, $3 FROM sign_in_providers p
+        WHERE p.organization_id = $1 AND p.kind = 'social_google'`,
+      [orgId, member, ownerId],
+    )
+    await account('gina', 'gina@partner.test', { password: false })
+    await account('andy', 'andy@signin.test')
+    await account('theo', 'theo@signin.test')
+    await account('tina', 'tina@signin.test')
+    await account('sam', 'sam@signin.test')
+  }, 120_000)
+
+  afterAll(async () => {
+    await db?.end().catch(() => {})
+    await (await import('./db')).pool.end().catch(() => {})
+    await admin?.end().catch(() => {})
+    // The database is left for the throwaway server to go with: Better
+    // Auth's own pool still holds connections to it until the run ends.
+  })
+
+  it('a password sign-in makes a session that names its product, client kind, method and device', async () => {
+    const r = await signIn('andy@signin.test')
+    expect(r.status).toBe(200)
+    const s = (await db.query(
+      `SELECT product, client_kind, sign_in_method, pending_second_factor, device_label
+         FROM auth_sessions WHERE account_id = $1 AND ended_at IS NULL`, [ids.andy],
+    )).rows
+    expect(s).toEqual([{ product: 'aegis', client_kind: 'web', sign_in_method: 'credential', pending_second_factor: false, device_label: 'Firefox on Windows' }])
+  })
+
+  it('an account pinned to Google is pinned at creation and refused a passkey and an email code', async () => {
+    const pin = await db.query(
+      `SELECT p.provider_key FROM accounts a JOIN sign_in_providers p ON p.id = a.sign_in_provider_id WHERE a.id = $1`, [ids.gina],
+    )
+    expect(pin.rows[0].provider_key).toBe('google')
+    const { signInRefusal } = await import('./sign-in')
+    expect(await signInRefusal(db, ids.gina, 'passkey')).toBe('not_pinned_method')
+    expect(await signInRefusal(db, ids.gina, 'email-code')).toBe('not_pinned_method')
+
+    // Email code: no code is sent, and even the right code signs nobody in.
+    const sent = await call('/email-otp/send-verification-otp', { body: { email: 'gina@partner.test', type: 'sign-in' } })
+    expect(sent.status).toBe(200)
+    const stored = await db.query(`SELECT value FROM auth_verifications WHERE identifier = 'sign-in-otp-gina@partner.test'`)
+    expect(stored.rows).toHaveLength(1)
+    const otp = String(stored.rows[0].value).split(':')[0]
+    const byCode = await call('/sign-in/email-otp', { body: { email: 'gina@partner.test', otp } })
+    expect(byCode.status).toBe(400)
+    expect(byCode.json?.message).toBe('Invalid OTP')
+    expect(await live(ids.gina)).toBe(0)
+
+    // Passkey: registration is refused for her (and the database refuses the row).
+    await session(ids.gina, 'google', 'gina-google-session')
+    const reg = await call('/passkey/generate-register-options', { headers: { cookie: cookieFor('gina-google-session') } })
+    expect(reg.status).toBe(403)
+    await expect(db.query(
+      `INSERT INTO passkeys (account_id, public_key, credential_id, counter, device_type, backed_up)
+       VALUES ($1, 'k', 'c-gina', 0, 'singleDevice', false)`, [ids.gina],
+    )).rejects.toThrow(/outside provider/)
+  })
+
+  it('a refusal reads exactly like a wrong password or an unknown email', async () => {
+    const pinned = await signIn('gina@partner.test', 'whatever', '192.0.2.40')
+    const unknown = await signIn('nobody@signin.test', 'whatever', '192.0.2.41')
+    expect(pinned.status).toBe(401)
+    expect(pinned.json).toEqual(unknown.json)
+  })
+
+  it('disabling the pinned provider ends the sessions and refuses new ones', async () => {
+    expect(await live(ids.gina)).toBe(1)
+    await db.query(`UPDATE sign_in_providers SET enabled = false, updated_by = $2 WHERE organization_id = $1 AND kind = 'social_google'`, [orgId, ownerId])
+    expect(await live(ids.gina)).toBe(0)
+    const ended = await db.query(`SELECT ended_reason FROM auth_sessions WHERE account_id = $1`, [ids.gina])
+    expect(ended.rows.map(r => r.ended_reason)).toEqual(['sign_in_method_disabled'])
+    const { signInRefusal } = await import('./sign-in')
+    expect(await signInRefusal(db, ids.gina, 'google')).toBe('method_disabled')
+    await expect(session(ids.gina, 'google', 'gina-again')).rejects.toThrow(/disabled/)
+    await db.query(`UPDATE sign_in_providers SET enabled = true, updated_by = $2 WHERE organization_id = $1 AND kind = 'social_google'`, [orgId, ownerId])
+  })
+
+  it('repeated failures slow the next attempt (429 with Retry-After), even with the right password', async () => {
+    const ip = '198.51.100.20'
+    for (let i = 0; i < 6; i++) expect((await signIn('theo@signin.test', 'wrong password', ip)).status).toBe(401)
+    const r = await signIn('theo@signin.test', PASSWORD, ip)
+    expect(r.status).toBe(429)
+    expect(r.json?.code).toBe('TOO_MANY_ATTEMPTS')
+    expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0)
+    const s = await db.query(`SELECT status FROM accounts WHERE id = $1`, [ids.theo])
+    expect(s.rows[0].status).toBe('active')
+  })
+
+  it('an ended session works neither as a cookie nor as a bearer token; a bare token never does', async () => {
+    const r = await signIn('andy@signin.test', PASSWORD, '192.0.2.50')
+    expect(r.status).toBe(200)
+    const cookie = sessionCookie(r.headers)!
+    const bearer = r.headers.get('set-auth-token')!
+    expect(cookie).toBeTruthy()
+    expect(bearer).toBeTruthy()
+    expect((await call('/get-session', { headers: { cookie } })).json?.user?.id).toBe(ids.andy)
+    expect((await call('/get-session', { headers: { authorization: `Bearer ${bearer}` } })).json?.user?.id).toBe(ids.andy)
+    // The unsigned token alone is refused (signed bearer tokens only).
+    const bare = decodeURIComponent(cookie.split('=')[1]).split('.')[0]
+    expect((await call('/get-session', { headers: { authorization: `Bearer ${bare}` } })).json).toBeNull()
+
+    const id = (await db.query(`SELECT id FROM auth_sessions WHERE token = $1`, [bare])).rows[0].id
+    const { endOwnSession } = await import('./session-devices')
+    expect(await endOwnSession(db, ids.andy, id)).toBe(true)
+    expect((await call('/get-session', { headers: { cookie } })).json).toBeNull()
+    expect((await call('/get-session', { headers: { authorization: `Bearer ${bearer}` } })).json).toBeNull()
+    const row = (await db.query(`SELECT ended_reason, ended_by FROM auth_sessions WHERE id = $1`, [id])).rows[0]
+    expect(row).toEqual({ ended_reason: 'revoked', ended_by: ids.andy })
+  })
+
+  it('the device routes: my devices, sign out the others, an admin signs a person out everywhere', async () => {
+    const a = await signIn('andy@signin.test', PASSWORD, '192.0.2.60')
+    const b = await signIn('andy@signin.test', PASSWORD, '192.0.2.61')
+    const cookie = sessionCookie(b.headers)!
+    const req = (path: string, method = 'GET', c = cookie) =>
+      new Request(`${ORIGIN}${path}`, { method, headers: { cookie: c, origin: ORIGIN } })
+    const list = await (await import('@/app/api/v1/sessions/route')).GET(req('/api/v1/sessions') as never)
+    const devices = (await list.json()).data as Array<{ id: string; is_current: boolean; person_name: string }>
+    expect(devices.length).toBeGreaterThanOrEqual(2)
+    expect(devices.filter(d => d.is_current)).toHaveLength(1)
+
+    const others = await (await import('@/app/api/v1/sessions/end-others/route')).POST(req('/api/v1/sessions/end-others', 'POST') as never)
+    expect((await others.json()).data.ended).toBeGreaterThanOrEqual(1)
+    expect(await live(ids.andy)).toBe(1)
+    expect((await call('/get-session', { headers: { cookie: sessionCookie(a.headers)! } })).json).toBeNull()
+
+    // A member may not end someone else's sessions; the owner may.
+    const endAll = (await import('@/app/api/v1/accounts/[id]/sessions/end-all/route')).POST
+    const byAndy = await endAll(req(`/api/v1/accounts/${ids.olive}/sessions/end-all`, 'POST') as never, { params: Promise.resolve({ id: ids.olive }) })
+    expect(byAndy.status).toBe(403)
+    const o = await signIn('olive@signin.test', PASSWORD, '192.0.2.62')
+    const byOwner = await endAll(
+      req(`/api/v1/accounts/${ids.andy}/sessions/end-all`, 'POST', sessionCookie(o.headers)!) as never,
+      { params: Promise.resolve({ id: ids.andy }) },
+    )
+    expect(byOwner.status).toBe(200)
+    expect((await byOwner.json()).data.ended).toBe(1)
+    expect(await live(ids.andy)).toBe(0)
+  })
+
+  it('the session cap ends the least recently used device; a session waiting for its second factor is exempt', async () => {
+    await db.query(`UPDATE sign_in_settings SET max_sessions_per_person = 2 WHERE organization_id = $1`, [orgId])
+    await session(ids.tina, 'credential', 'tina-1')
+    await session(ids.tina, 'credential', 'tina-2')
+    await db.query(`UPDATE accounts SET two_factor_enabled = true WHERE id = $1`, [ids.tina])
+    for (let i = 0; i < 3; i++) {
+      const r = await signIn('tina@signin.test', PASSWORD, '192.0.2.70')
+      expect(r.json?.twoFactorRedirect).toBe(true)
+    }
+    // Password right, code not given: nobody was signed out, and nothing is left behind.
+    expect(await live(ids.tina)).toBe(2)
+    const rows = await db.query(`SELECT count(*)::int AS n FROM auth_sessions WHERE account_id = $1`, [ids.tina])
+    expect(rows.rows[0].n).toBe(2)
+
+    await db.query(`UPDATE accounts SET two_factor_enabled = false WHERE id = $1`, [ids.tina])
+    expect((await signIn('tina@signin.test', PASSWORD, '192.0.2.70')).status).toBe(200)
+    expect(await live(ids.tina)).toBe(2)
+    const capped = await db.query(`SELECT token FROM auth_sessions WHERE account_id = $1 AND ended_reason = 'session_cap'`, [ids.tina])
+    expect(capped.rows).toHaveLength(1)
+    await db.query(`UPDATE sign_in_settings SET max_sessions_per_person = 10 WHERE organization_id = $1`, [orgId])
+  })
+
+  it('a suspended account is refused like a wrong password, and its sessions end', async () => {
+    const r = await signIn('sam@signin.test', PASSWORD, '203.0.113.90')
+    expect(r.status).toBe(200)
+    await db.query(`UPDATE accounts SET status = 'suspended', suspended_at = now(), suspended_by = $2, suspended_reason = 'test' WHERE id = $1`, [ids.sam, ownerId])
+    expect(await live(ids.sam)).toBe(0)
+    const again = await signIn('sam@signin.test', PASSWORD, '203.0.113.91')
+    expect(again.status).toBe(401)
+    expect(again.json?.message).toBe('Invalid email or password')
+  })
+})
