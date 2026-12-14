@@ -81,7 +81,7 @@ export default function KBContributorsPage() {
   const fetchUsers = async () => {
     try {
       const [accounts, grants] = await Promise.all([
-        apiAll<{ id: string; name: string; email: string }>('/api/v1/accounts?status=active,invited'),
+        apiAll<{ id: string; name: string; email: string }>('/api/v1/accounts/names?status=active,invited'),
         apiAll<{ account_id: string; role_name: string }>('/api/v1/accounts/roles'),
       ])
       setUsers(accounts.map(a => ({

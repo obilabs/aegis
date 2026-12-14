@@ -836,7 +836,7 @@ export default function TicketDetailPage() {
     try {
       const [cats, assignable] = await Promise.all([
         apiAll<{ id: string; name: string; parent_id?: string | null }>('/api/v1/categories').catch(() => null),
-        apiAll<{ id: string; name: string; email: string }>('/api/v1/accounts?status=active&assignable=true')
+        apiAll<{ id: string; name: string; email: string }>('/api/v1/accounts/names?assignable=true')
           .catch(() => [] as { id: string; name: string; email: string }[]),
       ])
       if (cats) {

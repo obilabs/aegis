@@ -389,8 +389,10 @@ are on the person; display a person with `person_display_name(p)` /
 `/api/v1/people` (people.*; reading needs `people:read`, writing
 `people:write` / `people:delete`), `/api/v1/companies` and
 `/api/v1/departments` (staff; department changes `departments:write` /
-`departments:delete`), `/api/v1/accounts` (the account list is staff; one
-account is your own or `accounts:read`; roles, suspend and unsuspend need
+`departments:delete`), `/api/v1/accounts` (the account list needs
+`accounts:read`; staff pickers use `/api/v1/accounts/names`: id, person,
+name and email of active or invited accounts; one account is your own or
+`accounts:read`; roles, suspend and unsuspend need
 `accounts:write` and the rules in `lib/account-changes.ts`) and
 `/api/v1/accounts/invitations` (Aegis: person, role, MSP origin, one-time
 set-password link). A person's `account_id` is filled only for a caller
@@ -489,9 +491,20 @@ attack surface to roughly "a key intercepted IN FLIGHT and paired before
 the legitimate MTP did" — much narrower than the original "anyone with
 the key, forever" model.
 
-`/api/v1/mtp/tickets` does NOT gate on either. Once paired, the MTP
-polls forever until the customer revokes — no churn for legitimate
-ongoing operation.
+**Every other `/api/v1/mtp/*` endpoint needs a paired key.**
+`validateApiRequest` (`lib/api-auth.ts`) refuses a pairing key whose
+`paired_at` is NULL with 403 `not_paired`, before any scope check; only
+`/handshake` (which does not go through it) takes an unpaired key. So an
+unpaired key, inside its window or after it closed, reads and writes
+nothing, and revoking it (Settings > API keys) is all that is left to do.
+Once paired, the window no longer matters: the MTP polls until the key
+is revoked or expires. `/api/v1/mtp/*` takes **only** `mtp_pairing`
+keys: a personal, service or vendor key gets 403
+`forbidden_for_key_type` whatever its scopes, and a session gets 403
+`forbidden_for_session` (`lib/key-type-paths.ts`,
+`PATH_PREFIX_KEY_TYPE`). `app/api/v1/mtp/mtp-key-access.db.test.ts`
+covers both. MTP always handshakes before it stores a client, and polls
+only stored clients.
 
 **Extended poll response + JIT detail endpoint (added 2026-07-20,
 `mtp-poller-extension-sla-triage`).** The list response

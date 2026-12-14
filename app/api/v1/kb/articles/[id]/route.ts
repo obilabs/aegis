@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { getOrgId, getUserId } from '@/lib/org'
 import { hasPermission } from '@/lib/permissions'
+import { requirePermission } from '@/lib/access'
 import { parseAssessmentDSL } from '@/lib/assessment-parser'
 import { toPlainText } from '@/lib/article-render'
 import { z } from 'zod'
@@ -325,14 +326,11 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth.api.getSession({ headers: request.headers })
-  if (!session) return fail(401, 'unauthorized', 'Unauthorized')
+  // Deleting needs kb:delete, like deleting a category. Being the author or
+  // holding kb:write lets you edit an article, not remove it.
+  const ctx = await requirePermission(request, 'kb:delete')
+  if (ctx instanceof NextResponse) return ctx
 
-  // The caller's account id, resolved from the session email.
-  const userId = await getUserId(session.user.email).catch(() => null)
-  if (!userId) return fail(401, 'unauthorized', 'Unauthorized')
-
-  const orgId = await getOrgId()
   const { id } = await params
 
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
@@ -341,22 +339,18 @@ export async function DELETE(
 
   try {
     const existing = await pool.query(
-      `SELECT id, author_id FROM kb_articles
+      `SELECT id FROM kb_articles
         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
-      [id, orgId]
+      [id, ctx.orgId]
     )
     if (existing.rows.length === 0) {
       return fail(404, 'not_found', 'Article not found')
     }
 
-    if (!(await canEditArticle(userId, existing.rows[0].author_id))) {
-      return fail(403, 'forbidden', 'Forbidden')
-    }
-
     await pool.query(
       `UPDATE kb_articles SET deleted_at = NOW(), updated_at = NOW()
         WHERE id = $1 AND organization_id = $2`,
-      [id, orgId]
+      [id, ctx.orgId]
     )
 
     return noContent()

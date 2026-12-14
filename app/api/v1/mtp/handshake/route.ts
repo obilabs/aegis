@@ -5,8 +5,9 @@
  *
  * Validates an MTP pairing key + binds it to the calling MTP install on the
  * first successful call. Single-use: subsequent handshake attempts on the
- * same key are refused. /api/v1/mtp/tickets does NOT gate on this — once
- * bound, the MTP keeps polling forever until the customer revokes.
+ * same key are refused. Every other /api/v1/mtp/* endpoint refuses the key
+ * until this has succeeded (validateApiRequest checks paired_at); once
+ * bound, the MTP keeps polling until the customer revokes.
  *
  * Pairing window: the customer issues a key with a 15-minute pairing
  * window (extendable). Outside the window the handshake refuses with 401

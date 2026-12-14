@@ -170,7 +170,7 @@ test('end user: own tickets and KB only; organization records refused', async ({
 test('technician: works tickets and records; no settings', async ({ browser }) => {
   const ctx = await browser.newContext({ storageState: authFile('tech') })
   const r = ctx.request
-  for (const path of ['/api/v1/assets', '/api/v1/companies', '/api/v1/people', '/api/v1/accounts', '/api/v1/departments']) {
+  for (const path of ['/api/v1/assets', '/api/v1/companies', '/api/v1/people', '/api/v1/accounts/names', '/api/v1/departments', '/api/v1/reports/ticket-summary']) {
     expect((await r.get(path)).status(), path).toBe(200)
   }
   expect((await r.get('/api/v1/search?type=contact&q=a')).status()).toBe(200)
@@ -194,11 +194,15 @@ test('technician: works tickets and records; no settings', async ({ browser }) =
   // Counts over every ticket need access to every ticket; the technician's is team.
   expect((await r.get('/api/v1/tickets/counts?by=company')).status()).toBe(403)
   expect((await r.get('/api/v1/mtp/tickets')).status()).toBe(403)
-  // Settings stay admin. The technician lists accounts (staff, as the assignee
-  // list), but reading another account's details needs accounts:read and
+  // Settings stay admin. The technician lists account names (staff, for the
+  // assignee and other pickers), but the account list with its status and
+  // sign-in details and one account's details need accounts:read, and
   // changing one needs accounts:write.
-  const accounts = (await (await r.get('/api/v1/accounts?status=active')).json()).data as Array<{ id: string; email: string }>
+  const accounts = (await (await r.get('/api/v1/accounts/names')).json()).data as Array<{ id: string; email: string; status?: string }>
   const admin = accounts.find((a) => a.email === ADMIN.email)!
+  expect(admin.status, 'the names list carries no account status').toBeUndefined()
+  expect((await r.get('/api/v1/accounts')).status()).toBe(403)
+  expect((await r.get('/api/v1/settings/master-data')).status()).toBe(403)
   expect((await r.get(`/api/v1/accounts/${admin.id}`)).status()).toBe(403)
   expect((await r.post(`/api/v1/accounts/${admin.id}/suspend`, { headers: { origin: ORIGIN }, data: { suspended_reason: 'x' } })).status()).toBe(403)
   expect((await r.get('/api/v1/providers')).status()).toBe(403)

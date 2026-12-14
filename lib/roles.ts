@@ -203,7 +203,7 @@ export const STARTING_ROLES: readonly RoleDefinition[] = [
   },
   {
     name: 'technician',
-    description: 'Does the day-to-day work: tickets, knowledge base, documents, assets and the credential vault.',
+    description: 'Does the day-to-day work: tickets, knowledge base, documents, assets, the credential vault and reports.',
     is_built_in: true,
     permissions: [
       'tickets:read', 'tickets:write', 'tickets:delete',
@@ -215,6 +215,7 @@ export const STARTING_ROLES: readonly RoleDefinition[] = [
       'groups:read',
       'ai:write',
       'credentials:read', 'credentials:write', 'credentials:delete',
+      'reports:read',
     ],
     ticket_access: 'team',
   },

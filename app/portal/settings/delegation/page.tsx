@@ -283,7 +283,7 @@ export default function DelegationPage() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      setUsers(await apiAll<PeopleUser>('/api/v1/accounts?status=active'))
+      setUsers(await apiAll<PeopleUser>('/api/v1/accounts/names'))
     } catch {
       // Not fatal: the people lists stay empty.
     }

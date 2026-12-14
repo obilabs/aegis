@@ -1,5 +1,5 @@
 import { auth } from '@/lib/auth'
-import { requireStaff } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
@@ -12,7 +12,7 @@ export async function GET(
 ) {
   const q = readListQuery(request)
   if (q instanceof NextResponse) return q
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
   try {
     const session = await auth.api.getSession({ headers: request.headers })

@@ -301,7 +301,9 @@ suite('the directory under /api/v1 (database)', () => {
 
   describe('accounts', () => {
     it('lists accounts and their roles in core shapes', async () => {
-      as('tess')
+      as('tess') // technician: no accounts:read
+      expect((await accounts.GET(req('/api/v1/accounts?status=active'))).status).toBe(403)
+      as('adam')
       const list = parseCoreReply('accounts.list', await (await accounts.GET(req('/api/v1/accounts?status=active'))).json())
       expect(list.data.map(a => a.id)).toContain(ids.adam.account)
       expect(list.data.map(a => a.id)).not.toContain(ids.mona.account)

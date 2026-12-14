@@ -1,4 +1,4 @@
-import { allows, requireStaff } from '@/lib/access'
+import { allows, requirePermission } from '@/lib/access'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import {
@@ -21,7 +21,7 @@ import { fail, ok, serverError } from '@/lib/api-reply'
  * approver.
  */
 export async function GET(request: NextRequest) {
-  const ctx = await requireStaff(request)
+  const ctx = await requirePermission(request, 'settings:read')
   if (ctx instanceof NextResponse) return ctx
   try {
     const res = await pool.query(

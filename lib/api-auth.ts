@@ -163,9 +163,10 @@ export async function validateApiRequest(
         scopes: string[] | null
         key_type: KeyType
         account_id: string | null
+        paired_at: string | null
       }>(
         `SELECT id, organization_id, created_by, revoked_at,
-                expires_at, scopes, key_type, account_id
+                expires_at, scopes, key_type, account_id, paired_at
          FROM api_keys WHERE key_hash = $1`,
         [hash]
       )
@@ -198,12 +199,28 @@ export async function validateApiRequest(
       // Path scoping by key type (audit C4). Enforced here — the single
       // resolution point every bearer flow passes through — so a restricted
       // key type (e.g. mtp_pairing, confined to /api/v1/mtp/*) cannot
-      // reach a disallowed endpoint regardless of how that route wires auth.
+      // reach a disallowed endpoint regardless of how that route wires auth,
+      // and /api/v1/mtp/* takes only pairing keys.
       if (!keyTypeAllowedOnPath(key.key_type, new URL(request.url).pathname)) {
         return NextResponse.json(
           {
             error: 'forbidden_for_key_type',
             message: `A ${key.key_type} key is not permitted on this endpoint.`,
+          },
+          { status: 403 }
+        )
+      }
+
+      // A pairing key works only once its handshake succeeded (paired_at,
+      // set by completeHandshake in lib/mtp-pairings.ts). POST
+      // /api/v1/mtp/handshake does not come through here. So a key that was
+      // never paired, inside its window or after it closed, reaches no MTP
+      // endpoint; the customer revokes it.
+      if (key.key_type === 'mtp_pairing' && !key.paired_at) {
+        return NextResponse.json(
+          {
+            error: 'not_paired',
+            message: 'This pairing key has not completed its handshake. Call POST /api/v1/mtp/handshake first.',
           },
           { status: 403 }
         )

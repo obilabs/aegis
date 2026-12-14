@@ -234,6 +234,19 @@ jobs:
         env:
           AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
 
+      - name: Permission reads and MTP pairing keys
+        # app/api/v1/permission-reads.db.test.ts: the account list needs
+        # accounts:read (staff pick from /accounts/names), deleting a KB
+        # article needs kb:delete, every report needs reports:read, settings
+        # reads need settings:read except the technician's form lists.
+        # app/api/v1/mtp/mtp-key-access.db.test.ts: /api/v1/mtp/* takes only
+        # a pairing key, and only once its handshake succeeded.
+        run: >-
+          pnpm exec vitest run app/api/v1/permission-reads.db.test.ts
+          app/api/v1/mtp/mtp-key-access.db.test.ts
+        env:
+          AEGIS_TEST_DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+
       - name: Ticket history rows
         # app/api/v1/tickets/[id]/ticket-history.db.test.ts: assign and the
         # first view add a ticket_history row with the table's own columns.
