@@ -235,15 +235,22 @@ export function googleConfigured(env: NodeJS.ProcessEnv = process.env): boolean 
 }
 
 /**
- * Google sign-in as a core sign-in provider: the `social_google` row (key
- * `google`, Better Auth's provider id), so accounts can be pinned to it.
- * Its client id and secret stay where they are (GOOGLE_CLIENT_ID and
- * GOOGLE_CLIENT_SECRET in the install's environment); the row holds no copy.
- * Made once, by the install itself (no person: updated_by NULL, as core makes
- * its own rows), only when Google is configured; an existing row is left as
- * an administrator set it. Core's upgrade already made the row, and pinned
- * the accounts signing in with Google alone to it, on an install that had
- * them.
+ * Google as a core provider (0.7.1: the one `social_google` row, key
+ * 'google', serves internal and external domain rules). Only when Google is
+ * configured (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET):
+ *
+ * - the provider row is made if missing (an existing row is left as an
+ *   administrator set it; core's upgrade made it on an install that had
+ *   accounts signing in with Google alone, and pinned those to it);
+ * - each organization domain gets an internal rule pinning NEW accounts of
+ *   that domain to Google, with member as the default role. A domain that
+ *   already has a rule keeps it, and a personal-email domain (gmail.com, ...)
+ *   never gets one (core refuses it as internal).
+ *
+ * Also when an administrator adds an organization domain. Accounts that
+ * exist already keep their pin (a password account stays on
+ * password, the setup owner included), so this never locks anyone out. Runs
+ * at startup and at setup; running it again changes nothing.
  */
 export async function ensureGoogleProvider(db: Db, orgId: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   if (!googleConfigured(env)) return
@@ -255,7 +262,59 @@ export async function ensureGoogleProvider(db: Db, orgId: string, env: NodeJS.Pr
        ON CONFLICT (organization_id, provider_key) DO NOTHING`,
       [orgId],
     )
+    // Before setup there are no roles yet: setup runs this again.
+    await db.query(
+      `INSERT INTO sign_in_domains (organization_id, domain, audience, provider_id, default_role_id)
+       SELECT $1, lower(od.domain), 'internal', p.id, core_member_role($1)
+         FROM organization_domains od
+         JOIN sign_in_providers p ON p.organization_id = $1 AND p.provider_key = 'google'
+        WHERE od.organization_id = $1
+          AND od.domain_type = 'internal'
+          AND core_member_role($1) IS NOT NULL
+          AND NOT core_is_personal_email_domain(lower(od.domain))
+          AND lower(od.domain) ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,62}$'
+       ON CONFLICT (organization_id, domain) DO NOTHING`,
+      [orgId],
+    )
   } finally {
     await db.query(`SELECT set_config('obilabs.core_seed', 'off', true)`)
   }
+}
+
+/** The organization domains whose new accounts sign in with Google (for the sign-up page). */
+export async function googleSignUpDomains(db: Db, orgId: string): Promise<string[]> {
+  const r = await db.query<{ domain: string }>(
+    `SELECT d.domain FROM sign_in_domains d JOIN sign_in_providers p ON p.id = d.provider_id
+      WHERE d.organization_id = $1 AND p.provider_key = 'google' AND p.enabled AND d.domain <> '*'
+      ORDER BY d.domain`,
+    [orgId],
+  )
+  return r.rows.map(x => x.domain)
+}
+
+/** What Google's ID token says about the person (the claims Aegis reads). */
+export type GoogleProfile = { email?: unknown; email_verified?: unknown; hd?: unknown }
+
+/**
+ * Whether a Google sign-in is refused before anyone is signed in (core
+ * README, adoption step 9). Aegis takes Google Workspace accounts only, so a
+ * token without a hosted domain (`hd`) or for a personal Gmail address is
+ * refused. For an email whose domain rule is internal, the account must be a
+ * Workspace account of that very domain: `hd` equals the email's domain and
+ * the email is verified. Otherwise anyone could make a personal Google
+ * account with a work address and be taken for staff.
+ */
+export async function googleProfileRefused(db: Db, orgId: string | null, profile: GoogleProfile): Promise<boolean> {
+  const email = typeof profile.email === 'string' ? profile.email.trim().toLowerCase() : ''
+  const domain = email.split('@')[1] ?? ''
+  const hd = typeof profile.hd === 'string' ? profile.hd.trim().toLowerCase() : ''
+  if (!email || !domain || !hd) return true
+  if (domain === 'gmail.com' || domain === 'googlemail.com') return true
+  if (!orgId) return false
+  const r = await db.query<{ audience: string | null }>(
+    `SELECT (core_sign_in_domain_for($1::uuid, $2)).audience AS audience`,
+    [orgId, email],
+  )
+  if (r.rows[0]?.audience !== 'internal') return false
+  return hd !== domain || profile.email_verified !== true
 }

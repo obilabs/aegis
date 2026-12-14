@@ -4,6 +4,7 @@ import { badRequest, fail, notFound, ok, readJson } from '@/lib/api-reply'
 import { pool } from '@/lib/db'
 import { requirePermission } from '@/lib/access'
 import { mintToken, publicBaseUrl } from '@/lib/setup-tokens'
+import { pinnedProviderKey } from '@/lib/sign-in'
 
 type Params = { params: Promise<{ id: string }> }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -46,6 +47,11 @@ export async function POST(request: NextRequest, { params }: Params) {
   const target = await pool.query(
     `SELECT email FROM accounts WHERE id = $1 AND organization_id = $2 AND status <> 'deleted'`, [id, ctx.orgId])
   if (target.rows.length === 0) return notFound('Account not found')
+  // An account that signs in with Google (or another outside provider) has
+  // no password here to reset.
+  if ((await pinnedProviderKey(pool, id)) !== 'credential') {
+    return fail(409, 'conflict', 'This account signs in with an outside provider and has no password to reset.')
+  }
 
   // Compromised-credential path: clear the current password now so only the
   // link restores access.

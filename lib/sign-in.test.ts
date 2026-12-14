@@ -5,7 +5,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { deviceLabel, googleConfigured, roughLocation, signInMethodFor } from './sign-in'
+import { deviceLabel, googleConfigured, googleProfileRefused, roughLocation, signInMethodFor } from './sign-in'
+import { googleDomainFor } from './sign-up-domains'
 
 describe('signInMethodFor', () => {
   it('names the method of each path that signs someone in', () => {
@@ -70,5 +71,28 @@ describe('lib/auth.ts on core 0.7.0', () => {
 
   it('forces revoking other sessions on a password change', () => {
     expect(src).toMatch(/ctx\.path === '\/change-password'[\s\S]{0,200}changePasswordBody\(ctx\.body\)/)
+  })
+})
+
+describe('Google accounts', () => {
+  const noDb = { query: async () => { throw new Error('not called') } } as never
+
+  it('takes Google Workspace accounts only: no hosted domain or a Gmail address is refused', async () => {
+    expect(await googleProfileRefused(noDb, null, { email: 'a@corp.test', email_verified: true })).toBe(true)
+    expect(await googleProfileRefused(noDb, null, { email: 'a@gmail.com', email_verified: true, hd: 'gmail.com' })).toBe(true)
+    expect(await googleProfileRefused(noDb, null, { email: 'a@corp.test', email_verified: true, hd: 'corp.test' })).toBe(false)
+  })
+
+  it('the sign-up page finds the Google domain of an email, subdomains included', () => {
+    expect(googleDomainFor('Gwen@Corp.test', ['corp.test'])).toBe('corp.test')
+    expect(googleDomainFor('a@eu.corp.test', ['corp.test'])).toBe('corp.test')
+    expect(googleDomainFor('a@notcorp.test', ['corp.test'])).toBeNull()
+    expect(googleDomainFor('a@corp.test', undefined)).toBeNull()
+  })
+
+  it('lib/auth.ts reads the ID token through the hosted-domain check', () => {
+    const src = readFileSync(join(__dirname, 'auth.ts'), 'utf8')
+    expect(src).toMatch(/getUserInfo: async[\s\S]{0,400}googleProfileRefused\(/)
+    expect(src).not.toMatch(/mapProfileToUser/)
   })
 })

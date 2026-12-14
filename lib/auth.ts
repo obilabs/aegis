@@ -18,6 +18,9 @@ import {
   SIGN_IN_REFUSED,
   accountIdForEmail,
   deviceLabel,
+  googleConfigured,
+  googleProfileRefused,
+  googleSignUpDomains,
   pinForNewAccount,
   pinnedProviderKey,
   recordFailure,
@@ -80,15 +83,6 @@ function shouldEmitAuthEvent(action: string, sessionId: string | null | undefine
     }
   }
   return true
-}
-
-// Personal Gmail domains that should be blocked
-const BLOCKED_DOMAINS = ['gmail.com', 'googlemail.com']
-
-// Helper to check if an email is from a personal Gmail account
-function isPersonalGmail(email: string): boolean {
-  const domain = email.split('@')[1]?.toLowerCase()
-  return BLOCKED_DOMAINS.includes(domain)
 }
 
 export const auth = betterAuth({
@@ -195,18 +189,24 @@ export const auth = betterAuth({
       clientId: process.env.GOOGLE_CLIENT_ID || '',
       clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
       scope: ['openid', 'email', 'profile'],
-      mapProfileToUser: (profile) => {
-        const hostedDomain = profile.hd
-        const email = profile.email as string
-
-        if (!hostedDomain || isPersonalGmail(email)) {
-          throw new Error('PERSONAL_GMAIL_NOT_ALLOWED')
-        }
-
+      // Read the ID token here (not in a profile mapper) so a refused
+      // account ends in Better Auth's error redirect (no user info), the same
+      // place as every other refused Google sign-in, before anyone is
+      // signed in or created (core README, adoption step 9).
+      getUserInfo: async (token) => {
+        if (!token.idToken) return null
+        const claims = idTokenClaims(token.idToken)
+        const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
+        if (await googleProfileRefused(pool, org.rows[0]?.id ?? null, claims)) return null
         return {
-          email: email,
-          name: profile.name as string,
-          image: profile.picture as string,
+          user: {
+            id: String(claims.sub),
+            name: typeof claims.name === 'string' ? claims.name : '',
+            email: String(claims.email).toLowerCase(),
+            image: typeof claims.picture === 'string' ? claims.picture : undefined,
+            emailVerified: claims.email_verified === true,
+          },
+          data: claims,
         }
       },
     },
@@ -255,14 +255,6 @@ export const auth = betterAuth({
       expiresAt: 'expires_at',
       createdAt: 'created_at',
       updatedAt: 'updated_at',
-    },
-  },
-
-  onAPIError: {
-    onError: (error) => {
-      if (error instanceof Error && error.message?.includes('PERSONAL_GMAIL_NOT_ALLOWED')) {
-        console.error('Personal Gmail login blocked:', error.message)
-      }
     },
   },
 
@@ -721,6 +713,21 @@ export type Session = typeof auth.$Infer.Session
 export type User = typeof auth.$Infer.Session.user
 
 /** The refusal for a sign-in on this path: it reads like a wrong password or code. */
+/**
+ * The claims of an ID token received from the provider's token endpoint
+ * over TLS (as Better Auth's own Google provider reads them); empty when
+ * the token is malformed, which then fails every check.
+ */
+function idTokenClaims(idToken: string): Record<string, unknown> {
+  try {
+    const payload = idToken.split('.')[1] ?? ''
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
 function refusedFor(path: string | null | undefined): APIError {
   if (path === '/sign-in/email') return new APIError('UNAUTHORIZED', { ...PASSWORD_REFUSAL })
   if (path === '/sign-in/email-otp') return new APIError('BAD_REQUEST', { ...EMAIL_CODE_REFUSAL })
@@ -825,12 +832,24 @@ export type SignupState = 'open' | 'closed' | 'domain-gated'
 //   - open:        first-run (no users yet) or ALLOW_REGISTRATION override
 //   - domain-gated: closed to the public, but allowlisted domains may register
 //   - closed:      invite-only (admin creates users; they use a set-password link)
-export async function getSignupStatus(): Promise<{ state: SignupState; allowedDomains: string[] }> {
+export async function getSignupStatus(): Promise<{ state: SignupState; allowedDomains: string[]; googleDomains: string[] }> {
   if (await isRegistrationAllowed()) {
-    return { state: 'open', allowedDomains: [] }
+    return { state: 'open', allowedDomains: [], googleDomains: [] }
   }
   const allowedDomains = await getAllowedSignupDomains()
-  return { state: allowedDomains.length > 0 ? 'domain-gated' : 'closed', allowedDomains }
+  // Domains whose new accounts sign in with Google (core domain rules): the
+  // sign-up page sends those people to Google instead of a password form.
+  let googleDomains: string[] = []
+  if (googleConfigured()) {
+    try {
+      const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
+      if (org.rows[0]) googleDomains = await googleSignUpDomains(pool, org.rows[0].id)
+    } catch {
+      // UX only: without it the page shows the password form, which the
+      // server still refuses for a Google domain.
+    }
+  }
+  return { state: allowedDomains.length > 0 ? 'domain-gated' : 'closed', allowedDomains, googleDomains }
 }
 
 // Server-side gate: may THIS email self-register right now? Enforcement point

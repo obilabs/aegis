@@ -246,7 +246,7 @@ export default function UsersPage() {
     setCreating(true)
 
     try {
-      const data = await api<{ set_password_url: string }>('/api/v1/accounts/invitations', {
+      const data = await api<{ set_password_url: string | null; sign_in_with?: string }>('/api/v1/accounts/invitations', {
         method: 'POST',
         json: {
           first_name: createForm.first_name.trim(),
@@ -273,6 +273,9 @@ export default function UsersPage() {
       // Surface the one-time set-password link for the admin to send.
       if (data.set_password_url) {
         setLinkResult({ email: invitedEmail, url: data.set_password_url, kind: 'invite' })
+      } else if (data.sign_in_with === 'google') {
+        // The domain signs in with Google: no password to set.
+        setNotice(`${invitedEmail} signs in with Google; there is no password to set.`)
       }
     } catch (err) {
       setError(messageOf(err, 'Failed to create user'))

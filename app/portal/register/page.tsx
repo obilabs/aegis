@@ -5,6 +5,7 @@ import { api } from '@/lib/api-client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { signUp } from '@/lib/auth-client'
+import { googleDomainFor } from '@/lib/sign-up-domains'
 
 /**
  * Self-service registration (unified-auth-bootstrap D3).
@@ -17,7 +18,8 @@ import { signUp } from '@/lib/auth-client'
  *   - closed:       explain that registration is invite/admin-only
  *   - open:         first-run — point at the owner-setup wizard instead
  */
-type SignupStatus = { state: 'open' | 'closed' | 'domain-gated'; allowedDomains?: string[] }
+type SignupStatus = { state: 'open' | 'closed' | 'domain-gated'; allowedDomains?: string[]; googleDomains?: string[] }
+
 
 export default function RegisterPage() {
   const router = useRouter()
@@ -33,6 +35,8 @@ export default function RegisterPage() {
       .then(d => setStatus(d ?? { state: 'closed' }))
       .catch(() => setStatus({ state: 'closed' }))
   }, [])
+
+  const googleDomain = googleDomainFor(email, status?.googleDomains)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -121,6 +125,14 @@ export default function RegisterPage() {
                 />
               </div>
 
+              {googleDomain ? (
+                // New accounts at this domain sign in with Google (the
+                // organization's own provider); a password form would only fail.
+                <p className="text-sm text-slate-300 bg-slate-800/50 border border-slate-700 rounded p-3">
+                  Use <Link href="/signin" className="text-brand-400 hover:text-brand-300">Sign in with Google</Link> for {googleDomain}.
+                </p>
+              ) : (
+              <>
               <div>
                 <label htmlFor="password" className="block text-sm font-medium text-slate-300">Password</label>
                 <input
@@ -143,6 +155,9 @@ export default function RegisterPage() {
               >
                 {busy ? '…' : 'Create account'}
               </button>
+
+              </>
+              )}
 
               <div className="text-center">
                 <Link href="/portal/login" className="text-xs text-slate-500 hover:text-slate-300">

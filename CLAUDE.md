@@ -442,8 +442,14 @@ is off and bearer tokens must be signed. A person's devices are
 `/api/v1/accounts/{id}/sessions` (end all); core ends sessions on
 suspension, password change, re-pin and provider disable, so code never
 deletes from `auth_sessions`. Google is a core `sign_in_providers` row
-(`social_google`, made at startup from `GOOGLE_CLIENT_ID` /
-`GOOGLE_CLIENT_SECRET`). `lib/sign-in.db.test.ts` drives each refusal.
+(`social_google`, key `google`, made at startup from `GOOGLE_CLIENT_ID` /
+`GOOGLE_CLIENT_SECRET`), and with it each internal organization domain gets
+an internal rule pinning NEW accounts to Google (`ensureGoogleProvider`:
+startup, setup, adding a domain; existing accounts and the setup owner keep
+their pin). A Google sign-in for an internal domain needs the ID token's
+`hd` to equal the email's domain and a verified email
+(`googleProfileRefused`, core README step 9); every Google refusal lands on
+`/signin` with one message. `lib/sign-in.db.test.ts` drives each refusal.
 
 Customers CAN submit tickets. No invoicing -- export time entries for external billing.
 

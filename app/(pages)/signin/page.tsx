@@ -17,13 +17,11 @@ function SignInContent() {
   useEffect(() => {
     const errorParam = searchParams.get('error')
     if (errorParam) {
-      if (errorParam === 'personal_gmail') {
-        setError('Personal Gmail accounts are not allowed. Please sign in with a Google Workspace account.')
-      } else if (errorParam === 'access_denied') {
-        setError('Access was denied. Please try again.')
-      } else {
-        setError('An error occurred during sign in. Please try again.')
-      }
+      // One message for every refusal (wrong account, a sign-in method the
+      // account does not use, a suspended account): it never says which.
+      setError(errorParam === 'access_denied'
+        ? 'Access was denied. Please try again.'
+        : 'Sign-in was refused. Use the way you normally sign in, or ask your administrator.')
     }
   }, [searchParams])
 

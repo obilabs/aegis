@@ -9,7 +9,7 @@
  * AEGIS_TEST_DATABASE_URL names (a throwaway one in CI). Runs only when
  * AEGIS_TEST_DATABASE_URL is set.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createHmac, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -117,7 +117,9 @@ suite('sign-in on core 0.7.0 (database, Better Auth handler)', () => {
     process.env.BETTER_AUTH_SECRET = SECRET
     process.env.BETTER_AUTH_URL = ORIGIN
     process.env.ALLOW_REGISTRATION = 'true'
-    delete process.env.GOOGLE_CLIENT_ID
+    // Google is configured; its token endpoint is answered by googleToken below.
+    process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com'
+    process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-value'
     auth = (await import('./auth')).auth
 
     const { grantBootstrapOwner, syncBuiltInRoles } = await import('./role-store')
@@ -305,5 +307,163 @@ suite('sign-in on core 0.7.0 (database, Better Auth handler)', () => {
     const again = await signIn('sam@signin.test', PASSWORD, '203.0.113.91')
     expect(again.status).toBe(401)
     expect(again.json?.message).toBe('Invalid email or password')
+  })
+
+  describe('Google for the organization domains (core 0.7.1)', () => {
+    /** The ID token Google's token endpoint answers with next (unsigned: Aegis reads, Google signed). */
+    let nextClaims: Record<string, unknown> = {}
+    const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+    const realFetch = globalThis.fetch
+
+    beforeAll(async () => {
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        if (u.startsWith('https://oauth2.googleapis.com/token')) {
+          const idToken = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
+            iss: 'https://accounts.google.com', aud: process.env.GOOGLE_CLIENT_ID, iat: 1, exp: 9999999999, ...nextClaims,
+          })}.c2ln`
+          return new Response(JSON.stringify({
+            access_token: 'google-access', id_token: idToken, expires_in: 3600, token_type: 'Bearer', scope: 'openid email profile',
+          }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        return realFetch(input, init)
+      })
+      // An existing password account at the domain, made before the rule.
+      await account('pam', 'pam@corp.test')
+      await db.query(
+        `INSERT INTO organization_domains (organization_id, domain, domain_type, allow_self_registration)
+         VALUES ($1, 'corp.test', 'internal', true), ($1, 'signin.test', 'internal', true)`,
+        [orgId],
+      )
+      await startupRule()
+    })
+
+    afterAll(() => { vi.unstubAllGlobals() })
+
+    /** "Sign in with Google" through Google's redirect; returns where Aegis sends the browser. */
+    async function viaGoogle(claims: Record<string, unknown>) {
+      nextClaims = claims
+      const start = await call('/sign-in/social', {
+        body: { provider: 'google', callbackURL: '/portal/dashboard', errorCallbackURL: '/signin' },
+      })
+      expect(start.status).toBe(200)
+      const state = new URL(start.json.url).searchParams.get('state')!
+      const stateCookie = start.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
+      const back = await call(`/callback/google?code=google-code&state=${encodeURIComponent(state)}`, {
+        headers: { cookie: stateCookie },
+      })
+      return { status: back.status, location: back.headers.get('location') ?? '', cookie: sessionCookie(back.headers) }
+    }
+
+    const workspace = (email: string) => ({ sub: `g-${email}`, email, email_verified: true, hd: email.split('@')[1], name: 'Gwen' })
+
+    it('makes one internal Google rule per organization domain, and running again changes nothing', async () => {
+      await startupRule()
+      const r = await db.query(
+        `SELECT d.domain, d.audience, p.provider_key FROM sign_in_domains d JOIN sign_in_providers p ON p.id = d.provider_id
+          WHERE d.organization_id = $1 AND d.domain IN ('corp.test', 'signin.test') ORDER BY d.domain`, [orgId],
+      )
+      expect(r.rows).toEqual([
+        { domain: 'corp.test', audience: 'internal', provider_key: 'google' },
+        { domain: 'signin.test', audience: 'internal', provider_key: 'google' },
+      ])
+    })
+
+    it('a staff member signs up with Google, signs out, signs in with Google again, and stays pinned to Google', async () => {
+      const first = await viaGoogle(workspace('gwen@corp.test'))
+      expect(first.status).toBe(302)
+      expect(first.location).toContain('/portal/dashboard')
+      expect(first.cookie).toBeTruthy()
+      const a = await db.query(
+        `SELECT a.id, p.provider_key, pe.person_type FROM accounts a
+           JOIN sign_in_providers p ON p.id = a.sign_in_provider_id JOIN people pe ON pe.id = a.person_id
+          WHERE a.email = 'gwen@corp.test'`,
+      )
+      expect(a.rows).toHaveLength(1)
+      expect(a.rows[0]).toMatchObject({ provider_key: 'google', person_type: 'staff' })
+      ids.gwen = a.rows[0].id
+
+      expect((await call('/sign-out', { body: {}, headers: { cookie: first.cookie! } })).status).toBe(200)
+      expect(await live(ids.gwen)).toBe(0)
+
+      const again = await viaGoogle(workspace('gwen@corp.test'))
+      expect(again.status).toBe(302)
+      expect(again.location).toContain('/portal/dashboard')
+      expect((await call('/get-session', { headers: { cookie: again.cookie! } })).json?.user?.id).toBe(ids.gwen)
+      const links = await db.query(`SELECT provider_id FROM auth_accounts WHERE account_id = $1`, [ids.gwen])
+      expect(links.rows).toEqual([{ provider_id: 'google' }])
+      expect(await pinnedKey(ids.gwen)).toBe('google')
+    })
+
+    it('the Google staff member is refused a password and a passkey', async () => {
+      const pw = await signIn('gwen@corp.test', PASSWORD, '192.0.2.80')
+      expect(pw.status).toBe(401)
+      expect(pw.json?.message).toBe('Invalid email or password')
+      const g = await viaGoogle(workspace('gwen@corp.test'))
+      const reg = await call('/passkey/generate-register-options', { headers: { cookie: g.cookie! } })
+      expect(reg.status).toBe(403)
+      await expect(db.query(
+        `INSERT INTO passkeys (account_id, public_key, credential_id, counter, device_type, backed_up)
+         VALUES ($1, 'k', 'c-gwen', 0, 'singleDevice', false)`, [ids.gwen],
+      )).rejects.toThrow()
+    })
+
+    it('a Google account at the internal domain without that hosted domain, or unverified, is refused and nobody is made', async () => {
+      for (const claims of [
+        { sub: 'g-no-hd', email: 'mal@corp.test', email_verified: true, name: 'Mal' },
+        { sub: 'g-other-hd', email: 'mal@corp.test', email_verified: true, hd: 'elsewhere.test', name: 'Mal' },
+        { sub: 'g-unverified', email: 'mal@corp.test', email_verified: false, hd: 'corp.test', name: 'Mal' },
+      ]) {
+        const r = await viaGoogle(claims)
+        expect(r.status).toBe(302)
+        expect(r.location).toContain('/signin')
+        expect(r.location).toContain('error=')
+        expect(r.cookie).toBeNull()
+      }
+      // The same hosted-domain mismatch for someone who already has an account.
+      const g = await viaGoogle({ ...workspace('gwen@corp.test'), hd: undefined })
+      expect(g.location).toContain('/signin')
+      expect(g.cookie).toBeNull()
+      const made = await db.query(`SELECT count(*)::int AS n FROM accounts WHERE email = 'mal@corp.test'`)
+      expect(made.rows[0].n).toBe(0)
+    })
+
+    it('existing password accounts at the domain keep their password, the setup owner included', async () => {
+      expect(await pinnedKey(ids.pam)).toBe('credential')
+      expect((await signIn('pam@corp.test', PASSWORD, '192.0.2.81')).status).toBe(200)
+      expect(await pinnedKey(ownerId)).toBe('credential')
+      expect((await signIn('olive@signin.test', PASSWORD, '192.0.2.82')).status).toBe(200)
+    })
+
+    it('an invitation at a Google domain is active at once and has no password link', async () => {
+      const o = await signIn('olive@signin.test', PASSWORD, '192.0.2.83')
+      const { POST } = await import('@/app/api/v1/accounts/invitations/route')
+      const res = await POST(new Request(`${ORIGIN}/api/v1/accounts/invitations`, {
+        method: 'POST',
+        headers: { cookie: sessionCookie(o.headers)!, origin: ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'ivy@corp.test', first_name: 'Ivy', last_name: 'Example', person_type: 'staff' }),
+      }) as never)
+      expect(res.status).toBe(201)
+      const body = (await res.json()).data
+      expect(body).toMatchObject({ sign_in_with: 'google', set_password_url: null })
+      const a = await db.query(
+        `SELECT a.status, p.provider_key FROM accounts a JOIN sign_in_providers p ON p.id = a.sign_in_provider_id
+          WHERE a.email = 'ivy@corp.test'`,
+      )
+      expect(a.rows[0]).toEqual({ status: 'active', provider_key: 'google' })
+    })
+
+    /** What startup and setup run (in a transaction, as they do). */
+    async function startupRule() {
+      const { ensureGoogleProvider } = await import('./sign-in')
+      await db.query('BEGIN')
+      await ensureGoogleProvider(db, orgId)
+      await db.query('COMMIT')
+    }
+
+    async function pinnedKey(accountId: string) {
+      const { pinnedProviderKey } = await import('./sign-in')
+      return pinnedProviderKey(db, accountId)
+    }
   })
 })
