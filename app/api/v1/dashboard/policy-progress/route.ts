@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
        WHERE a.organization_id = $1
          AND a.requires_acknowledgment = true
          AND a.status = 'published'
-         AND a.is_deleted = false
+         AND a.deleted_at IS NULL
          AND kb_article_owes(a.id, $2) = true`,
       [orgId, userId]
     )
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
        WHERE a.organization_id = $1
          AND a.requires_acknowledgment = true
          AND a.status = 'published'
-         AND a.is_deleted = false
+         AND a.deleted_at IS NULL
          AND kb_article_owes(a.id, $2) = true
          AND ack.user_id = $2
          AND ack.article_version >= a.content_version
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
        WHERE a.organization_id = $1
          AND a.requires_acknowledgment = true
          AND a.status = 'published'
-         AND a.is_deleted = false
+         AND a.deleted_at IS NULL
          AND kb_article_owes(a.id, $2) = true
          AND NOT EXISTS (
            SELECT 1 FROM kb_article_acknowledgments ack

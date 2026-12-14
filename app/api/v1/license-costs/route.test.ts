@@ -50,9 +50,9 @@ const titles: Record<string, string> = {
   [C.fay]: 'Sales Rep', [C.abe]: 'Engineer', [C.hal]: 'Head of Engineering', [C.xia]: 'Engineer',
 }
 const departments = [
-  { id: D.eng, name: 'Engineering', parent_id: null, head_contact_id: C.hal },
-  { id: D.sales, name: 'Sales', parent_id: null, head_contact_id: null },
-  { id: D.platform, name: 'Platform', parent_id: D.eng, head_contact_id: null },
+  { id: D.eng, name: 'Engineering', parent_id: null, head_id: C.hal },
+  { id: D.sales, name: 'Sales', parent_id: null, head_id: null },
+  { id: D.platform, name: 'Platform', parent_id: D.eng, head_id: null },
 ]
 const license = {
   [L.m365]: { license_name: 'Business Standard', service_id: S.m365, service_name: 'Microsoft 365', cost: '12.50', currency_code: 'USD', billing_period: 'month' },
@@ -110,7 +110,7 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
       .map(p => ({
         id: p.id, department_id: p.department_id,
         department_name: departments.find(d => d.id === p.department_id)?.name ?? null,
-        job_title_id: null, job_title: titles[p.id] ?? null,
+        job_title_id: null, job_title_name: titles[p.id] ?? null,
       }))
     return { rows, rowCount: rows.length }
   }
@@ -118,7 +118,7 @@ async function fakeQuery(sql: string, params: unknown[] = []) {
     const ids = params[1] as string[]
     const rows = people.filter(p => ids.includes(p.id)).map(p => ({
       id: p.id, name: p.first, email: null, former: p.former, department_id: p.department_id,
-      department_name: departments.find(d => d.id === p.department_id)?.name ?? null, job_title: null,
+      department_name: departments.find(d => d.id === p.department_id)?.name ?? null, job_title_name: null,
     }))
     return { rows, rowCount: rows.length }
   }

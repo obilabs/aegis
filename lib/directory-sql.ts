@@ -6,7 +6,7 @@
  *   personSelect({ showAccount })  one person; add `WHERE ...` on `p`
  *   COMPANY_SELECT                 one company; add `WHERE ...` on `c`
  *   DEPARTMENT_SELECT              one department; add `WHERE ...` on `d`
- *   JOB_TITLE_COLUMNS              core `jobTitle` columns of job_titles
+ *   JOB_TITLE_COLUMNS              core job title columns of job_titles
  *
  * Derived figures (ticket, asset and people counts) are never part of these
  * shapes: they come from the Aegis counts endpoints beside the lists.
@@ -73,5 +73,5 @@ export const DEPARTMENT_SELECT = `
     LEFT JOIN people h ON h.id = d.head_id
     LEFT JOIN cost_centers cc ON cc.id = d.cost_center_id`
 
-/** Core `jobTitle`: the job_titles columns /api/v1/job-titles replies with. */
+/** Core job title: the job_titles columns /api/v1/job-titles replies with. */
 export const JOB_TITLE_COLUMNS = 'id, name, description, is_active, created_at, updated_at'

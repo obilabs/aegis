@@ -100,10 +100,10 @@ export default function JobTitlesPage() {
     }
   }
 
-  const fetchEntitlements = async (jobTitleId: string) => {
+  const fetchEntitlements = async (job_title_id: string) => {
     setLoadingEntitlements(true)
     try {
-      setEntitlements(await apiAll<Entitlement>(`/api/v1/job-titles/${jobTitleId}/entitlements`))
+      setEntitlements(await apiAll<Entitlement>(`/api/v1/job-titles/${job_title_id}/entitlements`))
     } catch (error) {
       console.error('Error fetching entitlements:', error)
     } finally {

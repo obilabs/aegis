@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { apiAll } from '@/lib/api-client'
 import {
-  contactTypeOf, countsOrNull,
-  type Company, type CompanyType, type ContactType, type Person, type TicketCounts,
+  personKindOf, countsOrNull,
+  type Company, type CompanyType, type PersonKind, type Person, type TicketCounts,
 } from '@/lib/directory-client'
 
 /** A person as this list shows them (core person plus the derived figures). */
@@ -17,7 +17,7 @@ interface Contact {
   title?: string
   department?: string
   company_name?: string
-  contact_type: ContactType
+  person_kind: PersonKind
   is_primary: boolean
   is_technical: boolean
   is_billing: boolean
@@ -29,7 +29,7 @@ interface Contact {
   created_at: string
 }
 
-type FilterType = 'all' | ContactType
+type FilterType = 'all' | PersonKind
 
 function toContact(
   p: Person,
@@ -44,7 +44,7 @@ function toContact(
     title: p.job_title_name ?? undefined,
     department: p.department_name ?? undefined,
     company_name: p.company_name ?? undefined,
-    contact_type: contactTypeOf(p, companyTypes),
+    person_kind: personKindOf(p, companyTypes),
     is_primary: p.is_primary_contact,
     is_technical: p.is_technical_contact,
     is_billing: p.is_billing_contact,
@@ -121,7 +121,7 @@ export default function ContactsPage() {
   }
 
   const filteredContacts = contacts.filter(contact => {
-    if (typeFilter !== 'all' && contact.contact_type !== typeFilter) return false
+    if (typeFilter !== 'all' && contact.person_kind !== typeFilter) return false
     if (departmentFilter !== 'all' && contact.department !== departmentFilter) return false
     if (searchQuery) {
       const query = searchQuery.toLowerCase()
@@ -138,10 +138,10 @@ export default function ContactsPage() {
 
   const typeCounts = {
     all: contacts.length,
-    employee: contacts.filter(c => c.contact_type === 'employee').length,
-    customer: contacts.filter(c => c.contact_type === 'customer').length,
-    vendor: contacts.filter(c => c.contact_type === 'vendor').length,
-    partner: contacts.filter(c => c.contact_type === 'partner').length,
+    employee: contacts.filter(c => c.person_kind === 'employee').length,
+    customer: contacts.filter(c => c.person_kind === 'customer').length,
+    vendor: contacts.filter(c => c.person_kind === 'vendor').length,
+    partner: contacts.filter(c => c.person_kind === 'partner').length,
   }
 
   const formatTimeAgo = (dateString?: string) => {
@@ -300,8 +300,8 @@ export default function ContactsPage() {
                 </div>
                 <p className="text-xs text-slate-500 truncate mt-0.5">{contact.title}</p>
                 <div className="flex items-center gap-2 mt-1">
-                  <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded capitalize ${getTypeColor(contact.contact_type)}`}>
-                    {contact.contact_type}
+                  <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded capitalize ${getTypeColor(contact.person_kind)}`}>
+                    {contact.person_kind}
                   </span>
                   {contact.is_technical && (
                     <span className="px-1.5 py-0.5 text-[10px] font-medium bg-slate-700 text-slate-400 rounded">Technical</span>

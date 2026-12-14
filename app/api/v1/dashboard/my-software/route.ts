@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
         FROM accounts u
         JOIN item_links il ON il.organization_id = u.organization_id AND il.a_type = 'contact'
                           AND il.a_id = u.person_id AND il.b_type = 'license' AND il.role = 'license_holder'
-        JOIN service_licenses l ON l.id = il.b_id AND l.is_active
+        JOIN licenses l ON l.id = il.b_id AND l.is_active
         JOIN services s ON s.id = l.service_id AND s.is_active
        WHERE u.id = $1 AND u.organization_id = $2
        ORDER BY lower(s.name), lower(l.name)

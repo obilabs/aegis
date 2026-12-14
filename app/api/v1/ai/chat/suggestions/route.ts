@@ -4,7 +4,7 @@ import { pool } from '@/lib/db'
 import { getAuthContext } from '@/lib/org'
 
 /**
- * GET /api/ai/chat/suggestions
+ * GET /api/v1/ai/chat/suggestions
  * Returns contextual chat suggestions derived from real data:
  * 1. User's recent ticket subjects (personalized)
  * 2. Most-viewed KB articles (org-wide popular topics)
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       `SELECT a.title FROM kb_articles a
        WHERE a.organization_id = $1
          AND a.status = 'published'
-         AND a.is_deleted = false
+         AND a.deleted_at IS NULL
          AND a.view_count > 0
          AND a.visibility IN ('public', 'authenticated')
        ORDER BY a.view_count DESC

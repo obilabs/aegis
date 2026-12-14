@@ -85,10 +85,10 @@ export async function POST(
   const target = await queryOne<{
     id: string
     key_type: string
-    is_revoked: boolean
+    revoked_at: string | null
     name: string
   }>(
-    `SELECT id, key_type, (revoked_at IS NOT NULL) AS is_revoked, name
+    `SELECT id, key_type, revoked_at, name
        FROM api_keys
       WHERE id = $1 AND organization_id = $2`,
     [pairingKeyId, orgId],
@@ -99,7 +99,7 @@ export async function POST(
   if (target.key_type !== 'mtp_pairing') {
     return fail(400, 'invalid_request', 'Cascade revoke only applies to Aegis MTP pairing keys', { key_type: target.key_type })
   }
-  if (target.is_revoked) {
+  if (target.revoked_at) {
     return fail(409, 'conflict', 'Pairing key is already revoked', { kind: 'already_revoked' })
   }
 

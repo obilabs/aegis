@@ -22,7 +22,7 @@ const client = {
   query: vi.fn(async (sql: string, params?: unknown[]) => {
     calls.push({ sql, params })
     if (/FROM service_requests sr/.test(sql)) return { rows: state.request ? [state.request] : [], rowCount: state.request ? 1 : 0 }
-    if (/FROM service_licenses l\s+WHERE l.organization_id = \$1 AND l.service_id = \$2 AND l.id = \$3/.test(sql)) {
+    if (/FROM licenses l\s+WHERE l.organization_id = \$1 AND l.service_id = \$2 AND l.id = \$3/.test(sql)) {
       return { rows: state.license ? [state.license] : [], rowCount: state.license ? 1 : 0 }
     }
     if (/il.a_id = \$2\s/.test(sql) && /l.service_id = \$3/.test(sql)) return { rows: state.held, rowCount: state.held.length }

@@ -31,7 +31,7 @@ export async function GET(
   const doc = await queryOne(
     `SELECT d.id FROM documents d
      LEFT JOIN folders f ON d.folder_id = f.id
-     WHERE d.id = $1 AND d.organization_id = $2 AND d.is_deleted = false ${folder.clause}`,
+     WHERE d.id = $1 AND d.organization_id = $2 AND d.deleted_at IS NULL ${folder.clause}`,
     [id, orgId, ...folder.params]
   )
   if (!doc) {
@@ -71,7 +71,7 @@ export async function POST(
 
   // Verify document exists and belongs to org
   const doc = await queryOne(
-    'SELECT id FROM documents WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+    'SELECT id FROM documents WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
     [id, orgId]
   )
   if (!doc) {

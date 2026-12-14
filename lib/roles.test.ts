@@ -75,8 +75,8 @@ describe('permission names', () => {
     expect(GRANTABLE_PERMISSIONS.filter(p => !checked.has(p))).toEqual([])
   })
 
-  it('an API key scope must be a core name: users:read is refused, people:read accepted', () => {
-    expect(AegisPermissionSchema.safeParse('users:read').success).toBe(false)
+  it('an API key scope must be a core name: users:read is refused, people:read accepted', () => { // vocabulary-allow: the retired name, quoted to refuse it
+    expect(AegisPermissionSchema.safeParse('users:read').success).toBe(false) // vocabulary-allow: the retired name, quoted to refuse it
     expect(AegisPermissionSchema.safeParse('people:read').success).toBe(true)
   })
 

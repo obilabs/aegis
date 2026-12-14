@@ -3,7 +3,7 @@ import { isAdminRequest } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { logAuditOnClient, getClientIp } from '@/lib/audit'
 import { erasePerson, erasureRefusal } from '@/lib/person-erasure'
-import { contactTypeSql } from '@/lib/people-sql'
+import { personKindSql } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { fail, ok, refuse, serverError } from '@/lib/api-reply'
@@ -43,9 +43,9 @@ export async function POST(request: NextRequest) {
     }
 
     const found = await pool.query(
-      `SELECT p.id, (p.deleted_at IS NOT NULL) AS is_deleted,
+      `SELECT p.id, p.deleted_at,
               COALESCE(d.legal_hold, false) AS legal_hold,
-              ${contactTypeSql('p', 'co')} AS contact_type
+              ${personKindSql('p', 'co')} AS person_kind
          FROM people p
          LEFT JOIN companies co ON co.id = p.company_id
          LEFT JOIN aegis_person_details d ON d.person_id = p.id
@@ -53,11 +53,11 @@ export async function POST(request: NextRequest) {
       [parsed.data.ids, orgId]
     )
 
-    const blocked = found.rows.filter((c: any) => !c.is_deleted || c.legal_hold)
+    const blocked = found.rows.filter((c: any) => !c.deleted_at || c.legal_hold)
     if (blocked.length > 0) {
       return fail(409, 'conflict', 'Some contacts cannot be erased', { blocked: blocked.map((c: any) => ({
           id: c.id,
-          reason: !c.is_deleted ? 'not deleted' : 'legal hold',
+          reason: !c.deleted_at ? 'not deleted' : 'legal hold',
         })) })
     }
 
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
           entityName: 'Deleted user',
           actorEmail: session.user.email ?? null,
           newValues: {
-            contact_type: contact.contact_type,
+            person_kind: contact.person_kind,
             removed: erased.removed,
             core_audit_log_id: erased.audit_log_id,
             batch_size: found.rows.length,

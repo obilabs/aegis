@@ -1,6 +1,6 @@
 /**
  * GET /api/v1/assets is one list for the portal and for integrations
- * (/api/portal/assets merged into it):
+ * (the portal's assets list merged into it):
  *
  *   - a browser session gets the portal's check, staff only;
  *   - a key still needs assets:read, and gets the fields it always had;

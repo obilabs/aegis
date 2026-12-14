@@ -28,8 +28,8 @@ export async function GET(request: NextRequest) {
   if (q instanceof NextResponse) return q
   const { rows } = await pool.query(
     `SELECT c.id, c.name, c.slug, c.description, c.icon, c.is_system, c.sort_order, c.parent_id,
-            COUNT(a.id) FILTER (WHERE a.is_deleted = false)::int AS article_count,
-            COUNT(a.id) FILTER (WHERE a.is_deleted = false AND a.status = 'published')::int AS published_count
+            COUNT(a.id) FILTER (WHERE a.deleted_at IS NULL)::int AS article_count,
+            COUNT(a.id) FILTER (WHERE a.deleted_at IS NULL AND a.status = 'published')::int AS published_count
        FROM kb_categories c
        LEFT JOIN kb_articles a ON a.category_id = c.id AND a.organization_id = c.organization_id
       WHERE c.organization_id = $1

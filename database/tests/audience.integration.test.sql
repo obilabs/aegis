@@ -166,8 +166,8 @@ BEGIN
   INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind) VALUES
     (v_org_id, 'TEST tgt-empty', 'audtest-tgt-empty', 'x', 'x', 'published', true, 'policy', 'targeted');
 
-  INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind, is_deleted) VALUES
-    (v_org_id, 'TEST internal-deleted', 'audtest-int-del', 'x', 'x', 'published', true, 'policy', 'internal', true);
+  INSERT INTO kb_articles (organization_id, title, slug, content, content_plain, status, requires_acknowledgment, article_type, required_for_audience_kind, deleted_at) VALUES
+    (v_org_id, 'TEST internal-deleted', 'audtest-int-del', 'x', 'x', 'published', true, 'policy', 'internal', now());
 
   SELECT id INTO v_art_none              FROM kb_articles WHERE slug = 'audtest-none';
   SELECT id INTO v_art_internal          FROM kb_articles WHERE slug = 'audtest-internal';
@@ -203,7 +203,7 @@ BEGIN
 
   -- T03: 'targeted' by role
   ASSERT kb_article_owes(v_art_targeted_role, v_emp_role_a)  = true,  'T03a: targeted role match (employee)';
-  ASSERT kb_article_owes(v_art_targeted_role, v_cust_role_a) = true,  'T03b: targeted role match (customer with same role) — targeted does not filter by contact_type';
+  ASSERT kb_article_owes(v_art_targeted_role, v_cust_role_a) = true,  'T03b: targeted role match (customer with same role) — targeted does not filter by person type';
   ASSERT kb_article_owes(v_art_targeted_role, v_emp_role_b)  = false, 'T03c: targeted role mismatch (different role)';
   ASSERT kb_article_owes(v_art_targeted_role, v_emp_no_role) = false, 'T03d: targeted role mismatch (no role)';
 
@@ -212,9 +212,9 @@ BEGIN
   ASSERT kb_article_owes(v_art_targeted_dept, v_emp_role_b)  = false, 'T04b: targeted dept mismatch';
   ASSERT kb_article_owes(v_art_targeted_dept, v_emp_no_role) = false, 'T04c: targeted dept mismatch (no dept)';
 
-  -- T05: 'targeted' by job_title / employment_type / company / location
-  ASSERT kb_article_owes(v_art_targeted_jt,       v_emp_company_a) = true,  'T05a: targeted job_title match';
-  ASSERT kb_article_owes(v_art_targeted_jt,       v_emp_role_a)    = false, 'T05b: targeted job_title mismatch';
+  -- T05: 'targeted' by job title / employment_type / company / location
+  ASSERT kb_article_owes(v_art_targeted_jt,       v_emp_company_a) = true,  'T05a: targeted job title match';
+  ASSERT kb_article_owes(v_art_targeted_jt,       v_emp_role_a)    = false, 'T05b: targeted job title mismatch';
   ASSERT kb_article_owes(v_art_targeted_et,       v_emp_company_a) = true,  'T05c: targeted employment_type match';
   ASSERT kb_article_owes(v_art_targeted_company,  v_cust_role_a)   = true,  'T05d: targeted company match (only a contact has a company)';
   ASSERT kb_article_owes(v_art_targeted_company,  v_emp_role_a)    = false, 'T05e: targeted company mismatch';

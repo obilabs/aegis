@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
         COALESCE(SUM(a.purchase_cost), 0)::numeric AS total_value
        FROM assets a
        LEFT JOIN asset_types at ON a.type_id = at.id
-       WHERE a.organization_id = $1 AND a.is_deleted = false
+       WHERE a.organization_id = $1 AND a.deleted_at IS NULL
        GROUP BY at.name
        ORDER BY count DESC`,
       [orgId]
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     const byStatus = await query(
       `SELECT COALESCE(a.status, 'unknown') AS status, COUNT(*)::int AS count
        FROM assets a
-       WHERE a.organization_id = $1 AND a.is_deleted = false
+       WHERE a.organization_id = $1 AND a.deleted_at IS NULL
        GROUP BY a.status
        ORDER BY count DESC`,
       [orgId]
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       `SELECT COALESCE(c.name, 'Unassigned') AS company, COUNT(*)::int AS count
        FROM assets a
        LEFT JOIN companies c ON a.company_id = c.id
-       WHERE a.organization_id = $1 AND a.is_deleted = false
+       WHERE a.organization_id = $1 AND a.deleted_at IS NULL
        GROUP BY c.name
        ORDER BY count DESC
        LIMIT 20`,
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
         COUNT(*) FILTER (WHERE a.warranty_expire < NOW())::int AS warranty_expired,
         COUNT(*) FILTER (WHERE a.warranty_expire BETWEEN NOW() AND NOW() + interval '30 days')::int AS warranty_expiring
        FROM assets a
-       WHERE a.organization_id = $1 AND a.is_deleted = false`,
+       WHERE a.organization_id = $1 AND a.deleted_at IS NULL`,
       [orgId]
     )
 

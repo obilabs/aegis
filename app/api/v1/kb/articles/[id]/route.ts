@@ -71,7 +71,7 @@ export async function GET(
   }
 
   const result = await pool.query(
-    `SELECT * FROM kb_articles WHERE id = $1 AND organization_id = $2 AND is_deleted = false`,
+    `SELECT * FROM kb_articles WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
     [id, orgId]
   )
   if (result.rows.length === 0) {
@@ -132,7 +132,7 @@ export async function PUT(
     const existing = await pool.query(
       `SELECT id, author_id, article_type, assessment_dsl, passing_score, slug, status, category_id, content_format
          FROM kb_articles
-        WHERE id = $1 AND organization_id = $2 AND is_deleted = false`,
+        WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
       [id, orgId]
     )
     if (existing.rows.length === 0) {
@@ -187,7 +187,7 @@ export async function PUT(
     if (data.slug && data.slug !== current.slug) {
       const dup = await pool.query(
         `SELECT id FROM kb_articles
-          WHERE organization_id = $1 AND slug = $2 AND id <> $3 AND is_deleted = false`,
+          WHERE organization_id = $1 AND slug = $2 AND id <> $3 AND deleted_at IS NULL`,
         [orgId, data.slug, id]
       )
       if (dup.rows.length > 0) {
@@ -291,7 +291,7 @@ export async function PUT(
 
     const sql = `
       UPDATE kb_articles SET ${sets.join(', ')}
-       WHERE id = $${p++} AND organization_id = $${p++} AND is_deleted = false
+       WHERE id = $${p++} AND organization_id = $${p++} AND deleted_at IS NULL
        RETURNING id, title, slug, status, article_type, assessment_hash, updated_at
     `
     const result = await pool.query(sql, values)
@@ -319,7 +319,7 @@ export async function PUT(
 
 /**
  * DELETE /api/v1/kb/articles/[id]
- * Soft delete — sets is_deleted = true. Same RBAC as PUT.
+ * Soft delete: sets deleted_at. Same RBAC as PUT.
  */
 export async function DELETE(
   request: NextRequest,
@@ -342,7 +342,7 @@ export async function DELETE(
   try {
     const existing = await pool.query(
       `SELECT id, author_id FROM kb_articles
-        WHERE id = $1 AND organization_id = $2 AND is_deleted = false`,
+        WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
       [id, orgId]
     )
     if (existing.rows.length === 0) {
@@ -354,7 +354,7 @@ export async function DELETE(
     }
 
     await pool.query(
-      `UPDATE kb_articles SET is_deleted = true, updated_at = NOW()
+      `UPDATE kb_articles SET deleted_at = NOW(), updated_at = NOW()
         WHERE id = $1 AND organization_id = $2`,
       [id, orgId]
     )

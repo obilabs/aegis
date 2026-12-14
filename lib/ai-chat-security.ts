@@ -279,7 +279,7 @@ export async function searchKnowledgeBase(
        LEFT JOIN kb_categories cat ON kb.category_id = cat.id
        WHERE kb.organization_id = $1
          AND kb.status = 'published'
-         AND kb.is_deleted = false
+         AND kb.deleted_at IS NULL
          AND kb.visibility = ANY($2)
          AND (
            kb.title ILIKE '%' || $3 || '%'

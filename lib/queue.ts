@@ -350,7 +350,7 @@ export async function queueBulkEmbedding(organizationId: string): Promise<{ queu
   const articles = await dbPool.query(
     `SELECT id FROM kb_articles
      WHERE organization_id = $1
-       AND is_deleted = false
+       AND deleted_at IS NULL
        AND status = 'published'
        AND (embedding_status IS NULL OR embedding_status IN ('pending', 'failed', 'stale'))
      ORDER BY view_count DESC`,
@@ -365,7 +365,7 @@ export async function queueBulkEmbedding(organizationId: string): Promise<{ queu
   const tickets = await dbPool.query(
     `SELECT id FROM tickets
      WHERE organization_id = $1
-       AND is_deleted = false
+       AND deleted_at IS NULL
        AND (embedding_status IS NULL OR embedding_status IN ('pending', 'failed', 'stale'))
      ORDER BY created_at DESC
      LIMIT 1000`,

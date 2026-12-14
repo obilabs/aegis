@@ -151,7 +151,7 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
           SELECT t.id FROM tickets t
           JOIN ticket_statuses ts ON t.status_id = ts.id
           WHERE t.organization_id = $1
-            AND t.is_deleted = true
+            AND t.deleted_at IS NOT NULL
             AND t.legal_hold = false
             AND t.deleted_at < NOW() - make_interval(days => $2)
             AND ts.name NOT IN ('Closed', 'Resolved')
@@ -161,7 +161,7 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
         query = `
           SELECT id FROM tickets
           WHERE organization_id = $1
-            AND is_deleted = true
+            AND deleted_at IS NOT NULL
             AND legal_hold = false
             AND deleted_at < NOW() - make_interval(days => $2)
           ORDER BY deleted_at ASC
@@ -173,7 +173,7 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
       query = `
         SELECT id FROM assets
         WHERE organization_id = $1
-          AND is_deleted = true
+          AND deleted_at IS NOT NULL
           AND legal_hold = false
           AND deleted_at < NOW() - make_interval(days => $2)
         ORDER BY deleted_at ASC
@@ -184,7 +184,7 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
       query = `
         SELECT id FROM credentials
         WHERE organization_id = $1
-          AND is_deleted = true
+          AND deleted_at IS NOT NULL
           AND legal_hold = false
           AND deleted_at < NOW() - make_interval(days => $2)
         ORDER BY deleted_at ASC
@@ -195,7 +195,7 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
       query = `
         SELECT id FROM kb_articles
         WHERE organization_id = $1
-          AND is_deleted = true
+          AND deleted_at IS NOT NULL
           AND legal_hold = false
           AND deleted_at < NOW() - make_interval(days => $2)
         ORDER BY deleted_at ASC
@@ -206,7 +206,7 @@ async function purgeEntityType(policy: RetentionPolicy): Promise<void> {
       query = `
         SELECT id FROM documents
         WHERE organization_id = $1
-          AND is_deleted = true
+          AND deleted_at IS NOT NULL
           AND legal_hold = false
           AND deleted_at < NOW() - make_interval(days => $2)
         ORDER BY deleted_at ASC

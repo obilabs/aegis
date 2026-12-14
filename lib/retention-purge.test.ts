@@ -223,7 +223,7 @@ describe('runRetentionPurge', () => {
     query.mockImplementation(async (sql: string) => {
       if (sql.includes('FROM data_retention_policies')) return { rows: [POLICY], rowCount: 1 }
       if (sql.includes('FROM assets')) return { rows: [{ id: 'c-1' }], rowCount: 1 }
-      throw new Error('audit_log is unreachable')
+      throw new Error('audit_logs is unreachable')
     })
     connect.mockResolvedValue(mockClient({ deleted: 1, failAuditInsert: true }).client)
 

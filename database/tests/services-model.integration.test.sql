@@ -2,7 +2,7 @@
 --
 --   T01  services: name unique per organization (any case), kind and request
 --        handling checked, vendor a company that cannot be deleted from under it
---   T02  service_licenses: cost >= 0, seats >= 0 or not counted, billing
+--   T02  licenses: cost >= 0, seats >= 0 or not counted, billing
 --        period checked, a service with licenses or applications cannot be
 --        deleted; an application must belong to a service
 --   T03  people roles: one service owner per service, many license holders,
@@ -37,9 +37,9 @@ BEGIN
   c3 := pg_temp.t_person(o, 'Three');
   INSERT INTO services (organization_id, name, kind, vendor_id) VALUES (o, 'Mail', 'cloud', vend) RETURNING id INTO s;
   INSERT INTO services (organization_id, name) VALUES (o, 'Payroll') RETURNING id INTO s2;
-  INSERT INTO service_licenses (organization_id, service_id, name, cost, currency_code, billing_period, seat_count)
+  INSERT INTO licenses (organization_id, service_id, name, cost, currency_code, billing_period, seat_count)
     VALUES (o, s, 'Standard', 6, 'USD', 'month', 2) RETURNING id INTO l;
-  INSERT INTO service_licenses (organization_id, service_id, name) VALUES (o, s, 'Kiosk') RETURNING id INTO l2;
+  INSERT INTO licenses (organization_id, service_id, name) VALUES (o, s, 'Kiosk') RETURNING id INTO l2;
   INSERT INTO sv_fx VALUES ('org', o), ('org2', o2), ('vend', vend), ('c1', c1), ('c2', c2), ('c3', c3),
     ('s', s), ('s2', s2), ('l', l), ('l2', l2);
 END $$;
@@ -73,16 +73,16 @@ END $$;
 DO $$
 DECLARE o uuid := pg_temp.sv_v('org'); s uuid := pg_temp.sv_v('s'); v_refused int := 0;
 BEGIN
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name, cost) VALUES (o, s, 'Negative', -1);
+  BEGIN INSERT INTO licenses (organization_id, service_id, name, cost) VALUES (o, s, 'Negative', -1);
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Minus seats', -1);
+  BEGIN INSERT INTO licenses (organization_id, service_id, name, seat_count) VALUES (o, s, 'Minus seats', -1);
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name, billing_period) VALUES (o, s, 'Weekly', 'week');
+  BEGIN INSERT INTO licenses (organization_id, service_id, name, billing_period) VALUES (o, s, 'Weekly', 'week');
   EXCEPTION WHEN check_violation THEN v_refused := v_refused + 1; END;
-  BEGIN INSERT INTO service_licenses (organization_id, service_id, name) VALUES (o, s, 'STANDARD');
+  BEGIN INSERT INTO licenses (organization_id, service_id, name) VALUES (o, s, 'STANDARD');
   EXCEPTION WHEN unique_violation THEN v_refused := v_refused + 1; END;
   BEGIN  -- a license of another organization's service
-    INSERT INTO service_licenses (organization_id, service_id, name) VALUES (pg_temp.sv_v('org2'), s, 'Cross');
+    INSERT INTO licenses (organization_id, service_id, name) VALUES (pg_temp.sv_v('org2'), s, 'Cross');
   EXCEPTION WHEN foreign_key_violation THEN v_refused := v_refused + 1; END;
   BEGIN INSERT INTO applications (organization_id, name) VALUES (o, 'No service');
   EXCEPTION WHEN not_null_violation THEN v_refused := v_refused + 1; END;
@@ -94,7 +94,7 @@ BEGIN
   BEGIN DELETE FROM services WHERE id = pg_temp.sv_v('s2');
     RAISE EXCEPTION 'T02: a service with an application was deleted';
   EXCEPTION WHEN foreign_key_violation THEN NULL; END;
-  ASSERT (SELECT cost FROM service_licenses WHERE id = pg_temp.sv_v('l2')) IS NULL, 'T02: a cost nobody entered is not null';
+  ASSERT (SELECT cost FROM licenses WHERE id = pg_temp.sv_v('l2')) IS NULL, 'T02: a cost nobody entered is not null';
   RAISE NOTICE 'T02 passed (licenses and applications checked)';
 END $$;
 
@@ -145,11 +145,11 @@ END $$;
 DO $$
 DECLARE o uuid := pg_temp.sv_v('org'); v_n int;
 BEGIN
-  DELETE FROM service_licenses WHERE id = pg_temp.sv_v('l');
+  DELETE FROM licenses WHERE id = pg_temp.sv_v('l');
   SELECT count(*) INTO v_n FROM item_links WHERE b_type = 'license' AND b_id = pg_temp.sv_v('l');
   ASSERT v_n = 0, 'T04: a deleted license kept its seats';
 
-  DELETE FROM service_licenses WHERE service_id = pg_temp.sv_v('s');
+  DELETE FROM licenses WHERE service_id = pg_temp.sv_v('s');
   DELETE FROM services WHERE id = pg_temp.sv_v('s');
   SELECT count(*) INTO v_n FROM item_links WHERE b_type = 'service' AND b_id = pg_temp.sv_v('s');
   ASSERT v_n = 0, 'T04: a deleted service kept its links';

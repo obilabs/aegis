@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
         AND a.article_type = 'training'
         AND a.status = 'published'
         AND a.assessment IS NOT NULL
-        AND (a.is_deleted IS NULL OR a.is_deleted = false)
+        AND a.deleted_at IS NULL
         AND kb_article_owes(a.id, $2) = true
       ORDER BY a.created_at ASC
       LIMIT 20

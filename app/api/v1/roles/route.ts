@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     is_system: boolean
     created_at: Date
     updated_at: Date
-    user_count: string
+    account_count: string
   }>(
     `SELECT
       r.id,
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
       r.created_at,
       r.updated_at,
       (SELECT COUNT(*) FROM account_roles ar JOIN accounts ac ON ac.id = ar.account_id
-        WHERE ar.role_id = r.id AND ac.status <> 'deleted')::text AS user_count
+        WHERE ar.role_id = r.id AND ac.status <> 'deleted')::text AS account_count
     FROM roles r
     WHERE r.organization_id = $1
     ORDER BY r.is_built_in DESC, r.name ASC`,
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
     description: r.description,
     permissions: parseRolePermissions(r.permissions),
     isSystem: r.is_system,
-    userCount: parseInt(r.user_count, 10),
+    accountCount: parseInt(r.account_count, 10),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   })), q)
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
         description: r.description,
         permissions: parseRolePermissions(r.permissions),
         isSystem: r.is_system,
-        userCount: 0,
+        accountCount: 0,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       },

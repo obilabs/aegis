@@ -43,7 +43,7 @@ export default async function EditKBArticlePage({
             required_for_roles, required_for_companies, required_for_locations,
             required_for_departments, required_for_job_titles, required_for_employment_types
        FROM kb_articles
-      WHERE organization_id = $1 AND slug = $2 AND is_deleted = false
+      WHERE organization_id = $1 AND slug = $2 AND deleted_at IS NULL
       LIMIT 1`,
     [orgId, articleSlug]
   )

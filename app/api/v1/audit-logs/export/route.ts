@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     const truncated = rows.length > EXPORT_LIMIT
     const csv = toCsv(rows.slice(0, EXPORT_LIMIT))
     logAudit({
-      orgId: ctx.orgId, userId: ctx.userId, action: 'audit_log.export', actionCategory: 'export',
+      orgId: ctx.orgId, userId: ctx.userId, action: 'audit_logs.export', actionCategory: 'export',
       entityType: 'audit_logs', entityName: `last ${days} days`,
       newValues: { days, rows: Math.min(rows.length, EXPORT_LIMIT), truncated },
       actorIp: getClientIp(request.headers),

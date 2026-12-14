@@ -13,13 +13,13 @@ interface LookupItem {
   [key: string]: any
 }
 
-type ContactType = 'employee' | 'customer' | 'vendor' | 'partner'
+type PersonKind = 'employee' | 'customer' | 'vendor' | 'partner'
 
 export default function NewContactPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [contactType, setContactType] = useState<ContactType>('employee')
+  const [personKind, setPersonKind] = useState<PersonKind>('employee')
 
   // Form fields
   const [firstName, setFirstName] = useState('')
@@ -32,9 +32,9 @@ export default function NewContactPage() {
   const [notes, setNotes] = useState('')
 
   // FK fields
-  const [departmentId, setDepartmentId] = useState<string | null>(null)
-  const [jobTitleId, setJobTitleId] = useState<string | null>(null)
-  const [locationId, setLocationId] = useState<string | null>(null)
+  const [department_id, setDepartmentId] = useState<string | null>(null)
+  const [job_title_id, setJobTitleId] = useState<string | null>(null)
+  const [location_id, setLocationId] = useState<string | null>(null)
   const [companyId, setCompanyId] = useState<string | null>(null)
 
   // Dropdown options
@@ -62,8 +62,8 @@ export default function NewContactPage() {
 
   useEffect(() => { fetchLookups() }, [fetchLookups])
 
-  const isEmployee = contactType === 'employee'
-  const needsCompany = ['customer', 'vendor', 'partner'].includes(contactType)
+  const isEmployee = personKind === 'employee'
+  const needsCompany = ['customer', 'vendor', 'partner'].includes(personKind)
 
 
   async function createIn(path: string, json: Record<string, string>) {
@@ -84,7 +84,7 @@ export default function NewContactPage() {
     setError('')
 
     // As before: staff need a department and a job title, a contact a company.
-    if (isEmployee && (!departmentId || !jobTitleId)) {
+    if (isEmployee && (!department_id || !job_title_id)) {
       setError('An employee needs a department and a job title.')
       setLoading(false)
       return
@@ -107,9 +107,9 @@ export default function NewContactPage() {
           email: email || null,
           work_phone: phone || null,
           mobile_phone: mobile || null,
-          department_id: isEmployee ? departmentId : null,
-          job_title_id: jobTitleId,
-          location_id: locationId,
+          department_id: isEmployee ? department_id : null,
+          job_title_id: job_title_id,
+          location_id: location_id,
           company_id: isEmployee ? null : companyId,
           is_primary_contact: isPrimary,
           is_vip: isVip,
@@ -157,9 +157,9 @@ export default function NewContactPage() {
               <button
                 key={type.value}
                 type="button"
-                onClick={() => setContactType(type.value)}
+                onClick={() => setPersonKind(type.value)}
                 className={`p-3 rounded-lg border text-left transition-all ${
-                  contactType === type.value
+                  personKind === type.value
                     ? type.color === 'blue' ? 'bg-blue-500/10 border-blue-500/50' :
                       type.color === 'emerald' ? 'bg-brand-500/10 border-brand-500/50' :
                       type.color === 'purple' ? 'bg-purple-500/10 border-purple-500/50' :
@@ -168,7 +168,7 @@ export default function NewContactPage() {
                 }`}
               >
                 <span className={`text-sm font-medium ${
-                  contactType === type.value
+                  personKind === type.value
                     ? type.color === 'blue' ? 'text-blue-400' :
                       type.color === 'emerald' ? 'text-brand-400' :
                       type.color === 'purple' ? 'text-purple-400' :
@@ -278,7 +278,7 @@ export default function NewContactPage() {
           {!isEmployee && (
             <InlineCreateDropdown
               label="Job Title"
-              value={jobTitleId}
+              value={job_title_id}
               onChange={setJobTitleId}
               items={jobTitles}
               placeholder="Select job title..."
@@ -298,7 +298,7 @@ export default function NewContactPage() {
             <InlineCreateDropdown
               label="Department"
               required
-              value={departmentId}
+              value={department_id}
               onChange={setDepartmentId}
               items={departments}
               placeholder="Select department..."
@@ -311,7 +311,7 @@ export default function NewContactPage() {
             <InlineCreateDropdown
               label="Job Title"
               required
-              value={jobTitleId}
+              value={job_title_id}
               onChange={setJobTitleId}
               items={jobTitles}
               placeholder="Select job title..."
@@ -323,7 +323,7 @@ export default function NewContactPage() {
 
             <InlineCreateDropdown
               label="Location"
-              value={locationId}
+              value={location_id}
               onChange={setLocationId}
               items={locations}
               placeholder="Select location..."
@@ -360,7 +360,7 @@ export default function NewContactPage() {
               onCreateNew={(data) =>
                 createIn('/api/v1/companies', {
                   name: data.name,
-                  company_type: contactType === 'vendor' || contactType === 'partner' ? contactType : 'customer',
+                  company_type: personKind === 'vendor' || personKind === 'partner' ? personKind : 'customer',
                 })
               }
               createLabel="Create Company"
@@ -368,7 +368,7 @@ export default function NewContactPage() {
 
             <InlineCreateDropdown
               label="Location"
-              value={locationId}
+              value={location_id}
               onChange={setLocationId}
               items={locations}
               placeholder="Select location..."

@@ -35,7 +35,7 @@ describe('api', () => {
 
   it('reads an old string error too (routes not yet moved)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => reply(403, { error: 'Admin access required' })))
-    await expect(api('/api/portal/x')).rejects.toMatchObject({ status: 403, code: 'http_403', message: 'Admin access required' })
+    await expect(api('/api/v1/x')).rejects.toMatchObject({ status: 403, code: 'http_403', message: 'Admin access required' })
   })
 
   it('refuses a 200 without data instead of returning undefined', async () => {

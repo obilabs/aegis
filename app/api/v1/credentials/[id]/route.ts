@@ -49,7 +49,7 @@ export async function GET(
         co.name AS company_name
       FROM credentials c
       LEFT JOIN companies co ON c.company_id = co.id
-      WHERE c.id = $1 AND c.organization_id = $2 AND c.is_deleted = false`,
+      WHERE c.id = $1 AND c.organization_id = $2 AND c.deleted_at IS NULL`,
       [id, orgId]
     )
 
@@ -122,7 +122,7 @@ export async function PUT(
 
   // Verify exists
   const existing = await queryOne(
-    'SELECT id FROM credentials WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+    'SELECT id FROM credentials WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
     [id, orgId]
   )
   if (!existing) {
@@ -207,7 +207,7 @@ export async function DELETE(
   }
 
   const existing = await queryOne(
-    'SELECT id FROM credentials WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+    'SELECT id FROM credentials WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
     [id, orgId]
   )
   if (!existing) {
@@ -217,7 +217,7 @@ export async function DELETE(
   try {
     await query(
       `UPDATE credentials
-       SET is_deleted = true, deleted_at = NOW(), deleted_by_user_id = $1
+       SET deleted_at = NOW(), deleted_by = $1
        WHERE id = $2 AND organization_id = $3`,
       [userId, id, orgId]
     )

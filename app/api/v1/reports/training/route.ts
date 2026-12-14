@@ -87,7 +87,7 @@ export async function GET(request: NextRequest) {
         AND a.article_type = 'training'
         AND a.assessment IS NOT NULL
         AND a.status = 'published'
-        AND a.is_deleted = false
+        AND a.deleted_at IS NULL
       ORDER BY a.title
     `, [orgId])
 

@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
       LEFT JOIN people req ON t.contact_id = req.id
       LEFT JOIN accounts asgn ON t.assigned_to = asgn.id
       WHERE t.organization_id = $1
-        AND t.is_deleted = false
+        AND t.deleted_at IS NULL
         AND (
           t.request_category != 'incident'
           OR tt.name != 'Incident'
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
       FROM tickets t
       LEFT JOIN ticket_types tt ON t.type_id = tt.id
       WHERE t.organization_id = $1
-        AND t.is_deleted = false
+        AND t.deleted_at IS NULL
         AND (
           t.request_category != 'incident'
           OR tt.name != 'Incident'

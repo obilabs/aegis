@@ -16,11 +16,11 @@
  *
  * Nobody sees anyone above them: the viewer's own managers, all the way up,
  * are taken out of a limited view even when they sit in the viewer's
- * department. Former people (deleted people) appear only in the everyone
+ * department. Deleted people appear only in the everyone
  * view, marked, because a leaver holding a paid seat is what HR and IT need
  * to find.
  *
- * Cost rule: `service_licenses.cost` is what ONE seat costs per billing period
+ * Cost rule: `licenses.cost` is what ONE seat costs per billing period
  * (migration 111 carried it over from applications.cost_per_license). A
  * person's cost is the sum of the seats they hold, so a license's seat limit
  * (fixed, unlimited or not entered) never enters the sum. Monthly equivalent:
@@ -50,7 +50,7 @@ export interface ScopePerson {
 export interface ScopeDepartment {
   id: string
   parent_id: string | null
-  head_contact_id: string | null
+  head_id: string | null
 }
 
 export type CostScope =
@@ -133,7 +133,7 @@ export function resolveCostScope(input: {
     childrenOf.set(d.parent_id, list)
   }
   const headed = new Set<string>()
-  const dq = input.departments.filter(d => d.head_contact_id === self).map(d => d.id)
+  const dq = input.departments.filter(d => d.head_id === self).map(d => d.id)
   while (dq.length) {
     const id = dq.shift() as string
     if (headed.has(id)) continue
@@ -242,7 +242,7 @@ export async function loadCostScope(viewer: Viewer): Promise<CostScope> {
       [viewer.orgId],
     ),
     pool.query<ScopeDepartment>(
-      `SELECT id, parent_id, head_id AS head_contact_id
+      `SELECT id, parent_id, head_id
          FROM departments WHERE organization_id = $1 AND COALESCE(is_active, true)`,
       [viewer.orgId],
     ),
@@ -257,7 +257,7 @@ export interface PersonCosts {
   is_self: boolean
   department_id: string | null
   department_name: string | null
-  job_title: string | null
+  job_title_name: string | null
   lines: CostLine[]
   summary: CostSummary
 }
@@ -326,7 +326,7 @@ interface PersonRow {
   former: boolean
   department_id: string | null
   department_name: string | null
-  job_title: string | null
+  job_title_name: string | null
 }
 
 /**
@@ -340,7 +340,7 @@ const SEATS_SQL = `
            l.id AS license_id, l.name AS license_name, s.id AS service_id, s.name AS service_name,
            l.cost::text AS cost, l.currency_code, l.billing_period
       FROM item_links il
-      JOIN service_licenses l ON l.id = il.b_id AND l.is_active AND l.assigned_to = 'people'
+      JOIN licenses l ON l.id = il.b_id AND l.is_active AND l.assigned_to = 'people'
       JOIN services s ON s.id = l.service_id AND s.is_active
      WHERE il.organization_id = $1 AND il.a_type = 'contact' AND il.b_type = 'license' AND il.role = 'license_holder'
     UNION ALL
@@ -348,7 +348,7 @@ const SEATS_SQL = `
            l.id, l.name, s.id, s.name, l.cost::text, l.currency_code, l.billing_period
       FROM item_links il
       JOIN assets a ON a.id = il.a_id AND a.organization_id = il.organization_id
-      JOIN service_licenses l ON l.id = il.b_id AND l.is_active AND l.assigned_to = 'devices'
+      JOIN licenses l ON l.id = il.b_id AND l.is_active AND l.assigned_to = 'devices'
       JOIN services s ON s.id = l.service_id AND s.is_active
      WHERE il.organization_id = $1 AND il.a_type = 'asset' AND il.b_type = 'license' AND il.role = 'device_license'
   ) seats`
@@ -384,7 +384,7 @@ export async function listLicenseCosts(
       `SELECT c.id, NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS name, c.email,
               c.deleted_at IS NOT NULL AS former,
               c.department_id, d.name AS department_name,
-              jt.name AS job_title
+              jt.name AS job_title_name
          FROM people c
          LEFT JOIN departments d ON d.id = c.department_id
          LEFT JOIN job_titles jt ON jt.id = c.job_title_id
@@ -426,7 +426,7 @@ export async function listLicenseCosts(
         is_self: p.id === self,
         department_id: p.department_id,
         department_name: p.department_name,
-        job_title: p.job_title,
+        job_title_name: p.job_title_name,
         lines,
         summary: summarize(lines),
       }
@@ -479,8 +479,8 @@ export async function listLicenseCosts(
       m => (m.department_id ? { id: m.department_id, name: m.department_name ?? 'Department' } : { id: null, name: 'No department' }))
     if (scope.kind === 'everyone') {
       byJobTitle = groupCosts(members.rows, linesByPerson,
-        m => (m.job_title_id || m.job_title
-          ? { id: m.job_title_id, name: m.job_title ?? 'Job title' }
+        m => (m.job_title_id || m.job_title_name
+          ? { id: m.job_title_id, name: m.job_title_name ?? 'Job title' }
           : { id: null, name: 'No job title' }))
     }
   }
@@ -503,12 +503,12 @@ interface GroupMemberRow {
   department_id: string | null
   department_name: string | null
   job_title_id: string | null
-  job_title: string | null
+  job_title_name: string | null
 }
 
 const GROUP_MEMBERS_SQL = `
   SELECT c.id, c.department_id, d.name AS department_name, c.job_title_id,
-         NULLIF(btrim(jt.name), '') AS job_title
+         NULLIF(btrim(jt.name), '') AS job_title_name
     FROM people c
     LEFT JOIN departments d ON d.id = c.department_id
     LEFT JOIN job_titles jt ON jt.id = c.job_title_id`

@@ -3,7 +3,7 @@ import { requireUser, allows, getTicketAccessFilter } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { z } from 'zod'
-import { contactTypeSql } from '@/lib/people-sql'
+import { personKindSql } from '@/lib/people-sql'
 import { fail, ok, serverError } from '@/lib/api-reply'
 
 const searchSchema = z.object({
@@ -16,7 +16,7 @@ const searchSchema = z.object({
 const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: string }> = {
   contact: {
     sql: `SELECT c.id, c.first_name || ' ' || COALESCE(c.last_name, '') AS name,
-            c.email AS subtitle, ${contactTypeSql('c', 'co')} AS type,
+            c.email AS subtitle, ${personKindSql('c', 'co')} AS type,
             'active' AS status
           FROM people c
           LEFT JOIN companies co ON co.id = c.company_id
@@ -29,7 +29,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: s
             at.name AS type, a.status
           FROM assets a
           LEFT JOIN asset_types at ON a.type_id = at.id
-          WHERE a.organization_id = $1 AND a.is_deleted = false`,
+          WHERE a.organization_id = $1 AND a.deleted_at IS NULL`,
     searchFields: ['a.name', 'a.asset_tag', 'a.serial_number'],
     idColumn: 'a.id',
   },
@@ -47,7 +47,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: s
     sql: `SELECT cr.id, cr.name, cr.username AS subtitle,
             cr.category AS type, NULL AS status
           FROM credentials cr
-          WHERE cr.organization_id = $1 AND cr.is_deleted = false`,
+          WHERE cr.organization_id = $1 AND cr.deleted_at IS NULL`,
     searchFields: ['cr.name', 'cr.username'],
     idColumn: 'cr.id',
   },
@@ -55,7 +55,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: s
     sql: `SELECT d.id, d.title AS name, NULL AS subtitle,
             NULL AS type, NULL AS status
           FROM documents d
-          WHERE d.organization_id = $1 AND d.is_deleted = false`,
+          WHERE d.organization_id = $1 AND d.deleted_at IS NULL`,
     searchFields: ['d.title'],
     idColumn: 'd.id',
   },
@@ -76,7 +76,7 @@ const QUERIES: Record<string, { sql: string; searchFields: string[]; idColumn: s
             CASE WHEN a.is_system THEN 'System' ELSE 'Custom' END AS type, a.status
           FROM kb_articles a
           LEFT JOIN kb_categories kc ON a.category_id = kc.id
-          WHERE a.organization_id = $1 AND a.is_deleted = false AND a.status = 'published'`,
+          WHERE a.organization_id = $1 AND a.deleted_at IS NULL AND a.status = 'published'`,
     searchFields: ['a.title', 'a.summary'],
     idColumn: 'a.id',
   },

@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
   const type = url.searchParams.get('type')
 
   try {
-    const conditions = ['a.organization_id = $1', 'a.is_deleted = false']
+    const conditions = ['a.organization_id = $1', 'a.deleted_at IS NULL']
     const values: unknown[] = [orgId]
     if (status) { values.push(status); conditions.push(`a.status = $${values.length}`) }
     if (type) { values.push(type); conditions.push(`at.name ILIKE $${values.length}`) }

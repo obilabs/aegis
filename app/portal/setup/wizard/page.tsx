@@ -164,7 +164,7 @@ export default function SetupWizardPage() {
           credentials: 'credentials_enabled',
           contacts: 'contacts_enabled',
           sla_management: 'sla_enabled',
-          audit_log: 'audit_log_enabled',
+          audit_logs: 'audit_log_enabled',
         }
         for (const [featureKey, enabled] of Object.entries(defaults)) {
           const wizardKey = keyMap[featureKey]
@@ -448,7 +448,7 @@ export default function SetupWizardPage() {
                   credentials_enabled: 'credentials',
                   contacts_enabled: 'contacts',
                   sla_enabled: 'sla_management',
-                  audit_log_enabled: 'audit_log',
+                  audit_log_enabled: 'audit_logs',
                 }
                 const featureKey = reverseKeyMap[feature.key]
                 const sources = featureKey ? recommendedSources[featureKey] : undefined

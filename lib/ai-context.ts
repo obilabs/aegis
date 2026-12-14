@@ -291,7 +291,7 @@ function formatContactSection(
       id: r.id,
     })
 
-    return `### ${i + 1}. ${r.title}\n- **Email**: ${r.metadata.email || 'N/A'}\n- **Role**: ${r.metadata.jobTitle || 'N/A'}\n- **Type**: ${r.metadata.contactType || 'N/A'}`
+    return `### ${i + 1}. ${r.title}\n- **Email**: ${r.metadata.email || 'N/A'}\n- **Role**: ${r.metadata.jobTitleName || 'N/A'}\n- **Type**: ${r.metadata.personKind || 'N/A'}`
   }).join('\n\n')
 
   return `## Related Contacts\n\n${contacts}`

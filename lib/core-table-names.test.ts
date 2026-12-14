@@ -14,9 +14,9 @@ const FILES = ['instrumentation.ts', 'middleware.ts', 'docker-entrypoint.sh']
 const SELF = 'lib/core-table-names.test.ts'
 
 // Better Auth's default table names and Aegis's tables from before the move
-// (audit_log → core audit_logs; organization_feature_flags and
-// feature_registry → core feature_flags plus the registry in code).
-const RETIRED = /\b(FROM|JOIN|INTO|UPDATE|TABLE|REFERENCES)\s+(public\.)?(users|contacts|"user"|"session"|"account"|"verification"|user_roles|audit_log|organization_feature_flags|feature_registry)(?![\w"])/
+// (audit_log → core audit_logs; organization_feature_flags and (vocabulary-allow)
+// feature_registry → core feature_flags plus the registry in code). (vocabulary-allow)
+const RETIRED = /\b(FROM|JOIN|INTO|UPDATE|TABLE|REFERENCES)\s+(public\.)?(users|contacts|"user"|"session"|"account"|"verification"|user_roles|audit_log|organization_feature_flags|feature_registry)(?![\w"])/ // vocabulary-allow: the retired name, quoted to refuse it
 
 function walk(dir: string): string[] {
   let out: string[] = []
@@ -35,12 +35,12 @@ describe('core table names', () => {
   it('the pattern catches the old names and leaves the new ones alone', () => {
     expect(RETIRED.test('SELECT id FROM users WHERE')).toBe(true)
     expect(RETIRED.test('LEFT JOIN "user" u ON')).toBe(true)
-    expect(RETIRED.test('INSERT INTO user_roles (')).toBe(true)
+    expect(RETIRED.test('INSERT INTO user_roles (')).toBe(true) // vocabulary-allow: the retired name, quoted to refuse it
     expect(RETIRED.test('SELECT id FROM accounts WHERE')).toBe(false)
     expect(RETIRED.test('JOIN people p ON')).toBe(false)
-    expect(RETIRED.test('INSERT INTO audit_log (')).toBe(true)
+    expect(RETIRED.test('INSERT INTO audit_log (')).toBe(true) // vocabulary-allow: the retired name, quoted to refuse it
     expect(RETIRED.test('INSERT INTO audit_logs (')).toBe(false)
-    expect(RETIRED.test('SELECT enabled FROM organization_feature_flags')).toBe(true)
+    expect(RETIRED.test('SELECT enabled FROM organization_feature_flags')).toBe(true) // vocabulary-allow: the retired name, quoted to refuse it
     expect(RETIRED.test('SELECT is_enabled FROM feature_flags')).toBe(false)
   })
 

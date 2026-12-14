@@ -3,7 +3,7 @@ import { isAdminRequest } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { logAuditOnClient, getClientIp } from '@/lib/audit'
 import { erasePerson, erasureRefusal } from '@/lib/person-erasure'
-import { contactTypeSql } from '@/lib/people-sql'
+import { personKindSql } from '@/lib/people-sql'
 import { NextRequest, NextResponse } from 'next/server'
 import { fail, refuse, serverError } from '@/lib/api-reply'
 
@@ -41,7 +41,7 @@ export async function DELETE(
     }
 
     const found = await pool.query(
-      `SELECT p.id, ${contactTypeSql('p', 'co')} AS contact_type
+      `SELECT p.id, ${personKindSql('p', 'co')} AS person_kind
          FROM people p
          LEFT JOIN companies co ON co.id = p.company_id
         WHERE p.id = $1 AND p.organization_id = $2 AND p.erased_at IS NULL`,
@@ -63,7 +63,7 @@ export async function DELETE(
         entityName: 'Deleted user',
         actorEmail: session.user.email ?? null,
         newValues: {
-          contact_type: contact.contact_type,
+          person_kind: contact.person_kind,
           removed: erased.removed,
           core_audit_log_id: erased.audit_log_id,
         },

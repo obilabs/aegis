@@ -36,7 +36,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** The item types this route serves, where to find them and who may change their people. */
 const ITEMS: Partial<Record<ItemType, { exists: string; label: string; write: 'staff' | 'admin' }>> = {
   asset: {
-    exists: 'SELECT 1 FROM assets WHERE id = $1 AND organization_id = $2 AND is_deleted = false',
+    exists: 'SELECT 1 FROM assets WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL',
     label: 'Asset', write: 'staff',
   },
   application: {
@@ -52,7 +52,7 @@ const ITEMS: Partial<Record<ItemType, { exists: string; label: string; write: 's
     label: 'Service', write: 'admin',
   },
   license: {
-    exists: 'SELECT 1 FROM service_licenses WHERE id = $1 AND organization_id = $2',
+    exists: 'SELECT 1 FROM licenses WHERE id = $1 AND organization_id = $2',
     label: 'License', write: 'admin',
   },
   location: {

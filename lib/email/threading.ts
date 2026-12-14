@@ -172,7 +172,7 @@ export async function decideThreading(
     // Verify the ticket actually exists, is open, and isn't merged.
     const ticket = await pool.query<{ id: string }>(
       `SELECT id FROM tickets
-        WHERE id = $1 AND organization_id = $2 AND is_deleted = false
+        WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
         LIMIT 1`,
       [verified.ticketId, ctx.organizationId],
     )

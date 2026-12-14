@@ -43,7 +43,7 @@ export async function GET() {
       WHERE a.organization_id = $1
         AND a.status = 'published'
         AND a.visibility = 'public'
-        AND a.is_deleted = false
+        AND a.deleted_at IS NULL
         AND (a.expires_at IS NULL OR a.expires_at > NOW())
       ORDER BY
         a.view_count DESC,

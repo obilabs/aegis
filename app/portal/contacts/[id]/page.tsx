@@ -1,7 +1,7 @@
 'use client'
 
 import { ApiError, api, apiAll, messageOf } from '@/lib/api-client'
-import { contactTypeOf, type Company, type ContactType, type Person } from '@/lib/directory-client'
+import { personKindOf, type Company, type PersonKind, type Person } from '@/lib/directory-client'
 import { releasedSeatsFrom } from '@/lib/released-seats'
 import { releasedSeatsMessage } from '@/lib/services-display'
 import { useState, useEffect, useCallback } from 'react'
@@ -21,7 +21,7 @@ interface ContactDetail {
   email: string
   phone?: string | null
   mobile?: string | null
-  contact_type: ContactType
+  person_kind: PersonKind
   company_id?: string | null
   company_name?: string | null
   department_id?: string | null
@@ -37,7 +37,7 @@ interface ContactDetail {
   is_billing: boolean
   is_vip: boolean
   has_portal_access: boolean
-  is_deleted: boolean
+  deleted_at: string | null
   notes?: string | null
   user_id?: string | null
   user_email?: string | null
@@ -52,7 +52,7 @@ interface LookupItem {
   [key: string]: any
 }
 
-function getContactTypeColor(type: string) {
+function getPersonKindColor(type: string) {
   switch (type) {
     case 'employee': return 'bg-blue-500/20 text-blue-400'
     case 'customer': return 'bg-brand-500/20 text-brand-400'
@@ -125,7 +125,7 @@ export default function ContactDetailPage() {
         email: p.email || '',
         phone: p.work_phone,
         mobile: p.mobile_phone,
-        contact_type: contactTypeOf(p, p.company_id ? { [p.company_id]: companyType } : {}),
+        person_kind: personKindOf(p, p.company_id ? { [p.company_id]: companyType } : {}),
         company_id: p.company_id,
         company_name: p.company_name,
         department_id: p.department_id,
@@ -141,7 +141,7 @@ export default function ContactDetailPage() {
         is_billing: p.is_billing_contact,
         is_vip: p.is_vip,
         has_portal_access: p.account_id !== null,
-        is_deleted: p.deleted_at !== null,
+        deleted_at: p.deleted_at,
         notes: p.notes,
         user_id: p.account_id,
         user_email: userEmail,
@@ -221,7 +221,7 @@ export default function ContactDetailPage() {
     setError('')
 
     try {
-      const isStaff = contact.contact_type === 'employee'
+      const isStaff = contact.person_kind === 'employee'
       await api(`/api/v1/people/${contact.id}`, {
         method: 'PATCH',
         json: {
@@ -307,8 +307,8 @@ export default function ContactDetailPage() {
     )
   }
 
-  const isEmployee = contact.contact_type === 'employee'
-  const needsCompany = ['customer', 'vendor', 'partner'].includes(contact.contact_type)
+  const isEmployee = contact.person_kind === 'employee'
+  const needsCompany = ['customer', 'vendor', 'partner'].includes(contact.person_kind)
 
   return (
     <div className="space-y-6">
@@ -339,8 +339,8 @@ export default function ContactDetailPage() {
                 {contact.pronouns && (
                   <span className="text-sm text-slate-400">({contact.pronouns})</span>
                 )}
-                <span className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getContactTypeColor(contact.contact_type)}`}>
-                  {contact.contact_type}
+                <span className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getPersonKindColor(contact.person_kind)}`}>
+                  {contact.person_kind}
                 </span>
                 {contact.is_vip && (
                   <span className="px-2 py-0.5 text-xs font-medium bg-amber-500/20 text-amber-400 rounded-full">VIP</span>
@@ -537,7 +537,7 @@ export default function ContactDetailPage() {
               placeholder="Select company..." createFields={[{ key: 'name', label: 'Company Name', required: true }]}
               onCreateNew={(data) => createIn('/api/v1/companies', {
                 name: data.name,
-                company_type: contact.contact_type === 'vendor' || contact.contact_type === 'partner' ? contact.contact_type : 'customer',
+                company_type: contact.person_kind === 'vendor' || contact.person_kind === 'partner' ? contact.person_kind : 'customer',
               })} createLabel="Create Company" />
           )}
 
@@ -576,10 +576,10 @@ export default function ContactDetailPage() {
                 <div><p className="text-slate-500">Email</p><p className="text-slate-200">{contact.email || '\u2014'}</p></div>
                 <div><p className="text-slate-500">Phone</p><p className="text-slate-200">{contact.phone || '\u2014'}</p></div>
                 <div><p className="text-slate-500">Mobile</p><p className="text-slate-200">{contact.mobile || '\u2014'}</p></div>
-                <div><p className="text-slate-500">Type</p><p className="text-slate-200 capitalize">{contact.contact_type}</p></div>
+                <div><p className="text-slate-500">Type</p><p className="text-slate-200 capitalize">{contact.person_kind}</p></div>
                 {contact.department_name && <div><p className="text-slate-500">Department</p><p className="text-slate-200">{contact.department_name}</p></div>}
                 {contact.job_title_name && <div><p className="text-slate-500">Job Title</p><p className="text-slate-200">{contact.job_title_name}</p></div>}
-                {contact.contact_type === 'employee' && (
+                {contact.person_kind === 'employee' && (
                   <div><p className="text-slate-500">Manager</p>
                     {contact.reports_to_id
                       ? <Link href={`/portal/contacts/${contact.reports_to_id}`} className="text-brand-400 hover:text-brand-300">{contact.manager_name}</Link>

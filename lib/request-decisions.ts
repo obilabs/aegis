@@ -628,7 +628,7 @@ export interface OverrideWarning {
 async function serviceCosts(db: Db, orgId: string, serviceId: string | null): Promise<string[]> {
   if (!serviceId) return []
   const res = await db.query(
-    `SELECT name, cost, currency_code, billing_period FROM service_licenses
+    `SELECT name, cost, currency_code, billing_period FROM licenses
       WHERE organization_id = $1 AND service_id = $2 AND is_active = true AND cost IS NOT NULL
         AND assigned_to = 'people'
       ORDER BY lower(name)`,

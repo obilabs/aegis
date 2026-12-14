@@ -106,7 +106,7 @@ function staffType(sql: string, url: (row: Row) => string | null): TypeRule {
 
 const RULES: Partial<Record<ItemType, TypeRule>> = {
   asset: staffType(
-    `SELECT id, name, is_deleted AS former FROM assets WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
+    `SELECT id, name, (deleted_at IS NOT NULL) AS former FROM assets WHERE organization_id = $1 AND id = ANY($2::uuid[])`,
     r => `/portal/assets/${r.id}`,
   ),
   contact: staffType(
@@ -119,7 +119,7 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
   // read; nothing secret leaves the vault through a link.
   credential: {
     load: (v, ids) => allows(v.perms, { permission: 'credentials:read' })
-      ? rows(`SELECT id, name, is_deleted AS former FROM credentials
+      ? rows(`SELECT id, name, (deleted_at IS NOT NULL) AS former FROM credentials
                WHERE organization_id = $1 AND id = ANY($2::uuid[])`, [v.orgId, ids])
       : Promise.resolve([]),
     url: r => `/portal/credentials/${r.id}`,
@@ -131,7 +131,7 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
     load: (v, ids) => {
       const vis = kbVisibilityPredicate(v.kb, { alias: 'a', startIndex: 5 })
       return rows(
-        `SELECT a.id, a.title AS name, a.is_deleted AS former, a.author_id,
+        `SELECT a.id, a.title AS name, (a.deleted_at IS NOT NULL) AS former, a.author_id,
                 COALESCE(c.slug, 'article') || '/' || a.slug AS url_part
            FROM kb_articles a
            LEFT JOIN kb_categories c ON c.id = a.category_id
@@ -152,7 +152,7 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
       if (!isStaff(v)) return Promise.resolve([])
       const folder = folderAccessFilter(folderAccess(v.perms, v.roleNames), 3, { folderId: 'd.folder_id', nullable: true })
       return rows(
-        `SELECT d.id, d.title AS name, d.is_deleted AS former
+        `SELECT d.id, d.title AS name, (d.deleted_at IS NOT NULL) AS former
            FROM documents d
            LEFT JOIN folders f ON f.id = d.folder_id
           WHERE d.organization_id = $1 AND d.id = ANY($2::uuid[]) ${folder.clause}`,
@@ -212,7 +212,7 @@ const RULES: Partial<Record<ItemType, TypeRule>> = {
     ...staffType(
       `SELECT l.id, s.name || ': ' || l.name AS name, NOT l.is_active AS former,
               l.service_id::text || '/licenses/' || l.id::text AS url_part
-         FROM service_licenses l JOIN services s ON s.id = l.service_id
+         FROM licenses l JOIN services s ON s.id = l.service_id
         WHERE l.organization_id = $1 AND l.id = ANY($2::uuid[])`,
       r => `/portal/settings/services/${r.url_part}`,
     ),

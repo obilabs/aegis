@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   try {
     const r = await pool.query(
       `SELECT a.company_id AS id, count(*)::int AS n FROM assets a
-        WHERE a.organization_id = $1 AND a.is_deleted = false AND a.company_id IS NOT NULL
+        WHERE a.organization_id = $1 AND a.deleted_at IS NULL AND a.company_id IS NOT NULL
         GROUP BY a.company_id`,
       [scoped.orgId],
     )

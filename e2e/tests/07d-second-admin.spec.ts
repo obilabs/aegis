@@ -11,7 +11,6 @@ test.describe.configure({ mode: 'serial' })
 const SECOND = { first: 'Sam', last: 'Second', email: 'second-admin@e2e.example.com' }
 
 const ADMIN_ONLY_APIS = [
-  '/api/v1/settings/email',
   '/api/v1/settings/data-retention',
   '/api/v1/settings/organization-domains',
   '/api/v1/settings/ai/config',
@@ -57,6 +56,9 @@ test('an admin grants the admin role to another account, which then reaches admi
   for (const path of ADMIN_ONLY_APIS) {
     expect((await page.request.get(path)).status(), path).toBe(200)
   }
+  // Core's settings.email.get: an administrator gets past the check, and
+  // with nothing saved yet the settings are 404 (a member gets 403).
+  expect((await page.request.get('/api/v1/settings/email')).status(), '/api/v1/settings/email').toBe(404)
 
   await page.goto('/portal/settings')
   await expect(page).toHaveURL(/\/portal\/settings$/)

@@ -262,10 +262,10 @@ export async function POST(request: NextRequest) {
         request_form: JSON.stringify([
           { name: 'employee_name', type: 'text', label: 'Employee Full Name', required: true },
           { name: 'employee_email', type: 'text', label: 'Personal Email', required: true },
-          { name: 'job_title', type: 'text', label: 'Job Title', required: true },
+          { name: 'job_title_name', type: 'text', label: 'Job Title', required: true },
           { name: 'department', type: 'text', label: 'Department', required: true },
           { name: 'start_date', type: 'date', label: 'Start Date', required: true },
-          { name: 'manager_name', type: 'text', label: 'Reporting Manager', required: true },
+          { name: 'manager_name', type: 'text', label: 'Manager', required: true },
         ]),
       },
       {

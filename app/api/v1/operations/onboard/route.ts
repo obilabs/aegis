@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
       return fail(404, 'not_found', 'Job title not found or inactive')
     }
 
-    const jobTitle = jobTitleResult.rows[0]
+    const title = jobTitleResult.rows[0]
 
     // Get entitlements for the job title
     const entitlementsResult = await pool.query(`
@@ -67,21 +67,36 @@ export async function POST(request: NextRequest) {
       [orgId, person.email.trim()]
     )
 
+    // The person the new hire reports to (a person, not an account); tasks for
+    // the manager go to that person's active account.
+    const reports_to_id: string | null = person.reports_to_id || null
+    let managerAccountId: string | null = null
+    if (reports_to_id) {
+      const manager = await pool.query(
+        `SELECT p.id, a.id AS account_id FROM people p
+           LEFT JOIN accounts a ON a.person_id = p.id AND a.status = 'active'
+          WHERE p.id = $1 AND p.organization_id = $2 AND p.deleted_at IS NULL`,
+        [reports_to_id, orgId])
+      if (!manager.rows[0]) return fail(400, 'invalid_request', 'person.reports_to_id is not a current person')
+      managerAccountId = manager.rows[0].account_id ?? null
+    }
+
     let contactId: string
     if (existingContact.rows.length > 0) {
       contactId = existingContact.rows[0].id
     } else {
       const newContact = await pool.query(`
-        INSERT INTO people (organization_id, person_type, first_name, last_name, email, job_title_id, created_by)
-        VALUES ($1, 'staff', $2, $3, $4, $5, $6)
+        INSERT INTO people (organization_id, person_type, first_name, last_name, email, job_title_id, reports_to_id, created_by)
+        VALUES ($1, 'staff', $2, $3, $4, $5, $7, $6)
         RETURNING id
       `, [
         orgId,
         person.first_name.trim(),
         person.last_name.trim(),
         person.email.trim(),
-        jobTitle.id,
+        title.id,
         userId,
+        reports_to_id,
       ])
       contactId = newContact.rows[0].id
     }
@@ -94,8 +109,8 @@ export async function POST(request: NextRequest) {
     const statusId = statusResult.rows[0]?.id || null
 
     // Build ticket subject and description
-    const subject = `Onboarding: ${person.first_name.trim()} ${person.last_name.trim()} - ${jobTitle.name}`
-    const description = `Onboarding request for ${person.first_name.trim()} ${person.last_name.trim()} (${jobTitle.name}, ${jobTitle.department || 'No Department'}). Start date: ${person.start_date}.${additional_notes ? '\n\nNotes: ' + additional_notes : ''}`
+    const subject = `Onboarding: ${person.first_name.trim()} ${person.last_name.trim()} - ${title.name}`
+    const description = `Onboarding request for ${person.first_name.trim()} ${person.last_name.trim()} (${title.name}, ${title.department || 'No Department'}). Start date: ${person.start_date}.${additional_notes ? '\n\nNotes: ' + additional_notes : ''}`
 
     // Create the onboarding ticket
     const ticketResult = await pool.query(`
@@ -126,7 +141,7 @@ export async function POST(request: NextRequest) {
           assignedTo = null
           break
         case 'manager':
-          assignedTo = person.manager_id || null
+          assignedTo = managerAccountId
           break
         case 'buddy':
           assignedTo = person.buddy_id || null
@@ -163,7 +178,7 @@ export async function POST(request: NextRequest) {
     const onboardingResult = await pool.query(`
       INSERT INTO onboarding_requests (
         organization_id, contact_id, job_title_id, job_title_name,
-        department, start_date, manager_id, buddy_id, initiated_by,
+        department, start_date, reports_to_id, buddy_id, initiated_by,
         location_id, ticket_id, status, total_tasks, notes
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'in_progress', $12, $13)
       RETURNING id
@@ -171,10 +186,10 @@ export async function POST(request: NextRequest) {
       orgId,
       contactId,
       job_title_id,
-      jobTitle.name,
-      jobTitle.department || null,
+      title.name,
+      title.department || null,
       person.start_date,
-      person.manager_id || null,
+      reports_to_id,
       person.buddy_id || null,
       userId,
       person.location_id || null,

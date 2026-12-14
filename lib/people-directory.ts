@@ -13,9 +13,9 @@ type Db = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>
  * transaction as the write: no self, no loop, a current person of the same
  * organization. Raises check_violation (constraint people_reports_to_check).
  */
-export async function checkReportsTo(db: Db, personId: string | null, orgId: string, reportsToId: string | null): Promise<void> {
-  if (!reportsToId) return
-  await db.query('SELECT aegis_check_reports_to($1, $2, $3)', [personId, orgId, reportsToId])
+export async function checkReportsTo(db: Db, personId: string | null, orgId: string, reports_to_id: string | null): Promise<void> {
+  if (!reports_to_id) return
+  await db.query('SELECT aegis_check_reports_to($1, $2, $3)', [personId, orgId, reports_to_id])
 }
 
 /** The reporting-line refusal as a plain 400 message, or null for any other error. */

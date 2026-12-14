@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
       LEFT JOIN folders f ON d.folder_id = f.id
       LEFT JOIN companies co ON d.company_id = co.id
       LEFT JOIN accounts u ON d.created_by = u.id
-      WHERE d.organization_id = $1 AND d.is_deleted = false AND d.is_template = false
+      WHERE d.organization_id = $1 AND d.deleted_at IS NULL AND d.is_template = false
     `
     const params: any[] = [orgId]
     let idx = 2
@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
       SELECT f.id, f.name, f.description, f.parent_id, f.icon, f.display_order, f.is_restricted,
         COUNT(d.id)::int AS document_count
       FROM folders f
-      LEFT JOIN documents d ON d.folder_id = f.id AND d.is_deleted = false
+      LEFT JOIN documents d ON d.folder_id = f.id AND d.deleted_at IS NULL
       WHERE f.organization_id = $1
     `
     const folderParams: any[] = [orgId]

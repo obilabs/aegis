@@ -44,7 +44,7 @@ interface AIModel {
 }
 
 /**
- * POST /api/ai/escalate
+ * POST /api/v1/ai/escalate
  * Escalate a chat session to a support ticket.
  *
  * If preview=true: returns AI-generated summary without creating a ticket.
