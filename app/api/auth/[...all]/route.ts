@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { toNextJsHandler } from 'better-auth/next-js'
 import { logAuthEvent, getClientIp } from '@/lib/audit'
 import { getUserId } from '@/lib/org'
+import { CLIENT_ADDRESS_HEADER, clientAddress } from '@/lib/sign-in'
 
 /**
  * Better Auth catch-all route.
@@ -25,6 +26,19 @@ import { getUserId } from '@/lib/org'
 const handler = toNextJsHandler(auth)
 
 /**
+ * The request with the caller's address set from the trusted proxy hop
+ * (lib/sign-in.ts clientAddress), replacing anything the caller sent in that
+ * header. The throttle and Better Auth's rate limit read only this.
+ */
+function withClientAddress(request: Request): Request {
+  const headers = new Headers(request.headers)
+  headers.delete(CLIENT_ADDRESS_HEADER)
+  const address = clientAddress(request.headers)
+  if (address) headers.set(CLIENT_ADDRESS_HEADER, address)
+  return new Request(request, { headers })
+}
+
+/**
  * Better Auth's admin plugin is not installed: roles are given in Settings >
  * Users by an owner or admin, and blocking is the account status. Its paths
  * (/api/auth/admin/*) are refused outright rather than looking missing, so
@@ -39,7 +53,7 @@ function refuseRetiredAdminApi(pathname: string): Response | null {
 }
 
 export async function GET(request: Request) {
-  return refuseRetiredAdminApi(new URL(request.url).pathname) ?? handler.GET(request)
+  return refuseRetiredAdminApi(new URL(request.url).pathname) ?? handler.GET(withClientAddress(request))
 }
 
 export async function POST(request: Request) {
@@ -63,7 +77,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const response = await handler.POST(request)
+  const response = await handler.POST(withClientAddress(request))
 
   // Sign-out: audit only on a successful response.
   if (path.endsWith('/sign-out') && signOutSession && response.status === 200) {

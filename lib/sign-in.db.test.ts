@@ -428,6 +428,38 @@ suite('sign-in on core 0.7.0 (database, Better Auth handler)', () => {
       expect(made.rows[0].n).toBe(0)
     })
 
+    it('a password sign-up at a Google domain is refused before anything is written, and the real person still gets in with Google', async () => {
+      const before = await db.query(`SELECT (SELECT count(*) FROM accounts)::int AS a, (SELECT count(*) FROM people)::int AS p`)
+      const r = await call('/sign-up/email', { body: { email: 'vic@corp.test', password: PASSWORD, name: 'Not Vic' }, ip: '192.0.2.90' })
+      expect(r.status).toBe(403)
+      const after = await db.query(`SELECT (SELECT count(*) FROM accounts)::int AS a, (SELECT count(*) FROM people)::int AS p`)
+      expect(after.rows[0]).toEqual(before.rows[0])
+      const g = await viaGoogle(workspace('vic@corp.test'))
+      expect(g.location).toContain('/portal/dashboard')
+      expect(g.cookie).toBeTruthy()
+    })
+
+    it('a second Google identity with the same email is not linked to the account', async () => {
+      const other = await viaGoogle({ ...workspace('gwen@corp.test'), sub: 'g-someone-else' })
+      expect(other.location).toContain('/signin')
+      expect(other.cookie).toBeNull()
+      const links = await db.query(`SELECT provider_account_id FROM auth_accounts WHERE account_id = $1`, [ids.gwen])
+      expect(links.rows).toEqual([{ provider_account_id: 'g-gwen@corp.test' }])
+    })
+
+    it('an internal rule covers its exact domain only: a subdomain address is refused', async () => {
+      const r = await viaGoogle({ sub: 'g-eve', email: 'eve@sub.corp.test', email_verified: true, hd: 'sub.corp.test', name: 'Eve' })
+      expect(r.location).toContain('/signin')
+      const made = await db.query(`SELECT count(*)::int AS n FROM accounts WHERE email = 'eve@sub.corp.test'`)
+      expect(made.rows[0].n).toBe(0)
+    })
+
+    it('outside any internal rule, Google still needs the hosted domain of the email and a verified email', async () => {
+      const r = await viaGoogle({ sub: 'g-x', email: 'x@norule.test', email_verified: true, hd: 'evil.test', name: 'X' })
+      expect(r.location).toContain('/signin')
+      expect(r.cookie).toBeNull()
+    })
+
     it('existing password accounts at the domain keep their password, the setup owner included', async () => {
       expect(await pinnedKey(ids.pam)).toBe('credential')
       expect((await signIn('pam@corp.test', PASSWORD, '192.0.2.81')).status).toBe(200)
@@ -465,5 +497,103 @@ suite('sign-in on core 0.7.0 (database, Better Auth handler)', () => {
       const { pinnedProviderKey } = await import('./sign-in')
       return pinnedProviderKey(db, accountId)
     }
+  })
+
+  describe('review fixes', () => {
+    async function customRole(name: string, permissions: string[]) {
+      const r = await db.query(
+        `INSERT INTO roles (organization_id, name, description, is_built_in, created_by) VALUES ($1, $2, 'test', false, $3) RETURNING id`,
+        [orgId, name, ownerId],
+      )
+      await db.query(`INSERT INTO role_permissions (role_id, permission) SELECT $1, unnest($2::text[])`, [r.rows[0].id, permissions])
+      return r.rows[0].id as string
+    }
+    async function grant(accountId: string, roleId: string) {
+      await db.query(`DELETE FROM account_roles WHERE account_id = $1`, [accountId])
+      await db.query(`INSERT INTO account_roles (account_id, role_id, granted_by) VALUES ($1, $2, $3)`, [accountId, roleId, ownerId])
+    }
+    const route = (path: string, cookie: string, method = 'POST', body?: unknown) =>
+      new Request(`${ORIGIN}${path}`, {
+        method,
+        headers: { cookie, origin: ORIGIN, 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+
+    beforeAll(async () => {
+      await account('rita', 'rita@review.test')
+      await account('paula', 'paula@review.test')
+      await account('mona', 'mona@review.test')
+      await account('tess', 'tess@review.test')
+      await account('dora', 'dora@review.test')
+      await grant(ids.rita, await customRole('Account helper', ['accounts:read', 'accounts:write']))
+      await grant(ids.paula, await customRole('Password helper', ['accounts:read', 'passwords:write']))
+    })
+
+    it('an administrator password reset needs passwords:write and the target rule, and is audited', async () => {
+      const { POST } = await import('@/app/api/v1/accounts/[id]/password-reset/route')
+      const reset = async (actor: string, target: string) => {
+        const s = await signIn(`${actor}@review.test`, PASSWORD, `192.0.2.1${actor.length}`)
+        return POST(route(`/api/v1/accounts/${target}/password-reset`, sessionCookie(s.headers)!, 'POST', { revoke_current: true }) as never,
+          { params: Promise.resolve({ id: target }) })
+      }
+      // accounts:write alone is not enough.
+      expect((await reset('rita', ids.mona)).status).toBe(403)
+      // passwords:write, but not on the owner.
+      expect((await reset('paula', ownerId)).status).toBe(403)
+      expect((await signIn('olive@signin.test', PASSWORD, '192.0.2.120')).status).toBe(200)
+      // passwords:write on an ordinary account: the link, and an audit row.
+      const ok = await reset('paula', ids.mona)
+      expect(ok.status).toBe(200)
+      expect((await ok.json()).data.set_password_url).toBeTruthy()
+      const audit = await db.query(
+        `SELECT count(*)::int AS n FROM audit_logs WHERE action = 'account.password_reset' AND target_id = $1`, [ids.mona],
+      )
+      expect(audit.rows[0].n).toBe(1)
+    })
+
+    it("only someone who may act on the owner lists the owner's devices", async () => {
+      const s = await signIn('paula@review.test', PASSWORD, '192.0.2.130')
+      const { GET } = await import('@/app/api/v1/accounts/[id]/sessions/route')
+      const res = await GET(route(`/api/v1/accounts/${ownerId}/sessions`, sessionCookie(s.headers)!, 'GET') as never,
+        { params: Promise.resolve({ id: ownerId }) })
+      expect(res.status).toBe(403)
+    })
+
+    it('an email code for an account with two-factor on reads like a wrong code', async () => {
+      await db.query(`UPDATE accounts SET two_factor_enabled = true WHERE id = $1`, [ids.tess])
+      const tess = await call('/sign-in/email-otp', { body: { email: 'tess@review.test', otp: '123456' }, ip: '192.0.2.140' })
+      const nobody = await call('/sign-in/email-otp', { body: { email: 'nobody@review.test', otp: '123456' }, ip: '192.0.2.141' })
+      expect(tess.status).toBe(nobody.status)
+      expect(tess.json).toEqual(nobody.json)
+    })
+
+    it('password reset by email code goes through the throttle', async () => {
+      const ip = '198.51.100.70'
+      let last = 0
+      for (let i = 0; i < 8; i++) {
+        last = (await call('/email-otp/reset-password', {
+          body: { email: 'dora@review.test', otp: '000000', password: 'a new password 123' }, ip,
+        })).status
+        if (last === 429) break
+      }
+      expect(last).toBe(429)
+    })
+
+    it('a refused password sign-in takes about as long as a wrong password', async () => {
+      const time = async (email: string, ip: string) => {
+        const t = performance.now()
+        const r = await signIn(email, 'not the password', ip)
+        expect(r.status).toBe(401)
+        return performance.now() - t
+      }
+      const refused: number[] = []
+      const wrong: number[] = []
+      for (let i = 0; i < 3; i++) {
+        refused.push(await time('gina@partner.test', `203.0.113.${10 + i}`))
+        wrong.push(await time('paula@review.test', `203.0.113.${20 + i}`))
+      }
+      const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[1]
+      expect(median(refused)).toBeGreaterThan(median(wrong) * 0.4)
+    })
   })
 })

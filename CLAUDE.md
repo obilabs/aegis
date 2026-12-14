@@ -449,7 +449,16 @@ startup, setup, adding a domain; existing accounts and the setup owner keep
 their pin). A Google sign-in for an internal domain needs the ID token's
 `hd` to equal the email's domain and a verified email
 (`googleProfileRefused`, core README step 9); every Google refusal lands on
-`/signin` with one message. `lib/sign-in.db.test.ts` drives each refusal.
+`/signin` with one message. Google needs that `hd` check for every
+sign-in, an internal rule covers its exact domain only (no subdomains), an
+account links one Google identity only, and a password sign-up at a Google
+domain is refused before anything is written. The caller's address (throttle,
+Better Auth's rate limit) is `clientAddress`: the X-Forwarded-For entry
+`AEGIS_TRUSTED_PROXY_HOPS` from the right (default 1, the bundled nginx), set
+by the auth route as `x-aegis-client-ip`. Email-code resets, checks and
+requests take the throttle too, and a refused password sign-in does the same
+hash work as a wrong one. An administrator's password reset needs
+`passwords:write` and `core_may_act_on_account`, and is audited. `lib/sign-in.db.test.ts` drives each refusal.
 
 Customers CAN submit tickets. No invoicing -- export time entries for external billing.
 

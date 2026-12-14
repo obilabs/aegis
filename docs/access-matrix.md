@@ -10,8 +10,8 @@ allowed (ticket access, the restricted queue, knowledge base visibility, folder
 grants) is row-level and covered by scenario tests, not here.
 
 412 handlers on 270 routes. The table shows 19 caller kinds
-(7828 cells); the database test also calls every handler as 44 probe callers
-(63 caller kinds, 25956 calls in all): for each of the 27
+(7828 cells); the database test also calls every handler as 45 probe callers
+(64 caller kinds, 26368 calls in all): for each of the 28
 permissions a rule checks, a role holding only that permission; a team role holding none; a role that sees
 all tickets without admin; and for each of the 5 scopes a rule checks, a service key holding only
 it, one holding every scope but it, and a vendor key holding only it.
@@ -60,11 +60,11 @@ The fixture ticket is raised by the member and assigned to the technician.
 | accounts | GET | `accounts:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | accounts/names | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | accounts/[id] | GET | `accounts:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| accounts/[id]/password-reset | POST | `accounts:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| accounts/[id]/password-reset | POST | `passwords:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | only on an account the caller may act on (an owner's needs an owner, an admin's an owner or admin) |
 | accounts/[id]/roles | GET | `accounts:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | accounts/[id]/roles | POST | `accounts:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | accounts/[id]/roles/[role_id] | DELETE | `accounts:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| accounts/[id]/sessions | GET | `accounts:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | your own account without accounts:read |
+| accounts/[id]/sessions | GET | `accounts:read` | ✗ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | your own account without accounts:read; an owner's or admin's needs an actor who may act on it |
 | accounts/[id]/sessions/end-all | POST | `accounts:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | core also refuses an actor who may not act on the account (an owner's or admin's) |
 | accounts/[id]/suspend | POST | `accounts:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | accounts/[id]/unsuspend | POST | `accounts:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |

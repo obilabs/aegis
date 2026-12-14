@@ -8,6 +8,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { pool } from '@/lib/db'
+import type { PoolClient } from 'pg'
 
 const DEFAULT_TTL_HOURS = 72
 
@@ -54,13 +55,16 @@ export async function mintToken(params: {
   createdBy: string
   baseUrl: string
   ttlHours?: number
+  /** A client inside the caller's transaction (the caller commits); else one of its own. */
+  db?: PoolClient
 }): Promise<{ rawToken: string; url: string; expiresAt: Date }> {
   const rawToken = randomBytes(32).toString('base64url')
   const tokenHash = hashToken(rawToken)
   const ttl = params.ttlHours ?? DEFAULT_TTL_HOURS
-  const client = await pool.connect()
+  const own = !params.db
+  const client = params.db ?? await pool.connect()
   try {
-    await client.query('BEGIN')
+    if (own) await client.query('BEGIN')
     // Invalidate prior unused tokens of the same purpose for this user.
     await client.query(
       `UPDATE password_setup_tokens SET used_at = NOW()
@@ -74,17 +78,17 @@ export async function mintToken(params: {
        RETURNING expires_at`,
       [params.orgId, params.userId, tokenHash, params.purpose, String(ttl), params.createdBy],
     )
-    await client.query('COMMIT')
+    if (own) await client.query('COMMIT')
     return {
       rawToken,
       url: setPasswordUrl(params.baseUrl, rawToken),
       expiresAt: res.rows[0].expires_at,
     }
   } catch (err) {
-    await client.query('ROLLBACK')
+    if (own) await client.query('ROLLBACK')
     throw err
   } finally {
-    client.release()
+    if (own) client.release()
   }
 }
 

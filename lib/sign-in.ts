@@ -194,10 +194,31 @@ export function roughLocation(headers: Headers | null | undefined): string | nul
   return /^[A-Z]{2}$/.test(code) && code !== 'XX' ? code : null
 }
 
-/** The address of a request, as the audit log reads it. */
+/** The header Aegis sets (and overwrites) with the address it trusts; Better Auth's limiter reads it too. */
+export const CLIENT_ADDRESS_HEADER = 'x-aegis-client-ip'
+
+/**
+ * The caller's address, as the proxies Aegis trusts saw it. Each trusted
+ * proxy appends the address it received the request from to
+ * X-Forwarded-For, so the entry AEGIS_TRUSTED_PROXY_HOPS from the right is
+ * the one the outermost trusted proxy wrote (default 1: the bundled nginx).
+ * Entries to the left of it are whatever the caller sent and are never used.
+ * Null when the request did not pass through that many proxies. Used for
+ * the sign-in throttle and Better Auth's rate limit (CLIENT_ADDRESS_HEADER).
+ */
+export function clientAddress(headers: Headers | null | undefined, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (!headers) return null
+  const hops = Number.parseInt(env.AEGIS_TRUSTED_PROXY_HOPS ?? '1', 10)
+  if (!Number.isInteger(hops) || hops < 1) return null
+  const entries = (headers.get('x-forwarded-for') ?? '').split(',').map(e => e.trim()).filter(Boolean)
+  if (entries.length < hops) return null
+  return entries[entries.length - hops] || null
+}
+
+/** The address for the throttle: the one the auth route set, else worked out from the headers. */
 export function requestAddress(headers: Headers | null | undefined): string | null {
   if (!headers) return null
-  return headers.get('x-forwarded-for')?.split(',')[0]?.trim() || headers.get('x-real-ip') || null
+  return headers.get(CLIENT_ADDRESS_HEADER) || clientAddress(headers)
 }
 
 // ---------------------------------------------------------------------------
@@ -297,24 +318,27 @@ export type GoogleProfile = { email?: unknown; email_verified?: unknown; hd?: un
 
 /**
  * Whether a Google sign-in is refused before anyone is signed in (core
- * README, adoption step 9). Aegis takes Google Workspace accounts only, so a
- * token without a hosted domain (`hd`) or for a personal Gmail address is
- * refused. For an email whose domain rule is internal, the account must be a
- * Workspace account of that very domain: `hd` equals the email's domain and
- * the email is verified. Otherwise anyone could make a personal Google
- * account with a work address and be taken for staff.
+ * README, adoption step 9). Aegis takes Google Workspace accounts only, of
+ * the email's own domain: the ID token's hosted domain (`hd`) must equal the
+ * email's domain and the email must be verified, for every Google sign-in.
+ * Otherwise anyone could make a Google account with a work address and be
+ * taken for staff. A personal Gmail address is refused. An internal domain
+ * rule covers its exact domain only: an address at a subdomain the rule
+ * would also cover is refused, so nobody becomes staff by a subdomain the
+ * organization never named (an administrator adds the subdomain itself).
  */
 export async function googleProfileRefused(db: Db, orgId: string | null, profile: GoogleProfile): Promise<boolean> {
   const email = typeof profile.email === 'string' ? profile.email.trim().toLowerCase() : ''
   const domain = email.split('@')[1] ?? ''
   const hd = typeof profile.hd === 'string' ? profile.hd.trim().toLowerCase() : ''
-  if (!email || !domain || !hd) return true
+  if (!email || !domain || !hd || hd !== domain || profile.email_verified !== true) return true
   if (domain === 'gmail.com' || domain === 'googlemail.com') return true
   if (!orgId) return false
-  const r = await db.query<{ audience: string | null }>(
-    `SELECT (core_sign_in_domain_for($1::uuid, $2)).audience AS audience`,
+  const r = await db.query<{ audience: string | null; domain: string | null }>(
+    `SELECT (core_sign_in_domain_for($1::uuid, $2)).audience AS audience,
+            (core_sign_in_domain_for($1::uuid, $2)).domain AS domain`,
     [orgId, email],
   )
-  if (r.rows[0]?.audience !== 'internal') return false
-  return hd !== domain || profile.email_verified !== true
+  const rule = r.rows[0]
+  return rule?.audience === 'internal' && rule.domain !== domain
 }

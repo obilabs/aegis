@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { deviceLabel, googleConfigured, googleProfileRefused, roughLocation, signInMethodFor } from './sign-in'
+import { clientAddress, deviceLabel, googleConfigured, googleProfileRefused, roughLocation, signInMethodFor } from './sign-in'
 import { googleDomainFor } from './sign-up-domains'
 
 describe('signInMethodFor', () => {
@@ -81,11 +81,14 @@ describe('Google accounts', () => {
     expect(await googleProfileRefused(noDb, null, { email: 'a@corp.test', email_verified: true })).toBe(true)
     expect(await googleProfileRefused(noDb, null, { email: 'a@gmail.com', email_verified: true, hd: 'gmail.com' })).toBe(true)
     expect(await googleProfileRefused(noDb, null, { email: 'a@corp.test', email_verified: true, hd: 'corp.test' })).toBe(false)
+    // Every Google sign-in: the hosted domain is the email's, and the email is verified.
+    expect(await googleProfileRefused(noDb, null, { email: 'x@norule.test', email_verified: true, hd: 'evil.test' })).toBe(true)
+    expect(await googleProfileRefused(noDb, null, { email: 'a@corp.test', email_verified: false, hd: 'corp.test' })).toBe(true)
   })
 
-  it('the sign-up page finds the Google domain of an email, subdomains included', () => {
+  it('the sign-up page finds the Google domain of an email, that exact domain only', () => {
     expect(googleDomainFor('Gwen@Corp.test', ['corp.test'])).toBe('corp.test')
-    expect(googleDomainFor('a@eu.corp.test', ['corp.test'])).toBe('corp.test')
+    expect(googleDomainFor('a@eu.corp.test', ['corp.test'])).toBeNull()
     expect(googleDomainFor('a@notcorp.test', ['corp.test'])).toBeNull()
     expect(googleDomainFor('a@corp.test', undefined)).toBeNull()
   })
@@ -94,5 +97,21 @@ describe('Google accounts', () => {
     const src = readFileSync(join(__dirname, 'auth.ts'), 'utf8')
     expect(src).toMatch(/getUserInfo: async[\s\S]{0,400}googleProfileRefused\(/)
     expect(src).not.toMatch(/mapProfileToUser/)
+  })
+
+  it('registers Google only when configured, redirect sign-in only', () => {
+    const src = readFileSync(join(__dirname, 'auth.ts'), 'utf8')
+    expect(src).toMatch(/socialProviders: !googleConfigured\(\) \? \{\} :/)
+    expect(src).toMatch(/disableIdTokenSignIn: true/)
+  })
+})
+
+describe('clientAddress', () => {
+  const h = (xff: string) => new Headers({ 'x-forwarded-for': xff })
+  it('reads the entry the trusted proxy wrote, never what the caller sent before it', () => {
+    expect(clientAddress(h('6.6.6.6, 203.0.113.9'), {} as never)).toBe('203.0.113.9')
+    expect(clientAddress(h('6.6.6.6, 198.51.100.1, 10.0.0.2'), { AEGIS_TRUSTED_PROXY_HOPS: '2' } as never)).toBe('198.51.100.1')
+    expect(clientAddress(h('203.0.113.9'), { AEGIS_TRUSTED_PROXY_HOPS: '2' } as never)).toBeNull()
+    expect(clientAddress(new Headers(), {} as never)).toBeNull()
   })
 })

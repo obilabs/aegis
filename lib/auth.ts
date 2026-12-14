@@ -12,6 +12,7 @@ import { recordSignIn } from '@/lib/last-sign-in'
 import { completeSignup, prepareNewAccount } from '@/lib/new-account'
 import { grantSignupDefaultRole } from '@/lib/role-store'
 import {
+  CLIENT_ADDRESS_HEADER,
   EMAIL_CODE_REFUSAL,
   PASSWORD_REFUSAL,
   PRODUCT,
@@ -141,17 +142,20 @@ export const auth = betterAuth({
     user: {
       create: {
         before: async (user, ctx) => {
+          // An account is pinned when it is made (core): a sign-up must use
+          // the method its email domain pins to. Checked before anything is
+          // written, so a refused sign-up leaves no account or person behind
+          // (a password sign-up at a Google domain would otherwise block the
+          // real person's Google sign-in).
+          const method = signInMethodFor(ctx?.path, ctx?.params as { id?: string } | undefined, ctx?.body)
+          const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
+          if (method && org.rows[0]) {
+            const pin = await pinForNewAccount(pool, org.rows[0].id, user.email)
+            if (pin !== method) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+          }
           const prepared = await prepareNewAccount(pool, user, ctx?.path ?? null, isSelfSignupPermitted)
           if (!prepared.ok) {
             throw new APIError('FORBIDDEN', { message: prepared.message })
-          }
-          // An account is pinned when it is made (core): an outside sign-up
-          // must be the method its email domain pins to, or the link would be
-          // refused after the account exists.
-          const method = signInMethodFor(ctx?.path, ctx?.params as { id?: string } | undefined, ctx?.body)
-          if (method && method !== 'credential') {
-            const pin = await pinForNewAccount(pool, prepared.fields.organizationId, user.email)
-            if (pin !== method) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
           }
           return { data: { ...user, ...prepared.fields } }
         },
@@ -174,6 +178,14 @@ export const auth = betterAuth({
           if (!l.userId || !l.providerId) return
           const pinned = await pinnedProviderKey(pool, l.userId)
           if (pinned && pinned !== l.providerId) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+          // One identity per provider: a second Google identity with the same
+          // email (a reused address, a lapsed domain) is never linked to the
+          // account by matching email. An administrator re-links on purpose.
+          const existing = await pool.query(
+            `SELECT 1 FROM auth_accounts WHERE account_id = $1 AND provider_id = $2 LIMIT 1`,
+            [l.userId, l.providerId],
+          )
+          if (existing.rows.length > 0) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
         },
       },
     },
@@ -184,10 +196,13 @@ export const auth = betterAuth({
     requireEmailVerification: false,
   },
 
-  socialProviders: {
+  // Google only when it is configured. The web app signs in through
+  // Google's redirect only; an ID token posted to /sign-in/social is refused.
+  socialProviders: !googleConfigured() ? {} : {
     google: {
       clientId: process.env.GOOGLE_CLIENT_ID || '',
       clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+      disableIdTokenSignIn: true,
       scope: ['openid', 'email', 'profile'],
       // Read the ID token here (not in a profile mapper) so a refused
       // account ends in Better Auth's error redirect (no user info), the same
@@ -402,17 +417,39 @@ export const auth = betterAuth({
           }
         }
         const accountId = email ? await accountIdForEmail(pool, email) : null
-        if (accountId && (await signInRefusal(pool, accountId, method))) {
+        // A sign-in code by email is a single factor: with two-factor on, the
+        // account signs in with password and code, or with a passkey. Refused
+        // like any other, so it never tells which accounts have two-factor.
+        const refused = !!accountId && (
+          !!(await signInRefusal(pool, accountId, method)) ||
+          (method === 'email-code' && (await hasTwoFactorOn(email)))
+        )
+        if (refused) {
           if (keys) await recordFailure(pool, keys)
+          // As long as a wrong password takes: the same hash work, so the
+          // answer's timing does not tell an account that is refused.
+          if (method === 'credential') {
+            await ctx.context.password.hash(typeof body.password === 'string' ? body.password : '')
+          }
           throw refusedFor(ctx.path)
         }
-        // A sign-in code by email is a single factor. With two-factor on, the
-        // account signs in with password and code, or with a passkey.
-        if (method === 'email-code' && email && (await hasTwoFactorOn(email))) {
-          throw new APIError('FORBIDDEN', {
-            message:
-              'Two-factor authentication is on for this account. Sign in with your password and a code, or with a passkey.',
-          })
+        return
+      }
+      // Password reset by email code, and the code checks and requests that
+      // lead to it, go through the same throttle (keyed by email and address).
+      if (OTP_THROTTLED_PATHS.has(ctx.path)) {
+        const body = (ctx.body || {}) as Record<string, unknown>
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+        const keys = await throttleKeys(pool, authSecret, email, requestAddress(ctx.request?.headers ?? ctx.headers))
+        if (keys) {
+          const wait = await retryAfterSeconds(pool, keys)
+          if (wait > 0) {
+            throw new APIError(
+              'TOO_MANY_REQUESTS',
+              { message: `Too many attempts. Try again in ${wait} seconds.`, code: 'TOO_MANY_ATTEMPTS' },
+              { 'Retry-After': String(wait) },
+            )
+          }
         }
         return
       }
@@ -450,13 +487,18 @@ export const auth = betterAuth({
           message: 'Self-registration is closed. Ask an administrator for an invite.',
         })
       }
+      // A domain whose new accounts sign in with Google (core's domain rule)
+      // takes no password sign-up; refused before anything is written.
+      const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
+      if (org.rows[0] && (await pinForNewAccount(pool, org.rows[0].id, email)) !== 'credential') {
+        throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+      }
     }),
     after: createAuthMiddleware(async (ctx) => {
       try {
         const path = ctx.path
         // (Removed dev debug log line that printed `returned` payloads.)
-        const ip = ctx.request?.headers?.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-          ctx.request?.headers?.get('x-real-ip') || null
+        const ip = requestAddress(ctx.request?.headers ?? ctx.headers)
         const ua = ctx.request?.headers?.get('user-agent') || null
         // Better Auth's `ctx.context.returned` is the response BODY (not a
         // status wrapper). Successful endpoints return shapes like
@@ -474,6 +516,13 @@ export const auth = betterAuth({
         const sessionEmail = newSession?.user?.email
         const sessionUserId = newSession?.user?.id
         const sessionIdForDedup = newSession?.session?.id ?? oldSession?.session?.id ?? null
+
+        // A wrong reset code (or code check) counts as a failed attempt.
+        if (path === '/email-otp/reset-password' || path === '/email-otp/check-verification-otp') {
+          const keys = await throttleKeys(pool, authSecret, email ?? '', ip)
+          if (keys) await (isErrorShape || !returned ? recordFailure(pool, keys) : recordSuccess(pool, keys))
+          return
+        }
 
         // A session in use is marked active (at most once a minute).
         if (path === '/get-session') {
@@ -696,6 +745,9 @@ export const auth = betterAuth({
     database: { generateId: () => randomUUID() },
     cookiePrefix: 'better-auth',
     useSecureCookies: process.env.BETTER_AUTH_URL?.startsWith('https') ?? false,
+    // The caller's address comes only from the header the auth route sets
+    // from the trusted proxy hop, never from the caller's own X-Forwarded-For.
+    ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] },
   },
 
   // Additional trusted origins (e.g. aliases pointing at the same backend
@@ -727,6 +779,14 @@ function idTokenClaims(idToken: string): Record<string, unknown> {
     return {}
   }
 }
+
+/** Email-code paths that take the sign-in throttle (requests, checks and the reset itself). */
+const OTP_THROTTLED_PATHS = new Set([
+  '/email-otp/reset-password',
+  '/email-otp/check-verification-otp',
+  '/forget-password/email-otp',
+  '/email-otp/send-verification-otp',
+])
 
 function refusedFor(path: string | null | undefined): APIError {
   if (path === '/sign-in/email') return new APIError('UNAUTHORIZED', { ...PASSWORD_REFUSAL })
