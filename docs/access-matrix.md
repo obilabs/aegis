@@ -10,10 +10,10 @@ allowed (ticket access, the restricted queue, knowledge base visibility, folder
 grants) is row-level and covered by scenario tests, not here.
 
 406 handlers on 264 routes. The table shows 17 caller kinds
-(6902 cells); the database test also calls every handler as 39 probe callers
-(56 caller kinds, 22736 calls in all): for each of the 25
+(6902 cells); the database test also calls every handler as 44 probe callers
+(61 caller kinds, 24766 calls in all): for each of the 27
 permissions a rule checks, a role holding only that permission; a team role holding none; a role that sees
-all tickets without admin; and for each of the 4 scopes a rule checks, a service key holding only
+all tickets without admin; and for each of the 5 scopes a rule checks, a service key holding only
 it, one holding every scope but it, and a vendor key holding only it.
 
 ## Callers
@@ -81,15 +81,15 @@ The fixture ticket is raised by the member and assigned to the technician.
 
 | Route | Method | Guard | Out | Own | Adm | Tech | Rdr | Mem | HR | Gst | kP | kPm | kS | kS0 | kV | kVh | kV0 | kM | kM0 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| ai/chat | POST | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | a member chats in the end-user context. Known gap (AM-1) |
+| ai/chat | POST | scope `ai:write` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | 412 | ✗ | ✗ | ✗ | a member chats in the end-user context |
 | ai/chat/suggestions | GET | signed in, own rows | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | prompt suggestions from the caller's own tickets and public articles |
 | ai/disclaimer | GET | signed in, own rows | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | static disclaimer text |
 | ai/draft-reply | POST | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| ai/escalate | POST | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | the caller's own chat session (any session for an administrator). Known gap (AM-1) |
+| ai/escalate | POST | scope `ai:write` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | 412 | ✗ | ✗ | ✗ | the caller's own chat session (any session for an administrator or an admin:full key) |
 | ai/process | POST | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| ai/sessions | GET | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | the caller's own chat sessions (every session for an administrator). Known gap (AM-1) |
-| ai/sessions/[id]/messages | GET | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | the caller's own chat session (any session for staff). Known gap (AM-1) |
-| ai/sessions/resolve | POST | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | the caller's own chat session (any session for an administrator). Known gap (AM-1) |
+| ai/sessions | GET | scope `ai:write` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | the caller's own chat sessions (every session for an administrator or an admin:full key) |
+| ai/sessions/[id]/messages | GET | scope `ai:write` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | the caller's own chat session (any session for staff or an admin:full key) |
+| ai/sessions/resolve | POST | scope `ai:write` (any session) | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | 412 | ✗ | ✗ | ✗ | the caller's own chat session (any session for an administrator or an admin:full key) |
 
 ## /api/v1/api-keys
 
@@ -246,7 +246,7 @@ The fixture ticket is raised by the member and assigned to the technician.
 | Route | Method | Guard | Out | Own | Adm | Tech | Rdr | Mem | HR | Gst | kP | kPm | kS | kS0 | kV | kVh | kV0 | kM | kM0 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | departments | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| departments | POST | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
+| departments | POST | `departments:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | departments/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | departments/[id] | PATCH | `departments:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | departments/[id] | DELETE | `departments:delete` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
@@ -256,21 +256,21 @@ The fixture ticket is raised by the member and assigned to the technician.
 | Route | Method | Guard | Out | Own | Adm | Tech | Rdr | Mem | HR | Gst | kP | kPm | kS | kS0 | kV | kVh | kV0 | kM | kM0 | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | documents | GET | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| documents | POST | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
+| documents | POST | `documents:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | documents/[id] | GET | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| documents/[id] | PUT | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
-| documents/[id] | DELETE | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
+| documents/[id] | PUT | `documents:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| documents/[id] | DELETE | `documents:delete` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | documents/[id]/attachments | GET | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| documents/[id]/attachments | POST | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
+| documents/[id]/attachments | POST | `documents:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | documents/[id]/attachments/[attachmentId] | GET | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| documents/[id]/attachments/[attachmentId] | DELETE | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
+| documents/[id]/attachments/[attachmentId] | DELETE | `documents:delete` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | documents/folders | GET | signed in | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| documents/folders | POST | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
+| documents/folders | POST | `documents:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | documents/folders/[id] | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| documents/folders/[id] | PUT | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
-| documents/folders/[id] | DELETE | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | Known gap (AM-2) |
+| documents/folders/[id] | PUT | `documents:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| documents/folders/[id] | DELETE | `documents:delete` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | documents/folders/[id]/permissions | GET | staff | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
-| documents/folders/[id]/permissions | PUT | `documents:write` | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
+| documents/folders/[id]/permissions | PUT | `documents:write` | ✗ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |  |
 | documents/templates | GET | signed in, own rows | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | document templates |
 
 ## /api/v1/domains

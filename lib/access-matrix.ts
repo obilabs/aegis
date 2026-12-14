@@ -153,7 +153,7 @@ export type Rule = RuleExtras &
      * every session through (rows limited by ticket access), `sessions:
      * 'staff'` asks staff of a session instead of the scope.
      */
-    | { kind: 'scope'; scope: AegisPermission; actor?: boolean; sessions?: 'any' | 'staff' }
+    | { kind: 'scope'; scope: AegisPermission; actor?: boolean; readOnly?: boolean; sessions?: 'any' | 'staff' }
     /** First-run setup: the one-time setup token, and only while setup is open. */
     | { kind: 'setup' }
   )
@@ -167,15 +167,11 @@ const triage: Rule = { kind: 'triage' }
 const setup: Rule = { kind: 'setup' }
 const perm = (permission: AegisPermission): Rule => ({ kind: 'permission', permission })
 const ticket = (o: { staffOnly?: boolean; staffFirst?: boolean } = {}): Rule => ({ kind: 'ticket', ...o })
-const scope = (s: AegisPermission, o: { actor?: boolean; sessions?: 'any' | 'staff' } & RuleExtras = {}): Rule =>
+const scope = (s: AegisPermission, o: { actor?: boolean; readOnly?: boolean; sessions?: 'any' | 'staff' } & RuleExtras = {}): Rule =>
   ({ kind: 'scope', scope: s, ...o })
 /** The rule with a note, exceptions or a known gap added. */
 const and = (rule: Rule, extras: RuleExtras): Rule => ({ ...rule, ...extras }) as Rule
 
-/** Keys the AI chat routes take: every key but a pairing key (confined to /api/v1/mtp). */
-const AI_KEYS = (c: Caller): Outcome | undefined =>
-  c.kind === 'key' && c.keyType !== 'mtp_pairing' ? 'allow' : undefined
-const AI_KEY_GAP = 'AM-1'
 /** A staff-only read where a read permission is the grantable one. */
 const staffRead = and(staff, { gap: 'AM-7' })
 
@@ -200,15 +196,15 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/admin/kb/import/bookstack': { GET: perm('kb:write'), POST: perm('kb:write') },
   'v1/admin/kb/reseed': { GET: admin, POST: admin },
   'v1/admin/settings': { GET: admin, PUT: admin },
-  'v1/ai/chat': { POST: and(user, { note: 'a member chats in the end-user context', except: AI_KEYS, gap: AI_KEY_GAP }) },
+  'v1/ai/chat': { POST: scope('ai:write', { sessions: 'any', note: 'a member chats in the end-user context' }) },
   'v1/ai/chat/suggestions': { GET: self },
   'v1/ai/disclaimer': { GET: self },
   'v1/ai/draft-reply': { POST: staff },
-  'v1/ai/escalate': { POST: and(user, { note: "the caller's own chat session (any session for an administrator)", except: AI_KEYS, gap: AI_KEY_GAP }) },
+  'v1/ai/escalate': { POST: scope('ai:write', { sessions: 'any', note: "the caller's own chat session (any session for an administrator or an admin:full key)" }) },
   'v1/ai/process': { POST: staff },
-  'v1/ai/sessions': { GET: and(user, { note: "the caller's own chat sessions (every session for an administrator)", except: AI_KEYS, gap: AI_KEY_GAP }) },
-  'v1/ai/sessions/[id]/messages': { GET: and(user, { note: "the caller's own chat session (any session for staff)", except: AI_KEYS, gap: AI_KEY_GAP }) },
-  'v1/ai/sessions/resolve': { POST: and(user, { note: "the caller's own chat session (any session for an administrator)", except: AI_KEYS, gap: AI_KEY_GAP }) },
+  'v1/ai/sessions': { GET: scope('ai:write', { sessions: 'any', readOnly: true, note: "the caller's own chat sessions (every session for an administrator or an admin:full key)" }) },
+  'v1/ai/sessions/[id]/messages': { GET: scope('ai:write', { sessions: 'any', readOnly: true, note: "the caller's own chat session (any session for staff or an admin:full key)" }) },
+  'v1/ai/sessions/resolve': { POST: scope('ai:write', { sessions: 'any', note: "the caller's own chat session (any session for an administrator or an admin:full key)" }) },
   'v1/api-keys': { GET: admin, POST: admin },
   'v1/api-keys/[id]': { PATCH: admin, DELETE: admin },
   'v1/api-keys/[id]/cascade-preview': { GET: admin },
@@ -272,14 +268,14 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/dashboard/training-progress': { GET: self },
   'v1/delegations': { GET: perm('settings:read'), POST: perm('settings:write') },
   'v1/delegations/[id]': { DELETE: and(user, { note: 'the delegator, or an administrator' }) },
-  'v1/departments': { GET: staff, POST: and(staff, { gap: 'AM-2' }) },
+  'v1/departments': { GET: staff, POST: perm('departments:write') },
   'v1/departments/[id]': { GET: staff, PATCH: perm('departments:write'), DELETE: perm('departments:delete') },
-  'v1/documents': { GET: user, POST: and(staff, { gap: 'AM-2' }) },
-  'v1/documents/[id]': { GET: user, PUT: and(staff, { gap: 'AM-2' }), DELETE: and(staff, { gap: 'AM-2' }) },
-  'v1/documents/[id]/attachments': { GET: user, POST: and(staff, { gap: 'AM-2' }) },
-  'v1/documents/[id]/attachments/[attachmentId]': { GET: user, DELETE: and(staff, { gap: 'AM-2' }) },
-  'v1/documents/folders': { GET: user, POST: and(staff, { gap: 'AM-2' }) },
-  'v1/documents/folders/[id]': { GET: staff, PUT: and(staff, { gap: 'AM-2' }), DELETE: and(staff, { gap: 'AM-2' }) },
+  'v1/documents': { GET: user, POST: perm('documents:write') },
+  'v1/documents/[id]': { GET: user, PUT: perm('documents:write'), DELETE: perm('documents:delete') },
+  'v1/documents/[id]/attachments': { GET: user, POST: perm('documents:write') },
+  'v1/documents/[id]/attachments/[attachmentId]': { GET: user, DELETE: perm('documents:delete') },
+  'v1/documents/folders': { GET: user, POST: perm('documents:write') },
+  'v1/documents/folders/[id]': { GET: staff, PUT: perm('documents:write'), DELETE: perm('documents:delete') },
   'v1/documents/folders/[id]/permissions': { GET: staff, PUT: perm('documents:write') },
   'v1/documents/templates': { GET: self },
   'v1/domains': { GET: staff, POST: and(staff, { also: ['settings:write'] }) },
@@ -588,7 +584,7 @@ export function expected(route: string, rule: Rule, caller: Caller): Outcome {
   // An API key: only requireScope takes one.
   if (rule.kind !== 'scope') return 'deny'
   if (caller.keyType === 'mtp_pairing' && !mtpPath) return 'deny'
-  const write = rule.actor === true || /:(write|delete)$/.test(rule.scope)
+  const write = rule.actor === true || (!rule.readOnly && /:(write|delete)$/.test(rule.scope))
   if (write && ACTOR_HEADER_KEYS.includes(caller.keyType) && !caller.actorHeaders) return 'headers'
   if (rule.sessions === 'staff' && caller.keyType === 'personal' && !isStaff(rolePermissions(caller.ownerRole!))) return 'deny'
   return permits({ permissions: keyPermissions(caller) }, rule.scope) ? 'allow' : 'deny'

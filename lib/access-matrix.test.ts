@@ -95,8 +95,12 @@ export function guardMismatch(rule: Rule, src: string, inAllowed: boolean): stri
       if (rule.staffOnly && !has(/staffOnly:\s*true|decideTicketEdit\(/)) return 'calls no staff-only ticket check'
       return null
     case 'scope': {
-      const fn = rule.sessions === 'any' ? 'ticketCaller' : '(?:requireScope|checkScope)'
-      if (!has(new RegExp(`\\b${fn}\\([^)]*'${quoted(rule.scope)}'`))) return `does not check the scope ${rule.scope}`
+      // ticketCaller and the AI routes' authenticateAiCaller (ai:write) take a
+      // session without the scope and check a key's scope with checkScope.
+      const fn = rule.sessions === 'any' ? '(?:ticketCaller|checkScope)' : '(?:requireScope|checkScope)'
+      const aiCaller = rule.scope === 'ai:write' && rule.sessions === 'any' && has(/\bauthenticateAiCaller\(/)
+      if (!aiCaller && !has(new RegExp(`\\b${fn}\\([^)]*'${quoted(rule.scope)}'`))) return `does not check the scope ${rule.scope}`
+      if (!!rule.readOnly !== has(/readOnly:\s*true/)) return rule.readOnly ? 'does not mark the read as read-only' : 'marks a write as read-only'
       if (rule.actor && !has(/requireActorAssertion:\s*true/)) return 'does not ask for the action headers'
       if (rule.sessions === 'staff' && !has(/\brequireStaff\(/)) return 'does not ask staff of a session'
       return null
