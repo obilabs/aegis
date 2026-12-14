@@ -165,7 +165,10 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // the actor filter applies to the export, and the log needs audit:read.
 // Bumped to 44: `aegis-roles-permissions` says documents need documents:write
 // and documents:delete, which the technician role now holds.
-export const CONTENT_VERSION = 44
+// Bumped to 45: `aegis-roles-permissions` says deleting an article needs
+// kb:delete, the account list needs accounts:read, settings reads need
+// settings:read, and the technician role holds reports:read.
+export const CONTENT_VERSION = 45
 
 interface SystemArticle {
   slug: string
@@ -446,7 +449,7 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <tbody>
 <tr><td><strong>owner</strong></td><td>All tickets</td><td>The person who set up Aegis. Full access.</td></tr>
 <tr><td><strong>admin</strong></td><td>All tickets</td><td>Full access. An account is created without an administrator role; an existing administrator grants it afterwards.</td></tr>
-<tr><td><strong>technician</strong></td><td>Team tickets</td><td>Day-to-day work: tickets, the knowledge base, documents, assets, people and the credential vault.</td></tr>
+<tr><td><strong>technician</strong></td><td>Team tickets</td><td>Day-to-day work: tickets, the knowledge base, documents, assets, people, the credential vault and reports.</td></tr>
 <tr><td><strong>reader</strong></td><td>Own tickets</td><td>Reads directory, knowledge base, licenses, documents and reports; changes nothing.</td></tr>
 <tr><td><strong>member</strong></td><td>Own tickets</td><td>A person using Aegis for themselves: their own tickets and requests, the knowledge base and the AI assistant.</td></tr>
 <tr><td><strong>HR</strong></td><td>Own tickets</td><td>An ordinary role you can change. It starts with no permissions; give it <em>View licenses and everyone's license costs</em> so HR sees license costs for everyone (see <a href="/portal/kb/aegis-license-costs">Who Sees License Costs</a>).</td></tr>
@@ -457,11 +460,11 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <p>A permission is a name in the form <code>thing:verb</code>, for example <code>tickets:write</code> (create and update tickets) or <code>credentials:read</code> (view and reveal stored credentials). The same names are used for roles and for API key scopes, so a personal API key can never hold more than its owner's role. The roles screen shows each permission with a plain description. The ones a role can be given:</p>
 <ul>
 <li><code>tickets:write</code>, <code>tickets:delete</code> &mdash; create, update and delete tickets the role can see.</li>
-<li><code>kb:write</code>, <code>kb:delete</code> &mdash; write and manage knowledge base articles.</li>
-<li><code>people:write</code>, <code>people:delete</code> &mdash; contacts. <code>accounts:read</code>, <code>accounts:write</code> &mdash; sign-in accounts. <code>groups:write</code>, <code>groups:delete</code>, <code>departments:write</code>, <code>departments:delete</code>.</li>
+<li><code>kb:write</code> &mdash; write and change knowledge base articles. <code>kb:delete</code> &mdash; delete articles and categories.</li>
+<li><code>people:write</code>, <code>people:delete</code> &mdash; contacts. <code>accounts:read</code> &mdash; the list of sign-in accounts and their details (status, two-factor, last sign-in); staff without it still pick people by name. <code>accounts:write</code> &mdash; change sign-in accounts. <code>groups:write</code>, <code>groups:delete</code>, <code>departments:write</code>, <code>departments:delete</code>.</li>
 <li><code>credentials:read</code>, <code>credentials:write</code>, <code>credentials:delete</code> &mdash; the credential vault.</li>
 <li><code>licenses:read</code> &mdash; everyone's license costs. <code>documents:write</code>, <code>documents:delete</code> &mdash; create, change and delete documents, folders and attachments, and set folder access. <code>reports:read</code> &mdash; reports. <code>audit:read</code> &mdash; the activity log.</li>
-<li><code>settings:read</code>, <code>settings:write</code> &mdash; view and change settings and feature flags.</li>
+<li><code>settings:read</code>, <code>settings:write</code> &mdash; view and change settings and feature flags. Staff without <code>settings:read</code> still read the lists their forms need, such as ticket categories, asset types and checklist templates.</li>
 </ul>
 <p>The <strong>Administrator</strong> switch gives a role <code>admin:full</code>, which includes every permission.</p>
 

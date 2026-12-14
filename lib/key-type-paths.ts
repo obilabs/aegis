@@ -20,14 +20,26 @@ export const KEY_TYPE_PATH_PREFIX: Record<string, string> = {
 }
 
 /**
+ * Path prefixes reserved for one key type: no other key type may use them.
+ * The MTP endpoints act for a paired MTP (pairing key, actor headers), so a
+ * personal, service or vendor key holding the scope is still refused there.
+ */
+export const PATH_PREFIX_KEY_TYPE: Record<string, string> = {
+  '/api/v1/mtp/': 'mtp_pairing',
+}
+
+/**
  * Returns false iff `keyType` is path-restricted and `pathname` falls outside
- * its allowed prefix. Unrestricted key types (and unknown/undefined) return
- * true.
+ * its allowed prefix, or `pathname` is reserved for another key type.
+ * Otherwise (unrestricted key types, unknown/undefined) true.
  */
 export function keyTypeAllowedOnPath(
   keyType: string | undefined,
   pathname: string,
 ): boolean {
+  for (const [reserved, owner] of Object.entries(PATH_PREFIX_KEY_TYPE)) {
+    if (pathname.startsWith(reserved) && keyType !== owner) return false
+  }
   const prefix = keyType ? KEY_TYPE_PATH_PREFIX[keyType] : undefined
   if (!prefix) return true
   return pathname.startsWith(prefix)

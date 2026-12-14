@@ -1,5 +1,5 @@
 import { auth } from '@/lib/auth'
-import { requireStaff } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { pool } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
@@ -14,7 +14,7 @@ import { created, fail, ok, serverError } from '@/lib/api-reply'
  * POST to create a new catalog item.
  */
 export async function GET(request: NextRequest) {
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
   try {
     const session = await auth.api.getSession({ headers: request.headers })

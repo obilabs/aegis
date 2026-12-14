@@ -1,4 +1,4 @@
-import { requireStaff } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { requireAdmin } from '@/lib/require-admin'
@@ -16,7 +16,7 @@ import { created, fail, ok, pageOf, readListQuery, refuse, serverError } from '@
 export async function GET(request: NextRequest) {
   const q = readListQuery(request)
   if (q instanceof NextResponse) return q
-  const ctx = await requireStaff(request)
+  const ctx = await requirePermission(request, 'settings:read')
   if (ctx instanceof NextResponse) return ctx
   try {
     return pageOf(await listServices(ctx.orgId), q)

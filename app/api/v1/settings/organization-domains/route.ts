@@ -5,7 +5,7 @@
  * staff person (lib/new-account.ts).
  */
 
-import { requireStaff, isAdminRequest } from '@/lib/access'
+import { isAdminRequest, requirePermission } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
@@ -14,7 +14,7 @@ import { fail, ok, pageOf, readListQuery, serverError } from '@/lib/api-reply'
 export async function GET(request: NextRequest) {
   const q = readListQuery(request)
   if (q instanceof NextResponse) return q
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
   try {
     const session = await auth.api.getSession({ headers: request.headers })

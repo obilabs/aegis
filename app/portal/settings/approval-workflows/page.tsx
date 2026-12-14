@@ -215,7 +215,7 @@ export default function ApprovalWorkflowsPage() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      setUsers(await apiAll<User>('/api/v1/accounts?status=active'))
+      setUsers(await apiAll<User>('/api/v1/accounts/names'))
     } catch {
       // Not fatal: the approver list stays empty.
     }

@@ -1,5 +1,5 @@
 import { pool } from '@/lib/db'
-import { requireStaff } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { getAuthContext } from '@/lib/org'
 import { requireAdmin } from '@/lib/require-admin'
 import { createStandIn } from '@/lib/stand-ins'
@@ -10,7 +10,7 @@ import { created, fail, ok, pageOf, readListQuery, refuse, serverError } from '@
 export async function GET(request: NextRequest) {
   const q = readListQuery(request)
   if (q instanceof NextResponse) return q
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
   try {
     const ctx = await getAuthContext(request)

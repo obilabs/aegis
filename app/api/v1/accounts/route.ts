@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireStaff } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { badRequest, listReply, readListQuery, serverError } from '@/lib/api-reply'
 import { ACCOUNT_COLUMNS } from '@/lib/account-changes'
 import { pool } from '@/lib/db'
@@ -7,14 +7,16 @@ import { pool } from '@/lib/db'
 const STATUSES = ['invited', 'active', 'suspended', 'locked', 'deleted']
 
 /**
- * GET /api/v1/accounts: core accounts.list, staff only (as the assignee,
- * delegation and Settings > Users lists before). Without `status` it lists
+ * GET /api/v1/accounts: core accounts.list, with accounts:read (like one
+ * account, GET /api/v1/accounts/{id}): the rows carry status, 2FA, lock and
+ * suspension details and the last sign-in. Pickers that need only names use
+ * GET /api/v1/accounts/names (staff). Without `status` it lists
  * every account that is not deleted; `status=active` (repeatable, or
  * comma-separated) narrows it. `assignable=true` keeps the accounts whose
  * roles see more than their own tickets. Roles: GET /api/v1/accounts/roles.
  */
 export async function GET(request: NextRequest) {
-  const ctx = await requireStaff(request)
+  const ctx = await requirePermission(request, 'accounts:read')
   if (ctx instanceof NextResponse) return ctx
   const q = readListQuery(request)
   if (q instanceof NextResponse) return q

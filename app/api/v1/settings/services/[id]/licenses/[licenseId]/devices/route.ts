@@ -1,4 +1,4 @@
-import { allows, requireStaff } from '@/lib/access'
+import { allows, requirePermission } from '@/lib/access'
 import { getClientIp } from '@/lib/audit'
 import { requireAdmin } from '@/lib/require-admin'
 import { getLicense, giveDeviceSeat, listDeviceSeats, seatsLabel, takeBackDeviceSeat } from '@/lib/services'
@@ -22,7 +22,7 @@ type Params = { params: Promise<{ id: string; licenseId: string }> }
 const notFound = () => fail(404, 'not_found', 'License not found')
 
 export async function GET(request: NextRequest, { params }: Params) {
-  const ctx = await requireStaff(request)
+  const ctx = await requirePermission(request, 'settings:read')
   if (ctx instanceof NextResponse) return ctx
   try {
     const { id, licenseId } = await params

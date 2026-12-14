@@ -19,6 +19,8 @@ interface NavItem {
   featureKey?: string
   /** Staff-only sections (end users never see them; the pages refuse too). */
   staffOnly?: boolean
+  /** Shown only to a role holding this permission (the page refuses too). */
+  permission?: string
 }
 
 const navigation: NavItem[] = [
@@ -34,7 +36,7 @@ const navigation: NavItem[] = [
   { name: 'Documents', href: '/portal/documents', icon: DocumentIcon, staffOnly: true },
   { name: 'Credentials', href: '/portal/credentials', icon: KeyIcon, featureKey: 'credential_vault', staffOnly: true },
   { name: 'Operations', href: '/portal/operations', icon: OperationsIcon, featureKey: 'workflows', staffOnly: true },
-  { name: 'Reports', href: '/portal/reports', icon: ReportIcon, staffOnly: true },
+  { name: 'Reports', href: '/portal/reports', icon: ReportIcon, permission: 'reports:read' },
   { name: 'Groups', href: '/portal/groups', icon: GroupsIcon, featureKey: 'teams', staffOnly: true },
 ]
 
@@ -454,6 +456,7 @@ function PortalShell({
   const isStaff = !!permissions && (permissions.adminAccess || permissions.ticketAccess !== 'own')
   const visibleNav = navigation
     .filter(item => !item.staffOnly || isStaff)
+    .filter(item => !item.permission || isAdmin || !!permissions?.permissions?.includes(item.permission))
     .filter(item => !item.featureKey || isEnabled(item.featureKey))
     .map(item => (!isStaff && item.name === 'Incidents' ? { ...item, name: 'My Tickets' } : item))
   const visibleAdminNav = adminNavigation.filter(item => {

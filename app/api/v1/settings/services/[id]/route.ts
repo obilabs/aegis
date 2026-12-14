@@ -1,4 +1,4 @@
-import { allows, requireStaff } from '@/lib/access'
+import { allows, requirePermission } from '@/lib/access'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { requireAdmin } from '@/lib/require-admin'
@@ -18,7 +18,7 @@ type Params = { params: Promise<{ id: string }> }
 const notFound = () => fail(404, 'not_found', 'Service not found')
 
 export async function GET(request: NextRequest, { params }: Params) {
-  const ctx = await requireStaff(request)
+  const ctx = await requirePermission(request, 'settings:read')
   if (ctx instanceof NextResponse) return ctx
   try {
     const { id } = await params

@@ -1,4 +1,4 @@
-import { allows, requireStaff } from '@/lib/access'
+import { allows, requirePermission } from '@/lib/access'
 import { getClientIp, logAudit } from '@/lib/audit'
 import { pool } from '@/lib/db'
 import { PEOPLE_ROLE_LABELS } from '@/lib/item-types'
@@ -27,7 +27,7 @@ import { fail, ok, serverError } from '@/lib/api-reply'
  * Every save is audited with the tracked roles before and after.
  */
 export async function GET(request: NextRequest) {
-  const ctx = await requireStaff(request)
+  const ctx = await requirePermission(request, 'settings:read')
   if (ctx instanceof NextResponse) return ctx
   try {
     const [tracked, counts] = await Promise.all([

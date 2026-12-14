@@ -113,7 +113,7 @@ test('a technician cannot grant themselves admin (UI and API)', async ({ browser
   const hrRole = roles.find((x) => x.name === 'HR')!
   expect(adminRole && hrRole).toBeTruthy()
 
-  const users = (await (await r.get('/api/v1/accounts?status=active')).json()).data as Array<{ id: string; email: string }>
+  const users = (await (await r.get('/api/v1/accounts/names')).json()).data as Array<{ id: string; email: string }>
   const me = users.find((u) => u.email === TECH.email)!
 
   // API: every path to admin is refused.

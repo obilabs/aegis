@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireStaff } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { auth } from '@/lib/auth'
 import { query } from '@/lib/db'
 import { getOrgId } from '@/lib/org'
 import { fail, ok, serverError } from '@/lib/api-reply'
 
 export async function GET(request: NextRequest) {
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'reports:read')
   if (guard instanceof NextResponse) return guard
   const session = await auth.api.getSession({ headers: request.headers })
   if (!session) {

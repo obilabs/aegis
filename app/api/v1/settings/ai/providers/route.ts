@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sealApiKey } from '@/lib/ai-provider-keys'
-import { requireStaff } from '@/lib/access'
+import { requirePermission } from '@/lib/access'
 import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
 import { query } from '@/lib/db'
@@ -12,7 +12,7 @@ import { fail, ok, pageOf, readListQuery, serverError } from '@/lib/api-reply'
 export async function GET(request: NextRequest) {
   const q = readListQuery(request)
   if (q instanceof NextResponse) return q
-  const guard = await requireStaff(request)
+  const guard = await requirePermission(request, 'settings:read')
   if (guard instanceof NextResponse) return guard
   const session = await auth.api.getSession({
     headers: await headers(),

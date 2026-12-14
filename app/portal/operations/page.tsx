@@ -301,7 +301,7 @@ export default function OperationsBoardPage() {
   const fetchUsers = async () => {
     try {
       // Active accounts, for the manager and buddy dropdowns.
-      setUsers(await apiAll<PeopleUser>('/api/v1/accounts?status=active'))
+      setUsers(await apiAll<PeopleUser>('/api/v1/accounts/names'))
     } catch {
       // Non-critical: users list may not be available yet
       setUsers([])

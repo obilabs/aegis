@@ -17,15 +17,18 @@ describe('keyTypeAllowedOnPath (C4 pairing-key path scope)', () => {
     expect(keyTypeAllowedOnPath('mtp_pairing', '/api/v1/mtp')).toBe(false)
   })
 
-  it('does not restrict other key types', () => {
+  it('lets other key types use every path except the MTP endpoints', () => {
     for (const kt of ['personal', 'service', 'vendor']) {
       expect(keyTypeAllowedOnPath(kt, '/api/v1/tickets')).toBe(true)
-      expect(keyTypeAllowedOnPath(kt, '/api/v1/mtp/tickets')).toBe(true)
+      expect(keyTypeAllowedOnPath(kt, '/api/v1/mtpx')).toBe(true)
+      expect(keyTypeAllowedOnPath(kt, '/api/v1/mtp/tickets')).toBe(false)
+      expect(keyTypeAllowedOnPath(kt, '/api/v1/mtp/revoke')).toBe(false)
     }
   })
 
-  it('treats undefined / unknown key types as unrestricted', () => {
+  it('treats undefined / unknown key types as unrestricted outside the MTP endpoints', () => {
     expect(keyTypeAllowedOnPath(undefined, '/api/v1/tickets')).toBe(true)
     expect(keyTypeAllowedOnPath('something-new', '/api/v1/tickets')).toBe(true)
+    expect(keyTypeAllowedOnPath(undefined, '/api/v1/mtp/tickets')).toBe(false)
   })
 })
