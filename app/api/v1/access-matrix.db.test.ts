@@ -390,8 +390,9 @@ suite('the permission matrix, against the handlers (database)', () => {
     )
     fixtures.article = a.rows[0].id
 
-    // One key per key caller. The pairing keys are inside their pairing
-    // window and not yet paired, so the handshake takes them.
+    // One key per key caller. A pairing key is paired, or not yet paired
+    // inside its pairing window (the handshake takes it), or not paired with
+    // its window closed (caller.pairing).
     let n = 0
     for (const c of CALLERS) {
       if (c.kind !== 'key') continue
@@ -399,9 +400,11 @@ suite('the permission matrix, against the handlers (database)', () => {
       const accountId = c.keyType === 'personal' ? sessions.get(c.ownerRole!)!.account : null
       await h.db.query(
         `INSERT INTO api_keys (organization_id, name, key_type, account_id, key_prefix, key_hash, scopes, created_by,
-                               pairing_window_expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $3 = 'mtp_pairing' THEN now() + interval '1 hour' END)`,
-        [h.orgId, c.label, c.keyType, accountId, raw.slice(0, 12), hashApiKey(raw), scopesOf(c), owner.account],
+                               pairing_window_expires_at, paired_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                 CASE WHEN $3 = 'mtp_pairing' THEN now() + CASE WHEN $9 = 'expired' THEN interval '-1 hour' ELSE interval '1 hour' END END,
+                 CASE WHEN $9 = 'paired' THEN now() END)`,
+        [h.orgId, c.label, c.keyType, accountId, raw.slice(0, 12), hashApiKey(raw), scopesOf(c), owner.account, c.pairing ?? null],
       )
       keys.set(c.id, raw)
     }

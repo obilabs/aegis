@@ -65,6 +65,11 @@ export type Caller =
       scopes: KeyScopes
       /** Sends X-Aegis-Action-Ticket and X-Aegis-Acting-User-Email. */
       actorHeaders: boolean
+      /**
+       * A pairing key's handshake: done (paired_at set), not yet done inside
+       * its pairing window, or not done and the window closed.
+       */
+      pairing?: 'paired' | 'unpaired' | 'expired'
       probe?: boolean
     }
 
@@ -87,8 +92,10 @@ const BASE_CALLERS: readonly Caller[] = [
   { id: 'key-vendor', label: 'Vendor key', kind: 'key', keyType: 'vendor', scopes: 'all', actorHeaders: true },
   { id: 'key-vendor-no-headers', label: 'Vendor key, no action headers', kind: 'key', keyType: 'vendor', scopes: 'all', actorHeaders: false },
   { id: 'key-vendor-no-scope', label: 'Vendor key, no scope', kind: 'key', keyType: 'vendor', scopes: 'none', actorHeaders: true },
-  { id: 'key-mtp', label: 'MTP pairing key', kind: 'key', keyType: 'mtp_pairing', scopes: 'all', actorHeaders: true },
-  { id: 'key-mtp-no-scope', label: 'MTP pairing key, no scope', kind: 'key', keyType: 'mtp_pairing', scopes: 'none', actorHeaders: true },
+  { id: 'key-mtp', label: 'MTP pairing key', kind: 'key', keyType: 'mtp_pairing', scopes: 'all', actorHeaders: true, pairing: 'paired' },
+  { id: 'key-mtp-no-scope', label: 'MTP pairing key, no scope', kind: 'key', keyType: 'mtp_pairing', scopes: 'none', actorHeaders: true, pairing: 'paired' },
+  { id: 'key-mtp-unpaired', label: 'MTP pairing key, before its handshake', kind: 'key', keyType: 'mtp_pairing', scopes: 'all', actorHeaders: true, pairing: 'unpaired' },
+  { id: 'key-mtp-expired', label: 'MTP pairing key, never paired, window closed', kind: 'key', keyType: 'mtp_pairing', scopes: 'all', actorHeaders: true, pairing: 'expired' },
 ]
 
 export type CallerId = string
@@ -172,19 +179,20 @@ const scope = (s: AegisPermission, o: { actor?: boolean; readOnly?: boolean; ses
 /** The rule with a note, exceptions or a known gap added. */
 const and = (rule: Rule, extras: RuleExtras): Rule => ({ ...rule, ...extras }) as Rule
 
-/** A staff-only read where a read permission is the grantable one. */
-const staffRead = and(staff, { gap: 'AM-7' })
+/** A settings list a technician's forms read outside Settings: staff, not settings:read. */
+const staffReference = (form: string): Rule => and(staff, { note: `reference list the ${form} reads` })
 
-/** Everyone but a pairing key in its pairing window. */
+/** Everyone but a pairing key in its pairing window that has not completed its handshake. */
 const NOT_PAIRING = (c: Caller): Outcome | undefined =>
-  c.kind === 'key' && c.keyType === 'mtp_pairing' ? undefined : 'deny'
+  c.kind === 'key' && c.keyType === 'mtp_pairing' && c.pairing === 'unpaired' ? undefined : 'deny'
 
 // ---------------------------------------------------------------------------
 // The routes: path under app/api, then method.
 // ---------------------------------------------------------------------------
 
 export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
-  'v1/accounts': { GET: and(staff, { gap: 'AM-3' }) },
+  'v1/accounts': { GET: perm('accounts:read') },
+  'v1/accounts/names': { GET: staff },
   'v1/accounts/[id]': { GET: perm('accounts:read') },
   'v1/accounts/[id]/password-reset': { POST: perm('accounts:write') },
   'v1/accounts/[id]/roles': { GET: perm('accounts:read'), POST: perm('accounts:write') },
@@ -312,7 +320,7 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/kb/articles/[id]': {
     GET: and(perm('kb:write'), { deniedAs: 'hidden', note: 'or the author' }),
     PUT: and(perm('kb:write'), { note: 'or the author' }),
-    DELETE: and(perm('kb:write'), { note: 'or the author', gap: 'AM-4' }),
+    DELETE: perm('kb:delete'),
   },
   'v1/kb/audience-groups': { GET: perm('kb:write') },
   'v1/kb/categories': { GET: staff, POST: perm('kb:write') },
@@ -345,14 +353,14 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/me/stand-in/[id]': { DELETE: user },
   'v1/media': { GET: self, POST: staff },
   'v1/mtp/handshake': {
-    POST: and(pub, { note: 'the pairing key inside its pairing window is the credential', except: NOT_PAIRING }),
+    POST: and(pub, { note: 'a pairing key not yet paired, inside its pairing window, is the credential', except: NOT_PAIRING }),
   },
-  'v1/mtp/revoke': { POST: scope('tickets:read', { actor: true, gap: 'AM-5' }) },
-  'v1/mtp/tickets': { GET: scope('tickets:read', { gap: 'AM-5, AM-6' }) },
-  'v1/mtp/tickets/[id]': { GET: scope('tickets:read', { actor: true, gap: 'AM-5, AM-6' }) },
-  'v1/mtp/tickets/[id]/assignee': { PATCH: scope('tickets:write', { gap: 'AM-5, AM-6' }) },
-  'v1/mtp/tickets/[id]/comment': { POST: scope('tickets:write', { gap: 'AM-5, AM-6' }) },
-  'v1/mtp/tickets/[id]/status': { PATCH: scope('tickets:write', { gap: 'AM-5, AM-6' }) },
+  'v1/mtp/revoke': { POST: scope('tickets:read', { actor: true }) },
+  'v1/mtp/tickets': { GET: scope('tickets:read') },
+  'v1/mtp/tickets/[id]': { GET: scope('tickets:read', { actor: true }) },
+  'v1/mtp/tickets/[id]/assignee': { PATCH: scope('tickets:write') },
+  'v1/mtp/tickets/[id]/comment': { POST: scope('tickets:write') },
+  'v1/mtp/tickets/[id]/status': { PATCH: scope('tickets:write') },
   'v1/my-tasks': { GET: self },
   'v1/networks': { GET: staff, POST: staff },
   'v1/networks/[id]': { PATCH: staff, DELETE: staff },
@@ -383,11 +391,11 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/queue': { GET: user },
   'v1/queue/refresh': { POST: triage },
   'v1/queue/stats': { GET: staff },
-  'v1/reports/asset-inventory': { GET: staffRead },
+  'v1/reports/asset-inventory': { GET: perm('reports:read') },
   'v1/reports/compliance': { GET: perm('reports:read') },
   'v1/reports/compliance/export': { GET: perm('reports:read') },
   'v1/reports/sla': { GET: perm('reports:read') },
-  'v1/reports/ticket-summary': { GET: staffRead },
+  'v1/reports/ticket-summary': { GET: perm('reports:read') },
   'v1/reports/training': { GET: perm('reports:read') },
   'v1/reports/training/[id]': { GET: perm('reports:read') },
   'v1/requests': { GET: user, POST: user },
@@ -403,31 +411,31 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/settings/ai/config': { GET: admin, PATCH: admin },
   'v1/settings/ai/prompts': { GET: admin },
   'v1/settings/ai/prompts/[key]': { GET: admin, POST: admin },
-  'v1/settings/ai/providers': { GET: staffRead, POST: admin },
+  'v1/settings/ai/providers': { GET: perm('settings:read'), POST: admin },
   'v1/settings/ai/providers/[id]': { PATCH: admin, DELETE: admin },
   'v1/settings/ai/providers/[id]/models': { POST: admin },
   'v1/settings/ai/providers/[id]/test': { POST: admin },
-  'v1/settings/approval-workflows': { GET: staffRead, POST: admin },
-  'v1/settings/approval-workflows/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
-  'v1/settings/approval-workflows/[id]/steps': { GET: staffRead, POST: admin },
+  'v1/settings/approval-workflows': { GET: perm('settings:read'), POST: admin },
+  'v1/settings/approval-workflows/[id]': { GET: perm('settings:read'), PATCH: admin, DELETE: admin },
+  'v1/settings/approval-workflows/[id]/steps': { GET: perm('settings:read'), POST: admin },
   'v1/settings/approval-workflows/[id]/steps/[stepId]': { PATCH: admin, DELETE: admin },
-  'v1/settings/asset-models': { GET: staffRead, POST: admin },
+  'v1/settings/asset-models': { GET: perm('settings:read'), POST: admin },
   'v1/settings/asset-models/[id]': { PATCH: admin, DELETE: admin },
   'v1/settings/asset-subtypes/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/asset-types': { GET: staffRead, POST: admin },
-  'v1/settings/asset-types/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
-  'v1/settings/asset-types/[id]/subtypes': { GET: staffRead, POST: admin },
-  'v1/settings/catalog': { GET: staffRead, POST: admin },
+  'v1/settings/asset-types': { GET: staffReference('asset form'), POST: admin },
+  'v1/settings/asset-types/[id]': { GET: perm('settings:read'), PATCH: admin, DELETE: admin },
+  'v1/settings/asset-types/[id]/subtypes': { GET: perm('settings:read'), POST: admin },
+  'v1/settings/catalog': { GET: perm('settings:read'), POST: admin },
   'v1/settings/catalog/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/categories': { GET: staffRead, POST: admin },
+  'v1/settings/categories': { GET: staffReference('ticket form'), POST: admin },
   'v1/settings/categories/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/checklist-templates': { GET: staffRead, POST: admin },
-  'v1/settings/checklist-templates/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
+  'v1/settings/checklist-templates': { GET: staffReference('ticket page'), POST: admin },
+  'v1/settings/checklist-templates/[id]': { GET: perm('settings:read'), PATCH: admin, DELETE: admin },
   'v1/settings/data-retention': { GET: admin },
   'v1/settings/data-retention/[entityType]': { PATCH: admin },
-  'v1/settings/delegation/rules': { GET: staffRead, POST: admin },
+  'v1/settings/delegation/rules': { GET: perm('settings:read'), POST: admin },
   'v1/settings/delegation/rules/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/delegation/transfers': { GET: staffRead, POST: admin },
+  'v1/settings/delegation/transfers': { GET: perm('settings:read'), POST: admin },
   'v1/settings/delegation/transfers/[id]': { PATCH: admin, DELETE: admin },
   'v1/settings/email': { GET: admin, PATCH: admin },
   'v1/settings/email/egress-ip': { GET: perm('settings:read') },
@@ -436,21 +444,21 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/settings/kb-contributors/[id]': { PUT: and(staff, { also: ['reports:read'] }), DELETE: admin },
   'v1/settings/knowledge-base/gaps': { GET: and(perm('kb:write'), { triage: true }) },
   'v1/settings/knowledge-base/gaps/[id]': { PATCH: and(perm('kb:write'), { triage: true }) },
-  'v1/settings/master-data': { GET: staffRead, PATCH: admin },
+  'v1/settings/master-data': { GET: perm('settings:read'), PATCH: admin },
   'v1/settings/master-data/seed': { POST: admin },
-  'v1/settings/operating-systems': { GET: staffRead, POST: admin },
+  'v1/settings/operating-systems': { GET: perm('settings:read'), POST: admin },
   'v1/settings/operating-systems/[id]': { PATCH: admin, DELETE: admin },
-  'v1/settings/organization-domains': { GET: staffRead, POST: admin },
+  'v1/settings/organization-domains': { GET: perm('settings:read'), POST: admin },
   'v1/settings/organization-domains/[id]': { PUT: admin, DELETE: admin },
-  'v1/settings/people-roles': { GET: staffRead, PUT: admin },
-  'v1/settings/request-approvals': { GET: staffRead, PUT: admin },
-  'v1/settings/services': { GET: staffRead, POST: admin },
-  'v1/settings/services/[id]': { GET: staffRead, PATCH: admin, DELETE: admin },
+  'v1/settings/people-roles': { GET: perm('settings:read'), PUT: admin },
+  'v1/settings/request-approvals': { GET: perm('settings:read'), PUT: admin },
+  'v1/settings/services': { GET: perm('settings:read'), POST: admin },
+  'v1/settings/services/[id]': { GET: perm('settings:read'), PATCH: admin, DELETE: admin },
   'v1/settings/services/[id]/applications': { POST: admin },
   'v1/settings/services/[id]/applications/[appId]': { PATCH: admin, DELETE: admin },
   'v1/settings/services/[id]/licenses': { POST: admin },
-  'v1/settings/services/[id]/licenses/[licenseId]': { GET: staffRead, PATCH: admin, DELETE: admin },
-  'v1/settings/services/[id]/licenses/[licenseId]/devices': { GET: staffRead, POST: admin, DELETE: admin },
+  'v1/settings/services/[id]/licenses/[licenseId]': { GET: perm('settings:read'), PATCH: admin, DELETE: admin },
+  'v1/settings/services/[id]/licenses/[licenseId]/devices': { GET: perm('settings:read'), POST: admin, DELETE: admin },
   'v1/settings/telemetry': { GET: admin, PATCH: admin },
   'v1/settings/telemetry/consent-banner': { GET: pub },
   'v1/settings/telemetry/details': { GET: admin, PATCH: admin },
@@ -584,6 +592,10 @@ export function expected(route: string, rule: Rule, caller: Caller): Outcome {
   // An API key: only requireScope takes one.
   if (rule.kind !== 'scope') return 'deny'
   if (caller.keyType === 'mtp_pairing' && !mtpPath) return 'deny'
+  // The MTP endpoints take only a pairing key, and only after its handshake
+  // (lib/key-type-paths.ts, lib/api-auth.ts), before scope and headers.
+  if (mtpPath && caller.keyType !== 'mtp_pairing') return 'deny'
+  if (caller.keyType === 'mtp_pairing' && caller.pairing !== 'paired') return 'deny'
   const write = rule.actor === true || (!rule.readOnly && /:(write|delete)$/.test(rule.scope))
   if (write && ACTOR_HEADER_KEYS.includes(caller.keyType) && !caller.actorHeaders) return 'headers'
   if (rule.sessions === 'staff' && caller.keyType === 'personal' && !isStaff(rolePermissions(caller.ownerRole!))) return 'deny'
