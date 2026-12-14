@@ -194,9 +194,17 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/accounts': { GET: perm('accounts:read') },
   'v1/accounts/names': { GET: staff },
   'v1/accounts/[id]': { GET: perm('accounts:read') },
-  'v1/accounts/[id]/password-reset': { POST: perm('accounts:write') },
+  'v1/accounts/[id]/password-reset': {
+    POST: and(perm('passwords:write'), { note: "only on an account the caller may act on (an owner's needs an owner, an admin's an owner or admin)" }),
+  },
   'v1/accounts/[id]/roles': { GET: perm('accounts:read'), POST: perm('accounts:write') },
   'v1/accounts/[id]/roles/[role_id]': { DELETE: perm('accounts:write') },
+  'v1/accounts/[id]/sessions': {
+    GET: and(perm('accounts:read'), { note: "your own account without accounts:read; an owner's or admin's needs an actor who may act on it" }),
+  },
+  'v1/accounts/[id]/sessions/end-all': {
+    POST: and(perm('accounts:write'), { note: "core also refuses an actor who may not act on the account (an owner's or admin's)" }),
+  },
   'v1/accounts/[id]/suspend': { POST: perm('accounts:write') },
   'v1/accounts/[id]/unsuspend': { POST: perm('accounts:write') },
   'v1/accounts/invitations': { POST: perm('accounts:write') },
@@ -408,6 +416,9 @@ export const ROUTES: Readonly<Record<string, Partial<Record<Method, Rule>>>> = {
   'v1/roles': { GET: staff, POST: admin },
   'v1/roles/[id]': { GET: staff, PATCH: admin, DELETE: admin },
   'v1/search': { GET: user },
+  'v1/sessions': { GET: user },
+  'v1/sessions/[id]': { DELETE: user },
+  'v1/sessions/end-others': { POST: user },
   'v1/settings/ai/config': { GET: admin, PATCH: admin },
   'v1/settings/ai/prompts': { GET: admin },
   'v1/settings/ai/prompts/[key]': { GET: admin, POST: admin },

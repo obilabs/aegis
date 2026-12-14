@@ -31,7 +31,7 @@ describe('lib/auth.ts', () => {
   it('checks account status before creating every session', () => {
     const src = readFileSync(join(__dirname, 'auth.ts'), 'utf8')
     expect(src).toMatch(/databaseHooks:\s*\{\s*session:\s*\{\s*create:\s*\{\s*before:/)
-    expect(src).toContain('isSessionBlocked(pool, session.userId)')
+    expect(src).toContain('isSessionBlocked(pool, accountId)')
   })
 })
 

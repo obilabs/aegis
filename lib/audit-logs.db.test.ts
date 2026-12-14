@@ -218,9 +218,10 @@ suite('audit_logs (database)', () => {
     const f = await cascadeFixture()
     const before = Number((await db.query(`SELECT count(*) FROM audit_logs WHERE organization_id = $1`, [orgId])).rows[0].count)
     await attempt(async () => {
-      // The session delete is the last step before the queue update: fail it.
+      // Suspending the accounts ends their sessions (core), after the parent
+      // row and the key revocations: fail it there.
       await db.query(`CREATE FUNCTION pg_temp.al_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated'; END $$`)
-      await db.query(`CREATE TRIGGER al_fail BEFORE DELETE ON auth_sessions FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.al_fail()`)
+      await db.query(`CREATE TRIGGER al_fail BEFORE UPDATE ON auth_sessions FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.al_fail()`)
       await expect(commitCascade({ queueId: f.queueId })).rejects.toThrow(/simulated/)
       const after = Number((await db.query(`SELECT count(*) FROM audit_logs WHERE organization_id = $1`, [orgId])).rows[0].count)
       expect(after).toBe(before)

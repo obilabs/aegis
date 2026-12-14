@@ -8,12 +8,15 @@ import { requirePermission } from '@/lib/access'
 import { accountCanGrantRoles, accountWriteRefusal, decideRoleOnCreate, lookupRole } from '@/lib/role-grants'
 import { setAccountRoles } from '@/lib/role-store'
 import { mintToken, publicBaseUrl } from '@/lib/setup-tokens'
+import { pinForNewAccount } from '@/lib/sign-in'
 
 /**
  * POST /api/v1/accounts/invitations: invite someone. Creates an `invited`
  * account for an existing person (`person_id`) or a new one from the form,
  * optionally with a role, and replies with a one-time set-password link, so
- * no administrator ever knows the password. An Aegis endpoint (core's
+ * no administrator ever knows the password. At a domain whose new accounts
+ * sign in with Google (core's domain rule) the account is active at once and
+ * pinned to Google, and the reply says so (`sign_in_with`) with no link. An Aegis endpoint (core's
  * accounts.create has no role, MSP origin or link). Needs accounts:write.
  *
  * Principle 1 (lib/role-grants.ts): the role is never an administrator role,
@@ -72,6 +75,7 @@ export async function POST(request: NextRequest) {
     const client = await pool.connect()
     let account: Record<string, unknown>
     let origin: 'msp_provisioned' | 'customer_native' | 'customer_linked_to_msp'
+    let signInWith = 'credential'
     try {
       await client.query('BEGIN')
       let personId = data.person_id || null
@@ -99,10 +103,14 @@ export async function POST(request: NextRequest) {
       // the customer's own employee using the MSP's sign-in.
       origin = data.user_origin ?? (data.msp_pairing_key_id ? 'msp_provisioned' : 'customer_native')
 
+      // A domain whose new accounts sign in with an outside provider (core's
+      // domain rule, e.g. Google): the account is pinned to it and active at
+      // once, and there is no password to set.
+      signInWith = await pinForNewAccount(client, orgId, email) ?? 'credential'
       const acc = await client.query(
         `INSERT INTO accounts (organization_id, person_id, email, email_verified, status, created_by)
-         VALUES ($1, $2, $3, true, 'invited', $4) RETURNING id`,
-        [orgId, personId, email, ctx.userId],
+         VALUES ($1, $2, $3, true, $5, $4) RETURNING id`,
+        [orgId, personId, email, ctx.userId, signInWith === 'credential' ? 'invited' : 'active'],
       )
       const accountId = acc.rows[0].id as string
       if (origin !== 'customer_native' || data.msp_pairing_key_id) {
@@ -121,16 +129,21 @@ export async function POST(request: NextRequest) {
       client.release()
     }
 
-    const invite = await mintToken({
-      userId: account.id as string, orgId, purpose: 'invite', createdBy: ctx.userId, baseUrl: publicBaseUrl(request),
-    })
+    const invite = signInWith === 'credential'
+      ? await mintToken({
+        userId: account.id as string, orgId, purpose: 'invite', createdBy: ctx.userId, baseUrl: publicBaseUrl(request),
+      })
+      : null
     logAudit({
       orgId, userId: ctx.userId, action: 'account.invite', actionCategory: 'create',
       entityType: 'user', entityId: account.id as string, entityName: email,
       newValues: { person_id: account.person_id, role_id: data.role_id ?? null, user_origin: origin },
       actorIp: getClientIp(request.headers),
     })
-    return created({ account, user_origin: origin, set_password_url: invite.url, expires_at: invite.expiresAt })
+    return created({
+      account, user_origin: origin, sign_in_with: signInWith,
+      set_password_url: invite?.url ?? null, expires_at: invite?.expiresAt ?? null,
+    })
   } catch (error) {
     // Core's grant rules, the MSP origin check and unknown or taken rows
     // answer with a fixed message (lib/role-grants.ts), never a 500.

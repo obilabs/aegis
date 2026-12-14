@@ -79,6 +79,7 @@ services:
       - BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://localhost:8080}
       - PASSKEY_RP_ID=${PASSKEY_RP_ID:-}
       - PASSKEY_ORIGIN=${PASSKEY_ORIGIN:-}
+      - AEGIS_TRUSTED_PROXY_HOPS=${AEGIS_TRUSTED_PROXY_HOPS:-1}
       - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:8080}
       # Admin seed — leave ADMIN_PASSWORD empty to force operator to
       # create the admin via /portal/setup on first browser visit

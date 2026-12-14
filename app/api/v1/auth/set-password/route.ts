@@ -3,6 +3,7 @@ import { fail, ok } from '@/lib/api-reply'
 import { pool } from '@/lib/db'
 import { consumeToken } from '@/lib/setup-tokens'
 import { hashPassword } from '@/lib/password'
+import { pinnedProviderKey } from '@/lib/sign-in'
 import { z } from 'zod'
 
 /**
@@ -33,6 +34,13 @@ export async function POST(request: NextRequest) {
     return fail(400, 'invalid_request', 'This link is invalid or has expired. Ask an administrator for a new one.')
   }
 
+  // A password is for an account that signs in with one (core: the account's
+  // pinned sign-in method); an administrator re-pins the account first.
+  const pinned = await pinnedProviderKey(pool, consumed.userId)
+  if (pinned !== 'credential') {
+    return fail(409, 'conflict', 'This account signs in with your organization’s sign-in provider, not a password.')
+  }
+
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -56,8 +64,8 @@ export async function POST(request: NextRequest) {
       [accountId],
     )
 
-    // Drop any existing sessions — a reset must not leave old sessions valid.
-    await client.query(`DELETE FROM auth_sessions WHERE account_id = $1`, [accountId])
+    // A reset leaves no old session valid: core ends every session of the
+    // account when its password is set or changed.
 
     await client.query('COMMIT')
   } catch (err) {

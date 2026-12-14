@@ -9,6 +9,7 @@ import { isAdminRequest, requirePermission } from '@/lib/access'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
+import { ensureGoogleProvider } from '@/lib/sign-in'
 import { fail, ok, pageOf, readListQuery, serverError } from '@/lib/api-reply'
 
 export async function GET(request: NextRequest) {
@@ -104,6 +105,19 @@ export async function POST(request: NextRequest) {
       auto_approve_users !== false,
       isPrimary,
     ])
+    // With Google configured, new accounts at the domain sign in with Google
+    // (an internal domain rule, as at startup).
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      await ensureGoogleProvider(client, organizationId)
+      await client.query('COMMIT')
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      console.error('Failed to add the Google rule for the new domain:', err)
+    } finally {
+      client.release()
+    }
 
     return ok({ domain: result.rows[0] })
   } catch (error: any) {

@@ -88,7 +88,8 @@ BEGIN
   INSERT INTO assets (organization_id, name) VALUES (o, 'Carl''s laptop') RETURNING id INTO asset;
   INSERT INTO item_links (organization_id, a_type, a_id, b_type, b_id, role) VALUES (o, 'asset', asset, 'contact', p_carl, 'owner');
   INSERT INTO tickets (organization_id, subject, contact_id, created_by) VALUES (o, 'Carl''s printer', p_carl, a_carl) RETURNING id INTO tkt;
-  INSERT INTO auth_sessions (account_id, token, expires_at) VALUES (a_carl, 'pe-session-carl', now() + interval '1 day');
+  INSERT INTO auth_sessions (account_id, token, expires_at, product, client_kind, sign_in_method)
+  VALUES (a_carl, 'pe-session-carl', now() + interval '1 day', 'aegis', 'web', 'credential');
 
   INSERT INTO pe_fx VALUES
     ('org', o), ('team', team), ('asset', asset), ('ticket', tkt),

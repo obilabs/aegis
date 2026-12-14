@@ -15,6 +15,7 @@
 import type { PoolClient } from 'pg'
 import { createStartingRoles, grantBootstrapOwner } from '@/lib/role-store'
 import { ensureBuiltInGroups } from '@/lib/groups'
+import { ensureGoogleProvider } from '@/lib/sign-in'
 
 type Db = Pick<PoolClient, 'query'>
 
@@ -38,6 +39,7 @@ export async function claimSetup(
   )
   await createStartingRoles(db, input.orgId, input.accountId)
   await ensureBuiltInGroups(db, input.orgId)
+  await ensureGoogleProvider(db, input.orgId)
   await grantBootstrapOwner(db, input.orgId, input.accountId)
   return 'claimed'
 }

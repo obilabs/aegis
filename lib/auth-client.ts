@@ -39,5 +39,7 @@ export async function signInWithGoogle(callbackURL?: string) {
   return signIn.social({
     provider: 'google',
     callbackURL: callbackURL || '/portal/dashboard',
+    // A refused Google sign-in comes back here with ?error=...
+    errorCallbackURL: '/signin',
   })
 }

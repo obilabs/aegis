@@ -11,12 +11,15 @@
  *   - Afterwards: only a sign-up the signup rules allow, by any method,
  *     Google included. Closed: nobody. Domain-gated: an email at a domain an
  *     administrator opened in Settings > Domains. Open: anyone.
- *     The person's type comes from the email domain: one of the
- *     organization's domains makes a staff person; any other address (only
- *     possible when signup is open) makes a contact with no company, a guest.
+ *     The person's type comes from the email domain's sign-in rule (core
+ *     sign_in_domains): internal makes a staff person, external a contact
+ *     with no company, a guest. Without a rule of its own, one of the
+ *     organization's domains (Settings > Domains) is internal and any other
+ *     address (only possible when signup is open) external.
  *     After Better Auth inserts the account, user.create.after gives it the
- *     built-in member role (grantSignupMember in lib/role-store.ts). No
- *     signup gives any other role: admin and the rest are only ever granted.
+ *     domain's default role, member without a rule (grantSignupDefaultRole in
+ *     lib/role-store.ts). Admin and owner are never a default (core): they
+ *     are only ever granted.
  *
  *   - Before setup is complete only the first account may exist (it becomes
  *     the owner); any other sign-up waits for setup, so no account is left
@@ -101,17 +104,23 @@ export async function prepareNewAccount(
       }
     }
 
-    // The first account sets Aegis up, so it is staff. Afterwards an address at
-    // one of the organization's domains is staff; any other is a contact with
-    // no company (a guest), which an administrator can later place.
+    // The first account sets Aegis up, so it is staff. Afterwards the email
+    // domain's sign-in rule decides (core sign_in_domains): an internal
+    // domain is staff, an external one a contact with no company (a guest,
+    // which an administrator can later place). Without a rule of its own,
+    // the organization's domains (Settings > Domains) are internal and any
+    // other address is a guest.
     let personType: 'staff' | 'contact' = 'staff'
     if (!firstRun) {
-      const domain = email.split('@')[1]?.toLowerCase() ?? ''
-      const d = await client.query(
-        'SELECT 1 FROM organization_domains WHERE organization_id = $1 AND lower(domain) = $2 LIMIT 1',
-        [orgId, domain],
+      const d = await client.query<{ audience: string | null; own: boolean }>(
+        `SELECT (SELECT CASE WHEN r.domain = '*' THEN NULL ELSE r.audience END
+                   FROM core_sign_in_domain_for($1::uuid, $2) r) AS audience,
+                EXISTS (SELECT 1 FROM organization_domains
+                         WHERE organization_id = $1 AND lower(domain) = core_email_domain($2)) AS own`,
+        [orgId, email],
       )
-      personType = d.rowCount ? 'staff' : 'contact'
+      const row = d.rows[0]
+      personType = (row?.audience ?? (row?.own ? 'internal' : 'external')) === 'internal' ? 'staff' : 'contact'
     }
     const { first, last } = splitName(user.name)
     let personId: string

@@ -156,19 +156,33 @@ export async function grantBootstrapOwner(db: Db, orgId: string, accountId: stri
 }
 
 /**
- * Self-signup: an account the signup rules let in gets the built-in member
- * role, with no granter (core allows that for member only). The role name is
- * fixed here, so no signup can get any other role. The account that sets
+ * Self-signup: an account the signup rules let in gets the default role of
+ * its email domain (core's sign_in_domains rule, core_sign_in_domain_for),
+ * with no granter; without a rule, the built-in member role. Core allows a
+ * granter-less grant of member or of that default only, never admin or owner
+ * (which are never a default). A default other than member needs a verified
+ * email (core): an unverified sign-up gets member instead, when member is
+ * within the domain's maximum, else no role until an administrator grants
+ * one. The account that sets
  * Aegis up is skipped: setup makes it the owner.
  */
-export async function grantSignupMember(db: Db, accountId: string): Promise<void> {
+export async function grantSignupDefaultRole(db: Db, accountId: string): Promise<void> {
   await db.query(
     `INSERT INTO account_roles (account_id, role_id, granted_by)
-     SELECT a.id, r.id, NULL
-       FROM accounts a
-       JOIN organizations o ON o.id = a.organization_id
-       JOIN roles r ON r.organization_id = a.organization_id AND r.is_built_in AND r.name = 'member'
-      WHERE a.id = $1 AND o.setup_completed_at IS NOT NULL
+     SELECT x.account_id, x.role_id, NULL
+       FROM (SELECT a.id AS account_id,
+                    CASE WHEN rule.default_role_id IS NULL THEN core_member_role(a.organization_id)
+                         WHEN rule.default_role_id = core_member_role(a.organization_id) OR a.email_verified
+                           THEN rule.default_role_id
+                         WHEN rule.maximum_role_id IS NULL
+                           OR core_role_within(core_member_role(a.organization_id), rule.maximum_role_id)
+                           THEN core_member_role(a.organization_id)
+                    END AS role_id
+               FROM accounts a
+               JOIN organizations o ON o.id = a.organization_id
+               CROSS JOIN LATERAL core_sign_in_domain_for(a.organization_id, a.email) AS rule
+              WHERE a.id = $1 AND o.setup_completed_at IS NOT NULL) x
+      WHERE x.role_id IS NOT NULL
      ON CONFLICT DO NOTHING`,
     [accountId],
   )

@@ -24,7 +24,7 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
       'aegis-contacts-users', 'aegis-companies', 'aegis-dropdowns-philosophy', 'aegis-roles-permissions', 'aegis-groups',
       'aegis-onboarding', 'aegis-login-troubleshooting', 'contact-permanent-deletion',
       'aegis-request-approvals', 'aegis-services-licenses', 'aegis-license-costs', 'aegis-people-roles-settings',
-      'two-factor-and-passkeys', 'aegis-api-key-types',
+      'two-factor-and-passkeys', 'aegis-devices-and-sign-in', 'aegis-api-key-types',
     ],
   },
   {
@@ -168,7 +168,12 @@ export const GUIDE_SECTIONS: { slug: string; name: string; description: string; 
 // Bumped to 45: `aegis-roles-permissions` says deleting an article needs
 // kb:delete, the account list needs accounts:read, settings reads need
 // settings:read, and the technician role holds reports:read.
-export const CONTENT_VERSION = 45
+// Bumped to 46: `aegis-devices-and-sign-in` (My devices, signing a person
+// out everywhere, the sign-in method of each account, slowing repeated
+// failed sign-ins).
+// Bumped to 47: the same article says that, with Google set up, staff at the
+// organization's domains sign up and sign in with Google.
+export const CONTENT_VERSION = 47
 
 interface SystemArticle {
   slug: string
@@ -2403,6 +2408,39 @@ const SYSTEM_ARTICLES: SystemArticle[] = [
 <h3>For administrators</h3>
 <p>Passkeys are tied to the address people sign in at, which Aegis takes from <code>BETTER_AUTH_URL</code>. If that address changes, existing passkeys stop working and people add new ones. Turning two-factor on or off, every code tried (right or wrong), each backup code used, adding or removing a passkey, and changing a password are recorded in the activity log. Changing your password signs you out everywhere else.</p>`,
     contentPlain: `Two-factor sign-in and passkeys. Both live in My Account under Two-factor authentication, and each person sets them up for themselves. Authenticator app: after your password, sign-in asks for a six-digit code from an app on your phone. Turn on, enter your password, scan the code, enter the six-digit code, then save the ten backup codes; each signs you in once if your phone is lost. Turn off asks for your password. Passkeys: sign in with your fingerprint, face, device PIN or a security key without a password. Add a passkey, name it, follow the device prompt, then choose Sign in with a passkey. Add one per device; remove a lost device's passkey. The code is asked for after a password only: a passkey, and Google sign-in where set up, sign in without it; a sign-in code by email is refused while two-factor is on. If you lose your phone, choose Use a backup code on the code page, sign in with a backup code or a passkey, or ask an administrator. Administrators: passkeys are tied to the sign-in address (BETTER_AUTH_URL); turning it on or off, codes tried, backup codes used, passkeys added or removed and password changes are recorded in the activity log; changing your password signs you out everywhere else.`,
+  },
+  {
+    slug: 'aegis-devices-and-sign-in',
+    title: 'Your devices and how you sign in',
+    // 'authenticated': everyone with an account sees their own devices.
+    visibility: 'authenticated',
+    summary:
+      'See every device you are signed in on, sign one out or all the others, and how administrators sign a person out everywhere.',
+    content: `<h2>Your devices and how you sign in</h2>
+<p>Each time you sign in, Aegis remembers that device: a browser on your laptop, your phone, and so on. <strong>My Account</strong> (the menu under your name) lists them under <strong>My devices</strong>, so you can see where your account is in use and end what you do not recognise.</p>
+
+<h3>My devices</h3>
+<p>Each row shows the device (for example "Firefox on Windows"), the app (a browser), the product (Aegis), how you signed in (password, passkey, email code or Google), when it was last active and, when the network in front of Aegis reports it, a rough location (a country). The device you are using now is marked <strong>This device</strong>.</p>
+<ul>
+<li><strong>Sign out</strong> on a row ends that device's session. Signing out this device takes you to the sign-in page.</li>
+<li><strong>Sign out other devices</strong> ends every session but the one you are using.</li>
+</ul>
+<p>If you see a device you do not recognise, sign it out and then change your password. Changing your password also signs you out everywhere else.</p>
+
+<h3>When Aegis signs you out by itself</h3>
+<p>Your sessions end at once, on every device, when an administrator suspends your account or deletes your person record, when your password is set, changed or reset, and when the way your account signs in is changed. There is also a limit on how many devices one person can be signed in on at the same time (ten unless your administrator changes it): signing in on one more device signs out the one used least recently. A session that has not finished its two-factor code does not count.</p>
+
+<h3>How your account signs in</h3>
+<p>Every account has one sign-in method, set when the account is made: email and password, or an outside provider such as Google where your organization uses one. Aegis only accepts that method for your account. Passkeys and sign-in codes by email are extra ways in for accounts that use a password; an account that signs in with an outside provider uses that provider's own second factors instead.</p>
+<p>When your organization has set up Google, new accounts at its own email domains sign up and sign in with <strong>Sign in with Google</strong>, using the organization's Google Workspace account (a personal Google account made with a work address is refused). The sign-up page says so instead of asking for a password. Accounts that already sign in with a password, including the person who set Aegis up, keep their password. You cannot change it yourself, and if it is ever changed the account is signed out everywhere.</p>
+
+<h3>Wrong passwords</h3>
+<p>After several wrong passwords or codes, Aegis asks you to wait a little before the next try, and the wait grows with each further failure. It never locks the account: the wait from any one place is short for the real person, and a correct sign-in clears it. If you are told to wait, the message says for how long.</p>
+<p>When a sign-in is refused, the message is always the same as for a wrong password or code. It does not say whether an account exists or why it was refused. Ask an administrator if you cannot get in.</p>
+
+<h3>For administrators</h3>
+<p>In <strong>Settings &gt; Users</strong>, the <strong>Devices</strong> button on an active person shows where they are signed in, and <strong>Sign out everywhere</strong> ends all of their sessions (this needs the permission to change accounts; only an owner may do it to an owner, and only an owner or admin to an admin). Use it when a laptop or phone is lost, or someone leaves before their account is suspended. Each device ended is kept, with who ended it and why, for 90 days. A person signed out still has their account: suspend it to stop them signing in again.</p>`,
+    contentPlain: `Your devices and how you sign in. My Account lists My devices: each device you are signed in on, the app, the product, how you signed in (password, passkey, email code or Google), last active and a rough location when the network reports one; the one you are using is marked This device. Sign out ends one device; Sign out other devices ends every session but this one. If you do not recognise a device, sign it out and change your password; changing your password signs you out everywhere else. Sessions end at once when an administrator suspends your account or deletes your person record, when your password is set, changed or reset, and when your sign-in method changes. One person can be signed in on ten devices at once unless changed; one more signs out the least recently used; a session waiting for its two-factor code does not count. Each account has one sign-in method set when it is made: email and password, or an outside provider such as Google; only that method is accepted. Passkeys and email codes are for password accounts. With Google set up, new accounts at the organization's own domains sign up and sign in with Google (the organization's Workspace account only); existing password accounts, the setup owner included, keep their password. You cannot change it yourself; a change signs the account out everywhere. After several wrong passwords or codes Aegis asks you to wait, longer with each failure; it never locks the account, and a correct sign-in clears it. A refused sign-in always reads like a wrong password or code. Administrators: Settings > Users, Devices on an active person, Sign out everywhere ends all their sessions (needs the permission to change accounts; owners and admins are protected). Ended devices are kept with who ended them and why for 90 days. Signing out does not suspend the account.`,
   },
 ]
 

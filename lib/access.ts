@@ -37,6 +37,8 @@ export interface AccessContext {
   perms: UserPermissions
   /** Names of the roles the account holds (folder grants name roles). */
   roleNames: string[]
+  /** The session making the request (a device, core auth_sessions.id). */
+  sessionId?: string
 }
 
 export { accessLevel, allows, type AccessLevel } from '@/lib/access-policy'
@@ -66,7 +68,10 @@ export async function requireUser(request: Request): Promise<AccessContext | Nex
     if (isDatabaseUnavailable(err)) return busy()
     throw err
   }
-  return { userId: ctx.userId, orgId: ctx.orgId, email: ctx.session.user.email, perms, roleNames }
+  return {
+    userId: ctx.userId, orgId: ctx.orgId, email: ctx.session.user.email, perms, roleNames,
+    sessionId: ctx.session.session?.id,
+  }
 }
 
 /** Staff: admin, or a role that works tickets beyond its own. */

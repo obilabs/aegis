@@ -274,17 +274,17 @@ export async function commitCascade(opts: {
       actor: { userId: actor_user_id },
     })
 
-    // 7. Kill the suspended accounts' sessions. Counts the ones that
-    //    were still live.
+    // 7. The suspended accounts' sessions: core ended them when the status
+    //    changed (account_suspended, in this transaction, so ended_at is
+    //    now()). Counts the ones that were still live.
     let sessionsKilled = 0
     if (affectedIds.length > 0) {
       const killed = await client.query(
-        `DELETE FROM auth_sessions
-          WHERE account_id = ANY($1::uuid[])
-          RETURNING (expires_at > NOW()) AS was_active`,
+        `SELECT count(*)::int AS n FROM auth_sessions
+          WHERE account_id = ANY($1::uuid[]) AND ended_reason = 'account_suspended' AND ended_at = now()`,
         [affectedIds],
       )
-      sessionsKilled = killed.rows.filter(r => r.was_active).length
+      sessionsKilled = killed.rows[0]?.n ?? 0
     }
 
     // 8. Mark queue row committed + link the audit id.
