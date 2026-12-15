@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth'
+import type { GoogleProfile } from 'better-auth/social-providers'
 import { buildTrustedOrigins } from '@/lib/trusted-origins'
 import { twoFactor, bearer, emailOTP } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
@@ -217,15 +218,16 @@ export const auth = betterAuth({
         const claims = idTokenClaims(token.idToken)
         const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
         if (await googleProfileRefused(pool, org.rows[0]?.id ?? null, claims)) return null
+        // The account key is Google's `sub`, read from `data` (Better
+        // Auth's Google accountSubject); the mapped user carries no id.
         return {
           user: {
-            id: String(claims.sub),
             name: typeof claims.name === 'string' ? claims.name : '',
             email: String(claims.email).toLowerCase(),
             image: typeof claims.picture === 'string' ? claims.picture : undefined,
             emailVerified: claims.email_verified === true,
           },
-          data: claims,
+          data: claims as unknown as GoogleProfile,
         }
       },
     },
