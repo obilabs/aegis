@@ -124,7 +124,9 @@ local build along with everything else; omit it in the inner loop.
   init.sql.
 - **Better Auth** uses core's tables (model and field mapping in
   `lib/auth.ts`). There is no `db:migrate`; never run the Better Auth CLI
-  against this database.
+  against this database. When upgrading `@obilabs/core`, a new required
+  column with no default on `accounts` or an `auth_*` table must be declared
+  in `lib/auth.ts`, or Better Auth's schema check stops all sign-in.
 
 ```typescript
 import { pool, query, queryOne } from '@/lib/db';

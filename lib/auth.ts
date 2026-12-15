@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth'
+import type { GoogleProfile } from 'better-auth/social-providers'
 import { buildTrustedOrigins } from '@/lib/trusted-origins'
 import { twoFactor, bearer, emailOTP } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
@@ -6,6 +7,7 @@ import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
 import { createAuthMiddleware, APIError, getSessionFromCtx } from 'better-auth/api'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { Pool } from 'pg'
+import { PostgresDialect } from 'kysely'
 import { logAuthEvent } from '@/lib/audit'
 import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
@@ -88,7 +90,10 @@ function shouldEmitAuthEvent(action: string, sessionId: string | null | undefine
 
 export const auth = betterAuth({
   appName: 'Aegis',
-  database: pool,
+  // No Better Auth transactions: the database hooks below check the new
+  // account and session through this pool (core's SQL functions), which
+  // cannot see rows inside an open Better Auth transaction.
+  database: { dialect: new PostgresDialect({ pool }), type: 'postgres', transaction: false },
 
   secret: authSecret,
 
@@ -155,10 +160,14 @@ export const auth = betterAuth({
           const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
           if (method && org.rows[0]) {
             const pin = await pinForNewAccount(pool, org.rows[0].id, user.email)
-            if (pin !== method) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+            if (pin !== method) throw linkRefused()
           }
           const prepared = await prepareNewAccount(pool, user, ctx?.path ?? null, isSelfSignupPermitted)
           if (!prepared.ok) {
+            // Google's callback sends a coded refusal to /signin with the one
+            // message every refused Google sign-in gets; the sign-up form
+            // shows the reason.
+            if (ctx?.path?.startsWith('/callback/')) throw linkRefused()
             throw new APIError('FORBIDDEN', { message: prepared.message })
           }
           return { data: { ...user, ...prepared.fields } }
@@ -181,7 +190,7 @@ export const auth = betterAuth({
           const l = link as { userId?: string; providerId?: string }
           if (!l.userId || !l.providerId) return
           const pinned = await pinnedProviderKey(pool, l.userId)
-          if (pinned && pinned !== l.providerId) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+          if (pinned && pinned !== l.providerId) throw linkRefused()
           // One identity per provider: a second Google identity with the same
           // email (a reused address, a lapsed domain) is never linked to the
           // account by matching email. An administrator re-links on purpose.
@@ -189,7 +198,27 @@ export const auth = betterAuth({
             `SELECT 1 FROM auth_accounts WHERE account_id = $1 AND provider_id = $2 LIMIT 1`,
             [l.userId, l.providerId],
           )
-          if (existing.rows.length > 0) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+          if (existing.rows.length > 0) throw linkRefused()
+        },
+      },
+      // Every password Better Auth removes is audited. An email-code sign-in
+      // by an account whose email is not verified yet verifies it and, as
+      // Better Auth 1.7 does, removes its earlier password and ends its
+      // other sessions; the person sets a new one with a reset code.
+      delete: {
+        after: async (link, ctx) => {
+          const l = link as { userId?: string; providerId?: string }
+          if (l.providerId !== 'credential' || !l.userId) return
+          const headers = ctx?.request?.headers ?? ctx?.headers ?? null
+          logAuthEvent({
+            userId: l.userId,
+            action: 'auth.password.remove',
+            method: ctx?.path === '/sign-in/email-otp' ? 'otp_sign-in' : 'password',
+            actorIp: requestAddress(headers),
+            success: true,
+            userAgent: headers?.get('user-agent') ?? null,
+            metadata: { path: ctx?.path ?? null },
+          })
         },
       },
     },
@@ -217,15 +246,16 @@ export const auth = betterAuth({
         const claims = idTokenClaims(token.idToken)
         const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
         if (await googleProfileRefused(pool, org.rows[0]?.id ?? null, claims)) return null
+        // The account key is Google's `sub`, read from `data` (Better
+        // Auth's Google accountSubject); the mapped user carries no id.
         return {
           user: {
-            id: String(claims.sub),
             name: typeof claims.name === 'string' ? claims.name : '',
             email: String(claims.email).toLowerCase(),
             image: typeof claims.picture === 'string' ? claims.picture : undefined,
             emailVerified: claims.email_verified === true,
           },
-          data: claims,
+          data: claims as unknown as GoogleProfile,
         }
       },
     },
@@ -245,6 +275,9 @@ export const auth = betterAuth({
       organizationId: { type: 'string', fieldName: 'organization_id', required: false, input: false },
       personId: { type: 'string', fieldName: 'person_id', required: false, input: false },
       status: { type: 'string', required: false, input: false },
+      // Set by core's insert trigger (the domain's sign-in method), never
+      // by Better Auth; declared so its schema check knows the column.
+      signInProviderId: { type: 'string', fieldName: 'sign_in_provider_id', required: false, input: false, returned: false },
     },
   },
 
@@ -906,10 +939,19 @@ async function forgetTrustedDevices(accountId: string): Promise<void> {
   await pool.query(`DELETE FROM auth_verifications WHERE identifier LIKE 'trust-device-%' AND value = $1`, [accountId])
 }
 
+/**
+ * A refusal from a database hook. The code makes Better Auth's OAuth callback
+ * send it to the error page (/signin) like every other refused Google sign-in.
+ */
+function linkRefused(): APIError {
+  return new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED, code: 'SIGN_IN_REFUSED' })
+}
+
 function refusedFor(path: string | null | undefined): APIError {
   if (path === '/sign-in/email') return new APIError('UNAUTHORIZED', { ...PASSWORD_REFUSAL })
   if (path === '/sign-in/email-otp') return new APIError('BAD_REQUEST', { ...EMAIL_CODE_REFUSAL })
-  return new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+  // Coded, so Google's callback sends it to /signin like every other refusal.
+  return new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED, code: 'SIGN_IN_REFUSED' })
 }
 
 type HookCtx = {

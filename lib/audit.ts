@@ -27,6 +27,7 @@ export type AuthLifecycleAction =
   | 'auth.passkey.remove'
   | 'auth.passkey.failure'
   | 'auth.password.change'
+  | 'auth.password.remove'
 
 const AUTH_ACTION_CATEGORY: Record<AuthLifecycleAction, ActionCategory> = {
   'auth.sign_in': 'login',
@@ -48,6 +49,7 @@ const AUTH_ACTION_CATEGORY: Record<AuthLifecycleAction, ActionCategory> = {
   'auth.passkey.remove': 'delete',
   'auth.passkey.failure': 'login',
   'auth.password.change': 'update',
+  'auth.password.remove': 'delete',
 }
 
 /** Every sign-in lifecycle action, for the audit name check. */
