@@ -39,6 +39,29 @@ working in Aegis looks.
 - Credential vault (AES-256 encrypted)
 - Time tracking for reporting (export to external billing)
 
+## The purpose every feature is judged by
+
+**Aegis exists to reduce the admin's cognitive load** — in tickets, the
+knowledge base, assets and everywhere else. Before adding a field, a setting or
+a confirmation, apply these rules:
+
+- **Default from context.** Fill a choice from where the person started and
+  what Aegis already knows (creating inside a category files it there; a
+  ticket from a known contact carries their company and location). Ask only
+  when nothing sensible can be inferred.
+- **Show the consequence, not another question.** Prefer a line that says what
+  will happen ("Visible to: HR staff") over a dialog that asks the person to
+  think it through.
+- **Ask a person only where a mistake would expose something or cannot be
+  undone** (widening access, deleting content, contacting a customer). Then
+  make the choice explicit, with no pre-selected answer.
+- **AI is optional and only proposes.** Everything works with no AI provider.
+  When one is configured, it suggests with its reason, using what Aegis knows
+  (categories, tags, departments, companies, similar records), not the text
+  alone. It never widens access by itself.
+- **A setting that saves nothing is worse than no setting.** Don't ship
+  switches or screens with no storage behind them.
+
 ## What Aegis is NOT
 
 - Billing/invoicing platform (that's aegis-mtp)
