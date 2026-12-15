@@ -7,6 +7,7 @@ import { passkeyRpId, passkeyOrigin } from '@/lib/passkey-config'
 import { createAuthMiddleware, APIError, getSessionFromCtx } from 'better-auth/api'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { Pool } from 'pg'
+import { PostgresDialect } from 'kysely'
 import { logAuthEvent } from '@/lib/audit'
 import { isSessionBlocked } from '@/lib/account-status'
 import { recordSignIn } from '@/lib/last-sign-in'
@@ -89,7 +90,10 @@ function shouldEmitAuthEvent(action: string, sessionId: string | null | undefine
 
 export const auth = betterAuth({
   appName: 'Aegis',
-  database: pool,
+  // No Better Auth transactions: the database hooks below check the new
+  // account and session through this pool (core's SQL functions), which
+  // cannot see rows inside an open Better Auth transaction.
+  database: { dialect: new PostgresDialect({ pool }), type: 'postgres', transaction: false },
 
   secret: authSecret,
 
