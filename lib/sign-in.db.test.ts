@@ -343,6 +343,16 @@ suite('sign-in on core 0.8.0 (database, Better Auth handler)', () => {
     expect(row).toEqual({ ended_reason: 'revoked', ended_by: ids.andy })
   })
 
+  it("the account's sign-in provider is not sent to the browser", async () => {
+    const r = await signIn('andy@signin.test', PASSWORD, '192.0.2.55')
+    expect(r.status).toBe(200)
+    expect(r.json?.user?.id).toBe(ids.andy)
+    expect(r.json.user).not.toHaveProperty('signInProviderId')
+    const s = await call('/get-session', { headers: { cookie: sessionCookie(r.headers)! } })
+    expect(s.json?.user?.id).toBe(ids.andy)
+    expect(s.json.user).not.toHaveProperty('signInProviderId')
+  })
+
   it('the device routes: my devices, sign out the others, an admin signs a person out everywhere', async () => {
     const a = await signIn('andy@signin.test', PASSWORD, '192.0.2.60')
     const b = await signIn('andy@signin.test', PASSWORD, '192.0.2.61')
@@ -581,6 +591,60 @@ suite('sign-in on core 0.8.0 (database, Better Auth handler)', () => {
       expect(a.rows[0]).toEqual({ status: 'active', provider_key: 'google' })
     })
 
+    /** A refused Google sign-in: back on /signin with an error, signed in as nobody, nothing made. */
+    async function refusedViaGoogle(email: string) {
+      const r = await viaGoogle(workspace(email))
+      expect(r.status).toBe(302)
+      expect(r.location).toContain('/signin')
+      expect(r.location).toContain('error=SIGN_IN_REFUSED')
+      expect(r.cookie).toBeNull()
+      return r
+    }
+
+    it('a Google sign-up the signup rules refuse ends on /signin with one message, and nobody is made', async () => {
+      const made = async (email: string) =>
+        (await db.query(`SELECT count(*)::int AS n FROM accounts WHERE email = $1`, [email])).rows[0].n as number
+
+      // Self-registration closed for the domain.
+      await db.query(`UPDATE organization_domains SET allow_self_registration = false WHERE organization_id = $1 AND domain = 'corp.test'`, [orgId])
+      process.env.ALLOW_REGISTRATION = 'false'
+      try {
+        const r = await refusedViaGoogle('newcomer@corp.test')
+        expect(decodeURIComponent(r.location)).not.toContain('Self-registration')
+        expect(await made('newcomer@corp.test')).toBe(0)
+      } finally {
+        process.env.ALLOW_REGISTRATION = 'true'
+        await db.query(`UPDATE organization_domains SET allow_self_registration = true WHERE organization_id = $1 AND domain = 'corp.test'`, [orgId])
+      }
+
+      // The email already belongs to someone in the directory.
+      await db.query(
+        `INSERT INTO people (organization_id, person_type, first_name, email) VALUES ($1, 'staff', 'Dee', 'dee@corp.test')`, [orgId])
+      await refusedViaGoogle('dee@corp.test')
+      expect(await made('dee@corp.test')).toBe(0)
+
+      // Setup is not finished yet.
+      await db.query(`UPDATE organizations SET setup_completed_at = NULL WHERE id = $1`, [orgId])
+      try {
+        await refusedViaGoogle('early@corp.test')
+        expect(await made('early@corp.test')).toBe(0)
+      } finally {
+        await db.query(`UPDATE organizations SET setup_completed_at = now() WHERE id = $1`, [orgId])
+      }
+    })
+
+    it('a suspended Google account ends on /signin with no session', async () => {
+      const first = await viaGoogle(workspace('sue@corp.test'))
+      expect(first.cookie).toBeTruthy()
+      const id = (await db.query(`SELECT id FROM accounts WHERE email = 'sue@corp.test'`)).rows[0].id
+      await db.query(
+        `UPDATE accounts SET status = 'suspended', suspended_at = now(), suspended_by = $2, suspended_reason = 'test' WHERE id = $1`,
+        [id, ownerId])
+      expect(await live(id)).toBe(0)
+      await refusedViaGoogle('sue@corp.test')
+      expect(await live(id)).toBe(0)
+    })
+
     /** What startup and setup run (in a transaction, as they do). */
     async function startupRule() {
       const { ensureGoogleProvider } = await import('./sign-in')
@@ -690,6 +754,68 @@ suite('sign-in on core 0.8.0 (database, Better Auth handler)', () => {
       }
       const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[1]
       expect(median(refused)).toBeGreaterThan(median(wrong) * 0.4)
+    })
+  })
+
+  describe('an email-code sign-in by an account whose email is not verified yet', () => {
+    /** A code as Better Auth stores it (plain, no attempts yet), without sending an email. */
+    async function code(type: 'sign-in' | 'forget-password', email: string) {
+      const otp = String(100000 + Math.floor(Math.random() * 900000))
+      await db.query(`DELETE FROM auth_verifications WHERE identifier = $1`, [`${type}-otp-${email}`])
+      await db.query(
+        `INSERT INTO auth_verifications (identifier, value, expires_at) VALUES ($1, $2, now() + interval '5 minutes')`,
+        [`${type}-otp-${email}`, `${otp}:0`])
+      return otp
+    }
+
+    async function removals(accountId: string) {
+      // The audit row is written after the reply.
+      for (let i = 0; i < 20; i++) {
+        const r = await db.query(
+          `SELECT action_category, changes_after->>'method' AS method FROM audit_logs
+            WHERE action = 'auth.password.remove' AND actor_id = $1`, [accountId])
+        if (r.rows.length > 0) return r.rows
+        await new Promise(res => setTimeout(res, 100))
+      }
+      return []
+    }
+
+    it('verifies the email, removes the earlier password, ends the other sessions, and audits the removal', async () => {
+      const id = await account('una', 'una@unverified.test', { verified: false })
+      await session(id, 'credential', 'una-before')
+      const r = await call('/sign-in/email-otp', { body: { email: 'una@unverified.test', otp: await code('sign-in', 'una@unverified.test') }, ip: '192.0.2.150' })
+      expect(r.status).toBe(200)
+      const a = await db.query(`SELECT email_verified FROM accounts WHERE id = $1`, [id])
+      expect(a.rows[0].email_verified).toBe(true)
+      const links = await db.query(`SELECT count(*)::int AS n FROM auth_accounts WHERE account_id = $1`, [id])
+      expect(links.rows[0].n).toBe(0)
+      // The session from before is ended (kept on the device list); the new one is live.
+      const ended = await db.query(`SELECT ended_reason FROM auth_sessions WHERE account_id = $1 AND ended_at IS NOT NULL`, [id])
+      expect(ended.rows).toEqual([{ ended_reason: 'signed_out' }])
+      expect(await live(id)).toBe(1)
+      expect(await removals(id)).toEqual([{ action_category: 'delete', method: 'otp_sign-in' }])
+      // The old password no longer signs in.
+      expect((await signIn('una@unverified.test', PASSWORD, '192.0.2.151')).status).toBe(401)
+    })
+
+    it('the person then sets a new password with a reset code and signs in with it', async () => {
+      const email = 'una@unverified.test'
+      const reset = await call('/email-otp/reset-password', {
+        body: { email, otp: await code('forget-password', email), password: 'a new password 456' }, ip: '192.0.2.152',
+      })
+      expect(reset.status).toBe(200)
+      const links = await db.query(`SELECT provider_id FROM auth_accounts WHERE account_id = $1`, [ids.una])
+      expect(links.rows).toEqual([{ provider_id: 'credential' }])
+      expect((await signIn(email, 'a new password 456', '192.0.2.153')).status).toBe(200)
+    })
+
+    it('a verified account keeps its password after an email-code sign-in, and nothing is removed', async () => {
+      const id = await account('vera', 'vera@unverified.test')
+      const r = await call('/sign-in/email-otp', { body: { email: 'vera@unverified.test', otp: await code('sign-in', 'vera@unverified.test') }, ip: '192.0.2.154' })
+      expect(r.status).toBe(200)
+      expect((await signIn('vera@unverified.test', PASSWORD, '192.0.2.155')).status).toBe(200)
+      const none = await db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'auth.password.remove' AND actor_id = $1`, [id])
+      expect(none.rows[0].n).toBe(0)
     })
   })
 })

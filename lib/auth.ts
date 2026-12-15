@@ -164,6 +164,10 @@ export const auth = betterAuth({
           }
           const prepared = await prepareNewAccount(pool, user, ctx?.path ?? null, isSelfSignupPermitted)
           if (!prepared.ok) {
+            // Google's callback sends a coded refusal to /signin with the one
+            // message every refused Google sign-in gets; the sign-up form
+            // shows the reason.
+            if (ctx?.path?.startsWith('/callback/')) throw linkRefused()
             throw new APIError('FORBIDDEN', { message: prepared.message })
           }
           return { data: { ...user, ...prepared.fields } }
@@ -195,6 +199,26 @@ export const auth = betterAuth({
             [l.userId, l.providerId],
           )
           if (existing.rows.length > 0) throw linkRefused()
+        },
+      },
+      // Every password Better Auth removes is audited. An email-code sign-in
+      // by an account whose email is not verified yet verifies it and, as
+      // Better Auth 1.7 does, removes its earlier password and ends its
+      // other sessions; the person sets a new one with a reset code.
+      delete: {
+        after: async (link, ctx) => {
+          const l = link as { userId?: string; providerId?: string }
+          if (l.providerId !== 'credential' || !l.userId) return
+          const headers = ctx?.request?.headers ?? ctx?.headers ?? null
+          logAuthEvent({
+            userId: l.userId,
+            action: 'auth.password.remove',
+            method: ctx?.path === '/sign-in/email-otp' ? 'otp_sign-in' : 'password',
+            actorIp: requestAddress(headers),
+            success: true,
+            userAgent: headers?.get('user-agent') ?? null,
+            metadata: { path: ctx?.path ?? null },
+          })
         },
       },
     },
@@ -253,7 +277,7 @@ export const auth = betterAuth({
       status: { type: 'string', required: false, input: false },
       // Set by core's insert trigger (the domain's sign-in method), never
       // by Better Auth; declared so its schema check knows the column.
-      signInProviderId: { type: 'string', fieldName: 'sign_in_provider_id', required: false, input: false },
+      signInProviderId: { type: 'string', fieldName: 'sign_in_provider_id', required: false, input: false, returned: false },
     },
   },
 
@@ -926,7 +950,8 @@ function linkRefused(): APIError {
 function refusedFor(path: string | null | undefined): APIError {
   if (path === '/sign-in/email') return new APIError('UNAUTHORIZED', { ...PASSWORD_REFUSAL })
   if (path === '/sign-in/email-otp') return new APIError('BAD_REQUEST', { ...EMAIL_CODE_REFUSAL })
-  return new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+  // Coded, so Google's callback sends it to /signin like every other refusal.
+  return new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED, code: 'SIGN_IN_REFUSED' })
 }
 
 type HookCtx = {
