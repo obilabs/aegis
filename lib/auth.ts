@@ -156,7 +156,7 @@ export const auth = betterAuth({
           const org = await pool.query<{ id: string }>('SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1')
           if (method && org.rows[0]) {
             const pin = await pinForNewAccount(pool, org.rows[0].id, user.email)
-            if (pin !== method) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+            if (pin !== method) throw linkRefused()
           }
           const prepared = await prepareNewAccount(pool, user, ctx?.path ?? null, isSelfSignupPermitted)
           if (!prepared.ok) {
@@ -182,7 +182,7 @@ export const auth = betterAuth({
           const l = link as { userId?: string; providerId?: string }
           if (!l.userId || !l.providerId) return
           const pinned = await pinnedProviderKey(pool, l.userId)
-          if (pinned && pinned !== l.providerId) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+          if (pinned && pinned !== l.providerId) throw linkRefused()
           // One identity per provider: a second Google identity with the same
           // email (a reused address, a lapsed domain) is never linked to the
           // account by matching email. An administrator re-links on purpose.
@@ -190,7 +190,7 @@ export const auth = betterAuth({
             `SELECT 1 FROM auth_accounts WHERE account_id = $1 AND provider_id = $2 LIMIT 1`,
             [l.userId, l.providerId],
           )
-          if (existing.rows.length > 0) throw new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED })
+          if (existing.rows.length > 0) throw linkRefused()
         },
       },
     },
@@ -247,6 +247,9 @@ export const auth = betterAuth({
       organizationId: { type: 'string', fieldName: 'organization_id', required: false, input: false },
       personId: { type: 'string', fieldName: 'person_id', required: false, input: false },
       status: { type: 'string', required: false, input: false },
+      // Set by core's insert trigger (the domain's sign-in method), never
+      // by Better Auth; declared so its schema check knows the column.
+      signInProviderId: { type: 'string', fieldName: 'sign_in_provider_id', required: false, input: false },
     },
   },
 
@@ -906,6 +909,14 @@ async function passwordOpensSecondFactor(ctx: unknown, accountId: string, passwo
 /** Forget the devices the account chose to trust (the two-factor plugin's records). */
 async function forgetTrustedDevices(accountId: string): Promise<void> {
   await pool.query(`DELETE FROM auth_verifications WHERE identifier LIKE 'trust-device-%' AND value = $1`, [accountId])
+}
+
+/**
+ * A refusal from a database hook. The code makes Better Auth's OAuth callback
+ * send it to the error page (/signin) like every other refused Google sign-in.
+ */
+function linkRefused(): APIError {
+  return new APIError('FORBIDDEN', { message: SIGN_IN_REFUSED, code: 'SIGN_IN_REFUSED' })
 }
 
 function refusedFor(path: string | null | undefined): APIError {
